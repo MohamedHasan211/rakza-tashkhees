@@ -24,6 +24,16 @@ contextBridge.exposeInMainWorld('rakza', {
   saveBackup: (content, ext) => ipcRenderer.invoke('backup:save', { content: content, ext: ext || '.json' }),
   openBackup: () => ipcRenderer.invoke('backup:open'),
 
+  gform: {
+    status: () => ipcRenderer.invoke('google:status'),
+    setClientId: (id) => ipcRenderer.invoke('google:client-id', id),
+    signIn: () => ipcRenderer.invoke('google:signin'),
+    cancelSignIn: () => ipcRenderer.invoke('google:cancel-signin'),
+    signOut: () => ipcRenderer.invoke('google:signout'),
+    createForm: (spec) => ipcRenderer.invoke('google:create-form', spec),
+    openLink: (url) => ipcRenderer.invoke('google:open-link', url)
+  },
+
   openDataFolder: () => ipcRenderer.invoke('app:open-data'),
   print: () => ipcRenderer.invoke('app:print'),
   version: () => ipcRenderer.invoke('app:version')
