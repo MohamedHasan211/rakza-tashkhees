@@ -37,6 +37,20 @@ contextBridge.exposeInMainWorld('rakza', {
     openLink: (url) => ipcRenderer.invoke('google:open-link', url)
   },
 
+  pack: {
+    info: () => ipcRenderer.invoke('pack:info'),
+    rollback: (version) => ipcRenderer.invoke('pack:rollback', version)
+  },
+  relaunch: () => ipcRenderer.invoke('app:relaunch'),
+
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    setToken: (t) => ipcRenderer.invoke('update:token', t),
+    fetch: (info) => ipcRenderer.invoke('update:fetch', info),
+    apply: () => ipcRenderer.invoke('update:apply'),
+    status: () => ipcRenderer.invoke('update:status')
+  },
+
   openDataFolder: () => ipcRenderer.invoke('app:open-data'),
   print: () => ipcRenderer.invoke('app:print'),
   version: () => ipcRenderer.invoke('app:version')
