@@ -1,0 +1,70 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Electron
+        shell: pwsh
+        run: |
+          curl.exe -L -o electron.zip https://github.com/electron/electron/releases/download/v45.6.2/electron-v45.6.2-win32-x64.zip
+          Expand-Archive -Path electron.zip -DestinationPath Rakza
+
+      - name: Download whisper.cpp binaries
+        shell: pwsh
+        run: |
+          curl.exe -L -o whisper.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+          Expand-Archive -Path whisper.zip -DestinationPath whisper
+
+      - name: Assemble the app folder
+        shell: pwsh
+        run: |
+          Remove-Item Rakza/resources/default_app.asar -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
+          Copy-Item app/main.js,app/preload.js,app/package.json Rakza/resources/app/
+          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css Rakza/resources/app/ui/
+          Copy-Item engine.js,library.js Rakza/resources/app/ui/
+          Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
+          Copy-Item build/README.txt Rakza/README.txt
+          Rename-Item Rakza/electron.exe Rakza.exe
+          Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
+          Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
+
+      - name: Set app icon and version info
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $b64 = Get-Content build/icon.ico.b64 -Raw
+          [IO.File]::WriteAllBytes("$PWD/build/icon.ico", [Convert]::FromBase64String(($b64 -replace '\s','')))
+          npm init -y | Out-Null
+          npm i resedit --no-audit --no-fund | Out-Null
+          node build/patch-exe.js Rakza/Rakza.exe build/icon.ico
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path Rakza -DestinationPath Rakza-Windows.zip -CompressionLevel Optimal
+          Get-Item Rakza-Windows.zip | Select-Object Name,Length
+
+      - name: Attach the build to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: راكزا ١.٠ — برنامج ويندوز
+          body: |
+            برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
+
+            التشغيل: نزّل الملف، فك الضغط، وبعدين دبل كليك على Rakza.exe جوه فولدر Rakza. مفيش تثبيت.
+            أول مرة تحوّل فويس نوت، البرنامج بينزّل موديل التحويل مرة واحدة (محتاج نت في المرة دي بس).
+
+            السورس كود جوه الفولدر في resources/app.
+          files: Rakza-Windows.zip
