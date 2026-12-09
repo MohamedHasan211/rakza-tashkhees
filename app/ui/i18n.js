@@ -638,6 +638,8 @@
     [/·\s*يونيو\s*/, '· June '], [/·\s*يوليو\s*/, '· July '], [/·\s*أغسطس\s*/, '· August '],
     [/·\s*سبتمبر\s*/, '· September '], [/·\s*أكتوبر\s*/, '· October '], [/·\s*نوفمبر\s*/, '· November '],
     [/\sم$/, ' PM'], [/\sص$/, ' AM'],
+    [/^(\d+)\s*حرف/, '$1 chars'], [/جيجا/, 'GB'], [/ميجا/, 'MB'],
+    [/^(متوسط|دقيق|سريع)/, function (m) { return ({'متوسط': 'Medium', 'دقيق': 'Large', 'سريع': 'Fast'})[m] || m; }],
     [/^شركة صغيرة/, 'Small business'], [/^شركة كبيرة/, 'Large business'],
     [/^صاحب مشروع/, 'Business owner'], [/^فريلانسر/, 'Freelancer'], [/^مبتدئ/, 'About to start']
   ];
