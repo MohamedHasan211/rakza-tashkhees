@@ -157,6 +157,34 @@ window.RakzaEngine = (function () {
   ];
 
   /* أسئلة القياس حسب نوع العميل — كلها اختيارات ومقاييس */
+  /* ---------------- كتلة السياق الثابتة ----------------
+     دي بتتحط في كل فورم، أي كان نوع العميل: وقته، ومدة الجلسة اللي يفضّلها، وموعده،
+     وطريقة الحضور، ومعاه مين، والموعد اللي عايز النتيجة فيه، والميزانية.
+     إجاباته هنا مدخلات للخطة، مش حقائق مسلّمة: لو قال حاجة والواقع غير كده، الخطة بتتحسب على اللي يتفق عليه. */
+  var CONTEXT = [
+    { id: 'c_hours_week', type: 'choice', q: 'كام ساعة في الأسبوع متاح لك للتدريب؟',
+      options: ['أقل من ساعتين', '٢ – ٤ ساعات', '٤ – ٦ ساعات', 'أكثر من ٦ ساعات'],
+      why: 'الوقت المتاح هو أول حاجة بتحكم شكل الخطة.', source: 'colquitt2000' },
+    { id: 'c_session_len', type: 'choice', q: 'مدة الجلسة اللي تريحك؟',
+      options: ['٦٠ دقيقة', '٩٠ دقيقة', '١٢٠ دقيقة', '١٨٠ دقيقة', 'حسب اللي يتفق'],
+      why: 'مدة الجلسة بتتظبط على وقته، ومفيش مدة ثابتة.', source: 'krosnick2010' },
+    { id: 'c_time_of_day', type: 'choice', q: 'إمتى تحب الجلسة؟',
+      options: ['صباح', 'مسائي', 'أي وقت'],
+      why: 'الموعد بيرفع الحضور الفعلي.', source: 'colquitt2000' },
+    { id: 'c_mode', type: 'choice', q: 'الجلسة تكون إزاي؟',
+      options: ['أونلاين', 'حضوري', 'الاتنين ينفع'],
+      why: 'الحضور بيأثر على شكل التمرين.', source: 'krosnick2010' },
+    { id: 'c_people', type: 'choice', q: 'مين هيحضر معاك؟',
+      options: ['أنا لوحدي', 'مع الفريق كله', 'مع جزء من الفريق'],
+      why: 'عدد الحاضرين بيحدد شكل التمرين ومستواه.', source: 'kalyuga2003' },
+    { id: 'c_deadline', type: 'choice', q: 'محتاج النتيجة في خلال قد إيه؟',
+      options: ['أسبوعين', '٣ أسابيع', 'شهر', 'شهرين', 'مش محدد'],
+      why: 'الموعد هو اللي بيحدد كثافة الخطة.', source: 'locke2002' },
+    { id: 'c_budget', type: 'choice', q: 'ميزانية التدريب في حدود كام؟',
+      options: ['أقل من ١٠ آلاف جنيه', '١٠ – ٢٠ ألف', '٢٠ – ٤٠ ألف', 'أكثر من ٤٠ ألف', 'مش محدد'],
+      why: 'الميزانية بتحدد عدد الجلسات الممكنة.', source: null }
+  ];
+
   var TYPE_QUESTIONS = {
     owner: [
       { id: 't_owner_rev', type: 'choice', q: 'إيراد آخر ٣ شهور كان في أنهي مدى؟', options: ['أقل من ١٥٠ ألف جنيه', '١٥٠ – ٦٠٠ ألف', '٦٠٠ ألف – ٢ مليون', 'أكثر من ٢ مليون'], why: 'حجم الشغل بيحدد شكل التدريب.', source: 'jordan2012' },
@@ -255,10 +283,18 @@ window.RakzaEngine = (function () {
       });
     }
 
-    // ٣. القياسات الأساسية لنوع العميل
+    // ٣. السياق الثابت: وقته وموعده وميزانيته — في كل فورم، أي كان النوع
+    sections.push({
+      id: 'sec-context', title: '٣. وقته وموعده وميزانيته', hint: 'الكتلة دي ثابتة في كل فورم، وإجاباته هنا هي اللي بتتحسب عليها الخطة.',
+      questions: CONTEXT.map(function (q) {
+        return { id: q.id, type: q.type, q: q.q, options: q.options, required: true, why: q.why, source: q.source, help: q.why };
+      })
+    });
+
+    // ٤. القياسات الأساسية لنوع العميل
     if (typeId && TYPE_QUESTIONS[typeId]) {
       sections.push({
-        id: 'sec-measures', title: '٣. القياسات الأساسية',
+        id: 'sec-measures', title: '٤. القياسات الأساسية',
         hint: 'القياسات اللي بتتقاس عند كل ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : 'عميل') + '.',
         questions: TYPE_QUESTIONS[typeId].map(function (q) {
           return { id: q.id, type: q.type, q: q.q, options: q.options || [], low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why };
@@ -283,7 +319,7 @@ window.RakzaEngine = (function () {
       if (!picks.length) return;
       sections.push({
         id: 'sec-' + d.id,
-        title: (4 + idx) + '. ' + d.name,
+        title: (5 + idx) + '. ' + d.name,
         hint: 'أوزان البعد ده في كلامه: ' + dimTotals[d.id],
         questions: picks.map(function (p) {
           var it = p.item;
@@ -452,6 +488,7 @@ window.RakzaEngine = (function () {
     DIMENSIONS: DIMENSIONS,
     BANK: BANK,
     TYPE_QUESTIONS: TYPE_QUESTIONS,
+    CONTEXT: CONTEXT,
     designForm: designForm,
     analyzeClient: analyzeClient,
     analyzeAll: analyzeAll,
