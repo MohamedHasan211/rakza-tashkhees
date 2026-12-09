@@ -10,9 +10,13 @@ const { spawn } = require('child_process');
 
 app.setName('Rakza');
 app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu');
+app.commandLine.appendSwitch('disable-gpu-compositing');
+app.commandLine.appendSwitch('disable-frame-rate-limit');
 app.commandLine.appendSwitch('disable-http-cache');
 
 let win = null;
+let painted = false;
 
 const USER_DIR = app.getPath('userData');
 const DATA_FILE = path.join(USER_DIR, 'rakza-data.json');
@@ -413,12 +417,27 @@ function createWindow() {
   win.webContents.on('console-message', function (evt, level, message, line, source) {
     if (level >= 2) log('renderer console[' + level + '] ' + source + ':' + line + ' ' + message);
   });
-  win.once('ready-to-show', function () { log('ready-to-show'); win.show(); });
+  win.webContents.on('dom-ready', function () { log('dom-ready'); });
+  win.webContents.on('did-finish-load', function () { log('did-finish-load'); });
+  win.once('ready-to-show', function () { painted = true; log('ready-to-show: first paint'); win.show(); });
   setTimeout(function () {
     try {
-      if (win && !win.isVisible()) { log('ready-to-show did not fire in 4s, showing the window anyway'); win.show(); }
+      if (win && !win.isVisible()) {
+        log('no paint after 4s (ready-to-show silent): showing the window anyway, visible=' + win.isVisible());
+        win.show();
+      }
     } catch (e) { log('fallback show failed: ' + (e && e.message || e)); }
   }, 4000);
+  setTimeout(function () {
+    try {
+      if (!painted && win) {
+        log('still nothing painted after 9s: replacing the blank window with a diagnostic page');
+        showFailurePage('The window opened but nothing drew',
+          'The page loaded but the window never painted. Hardware acceleration is switched off in this build, so this is not a graphics driver problem in the usual sense.',
+          win.webContents.getURL());
+      }
+    } catch (e) { log('paint check failed: ' + (e && e.message || e)); }
+  }, 9000);
   win.webContents.setWindowOpenHandler(function () { return { action: 'deny' }; });
 }
 
