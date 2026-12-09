@@ -12,7 +12,7 @@ const DEFAULT_ENDPOINTS = {
   api: 'https://forms.googleapis.com'
 };
 
-const SCOPES = 'openid email https://www.googleapis.com/auth/forms.body';
+const SCOPES = 'openid email https://www.googleapis.com/auth/forms.body https://www.googleapis.com/auth/forms.responses.readonly';
 const SIGNIN_TIMEOUT_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 25000;
 const BATCH_CHUNK = 60;
@@ -453,6 +453,61 @@ module.exports = function createGoogle(options) {
     return out;
   }
 
+  /* ---------------- قراءة إجابات الفورم ----------------
+     بنقرا أسئلة الفورم نفسه (عشان نعرف كل itemId بيقابل أنهي سؤال عندنا بالعنوان)،
+     وبعدين الردود. بيرجّع الردود جاهزة: كل رد فيه إجابات بالعنوان وبرقم السؤال. */
+  async function readForm(formId) {
+    const token = await accessToken();
+    const form = await apiJson('GET', endpoints.api + '/v1/forms/' + String(formId), null, token);
+    const items = [];
+    ((form && form.items) || []).forEach(function (it) {
+      const q = it && it.questionItem && it.questionItem.question;
+      if (!q) return;
+      items.push({
+        itemId: it.itemId,
+        questionId: it.questionItem.question.questionId || '',
+        title: String(q.questionRow ? (q.questionRow.title || '') : (q.title || '')),
+        type: (q.choiceQuestion ? 'choice' : q.textQuestion ? 'text' : q.scaleQuestion ? 'scale' : 'other'),
+        options: (q.choiceQuestion && q.choiceQuestion.options || []).map(function (o) { return o.value; })
+      });
+    });
+    return { formId: String(formId), title: (form && form.info && form.info.title) || '', items: items };
+  }
+
+  async function listResponses(formId, opts) {
+    const token = await accessToken();
+    const meta = opts && opts.meta ? opts.meta : await readForm(formId);
+    const byQuestionId = {};
+    meta.items.forEach(function (it) { if (it.questionId) byQuestionId[it.questionId] = it; });
+    const out = [];
+    let pageToken = '';
+    for (let page = 0; page < 20; page++) {
+      const url = endpoints.api + '/v1/forms/' + String(formId) + '/responses?pageSize=50' +
+        (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+      const res = await apiJson('GET', url, null, token);
+      ((res && res.responses) || []).forEach(function (r) {
+        const answers = [];
+        Object.keys(r.answers || {}).forEach(function (qid) {
+          const a = r.answers[qid] || {};
+          const it = byQuestionId[qid] || {};
+          const val = a.textAnswers && a.textAnswers.answers
+            ? a.textAnswers.answers.map(function (x) { return x.value; }).join(' · ')
+            : '';
+          answers.push({ questionId: qid, itemId: it.itemId || '', title: it.title || '', value: val });
+        });
+        out.push({
+          responseId: r.responseId,
+          submittedAt: r.lastSubmittedTime || r.createTime || '',
+          answers: answers
+        });
+      });
+      pageToken = (res && res.nextPageToken) || '';
+      if (!pageToken) break;
+    }
+    out.sort(function (a, b) { return String(b.submittedAt).localeCompare(String(a.submittedAt)); });
+    return { formId: String(formId), title: meta.title, items: meta.items, responses: out };
+  }
+
   return {
     status: status,
     setClientId: setClientId,
@@ -461,6 +516,8 @@ module.exports = function createGoogle(options) {
     cancelSignIn: cancelSignIn,
     signOut: signOut,
     createForm: createForm,
+    readForm: readForm,
+    listResponses: listResponses,
     buildRequests: buildRequests,
     accessToken: accessToken
   };
