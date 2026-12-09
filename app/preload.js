@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('rakza', {
   },
 
   saveBackup: (content, ext) => ipcRenderer.invoke('backup:save', { content: content, ext: ext || '.json' }),
+  reportPdf: (html, name) => ipcRenderer.invoke('report:pdf', { html: html, name: name }),
   openBackup: () => ipcRenderer.invoke('backup:open'),
 
   gform: {
