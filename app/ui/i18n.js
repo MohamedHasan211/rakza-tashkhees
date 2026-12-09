@@ -161,6 +161,14 @@
     'مش متوصل. الربط مرة واحدة، والبرنامج بيكلّم جوجل بس لما تحوّل فورم.':
       'Not connected. You connect once, and the app only talks to Google when you turn a form into one.',
     'حفظ الـ Client ID': 'Save the Client ID',
+    'حفظ بيانات جوجل': 'Save Google details',
+    'اتحفظت بيانات جوجل': 'Google details saved',
+    'Client secret (اختياري)': 'Client secret (optional)',
+    'Client secret محفوظ — سيبه فاضي عشان يفضل زي ما هو': 'Client secret saved — leave it empty to keep it',
+    'الـ Client secret اختياري، ولو جوجل طلبته الصقه في الخانة التانية. بيتخزن مشفّر على الجهاز ومش بيتكتب في اللوج.':
+      'The Client secret is optional; paste it in the second field if Google asks for it. It is stored encrypted on this device and never written to the log.',
+    'جوجل عايز الـ Client secret كمان. افتح الإعدادات والصقه، وبعدها جرّب تاني.':
+      'Google also needs the Client secret. Open Settings, paste it, then try again.',
     'اتحفظ الـ Client ID': 'Client ID saved',
     'اتمسح الـ Client ID': 'Client ID cleared',
     'افصل الربط': 'Disconnect',
@@ -373,6 +381,38 @@
     'عرض': 'quote'
   };
   for (var _k in D2) D[_k] = D2[_k];
+
+  /* ---------- رسائل جوجل / google form errors ---------- */
+  var D3 = {
+    'مفيش Client ID متسجل في الإعدادات': 'No Client ID saved in Settings',
+    'محتاج Client ID الأول من الإعدادات': 'The Client ID is needed first, from Settings',
+    'محتاج تسجّل دخول جوجل مرة واحدة': 'You need to sign in to Google once',
+    'تسجيل الدخول بتاع جوجل انتهى، سجّل دخول تاني. لو المشروع في وضع Testing، جوجل بتنهي الدخول كل 7 أيام.':
+      'The Google sign-in expired. Sign in again. If the project is in Testing mode, Google ends the sign-in every 7 days.',
+    'جوجل رفضت الدخول. الحساب غالباً مش مضاف كـ test user في المشروع، أو التطبيق لسه مش منشور. ضيف الحساب في Test users من OAuth consent screen، أو انشر التطبيق.':
+      'Google refused the sign-in. The account is probably not added as a test user on the project, or the app is not published yet. Add the account under Test users on the OAuth consent screen, or publish the app.',
+    'جوجل عايز الـ Client secret كمان. الصقه في الإعدادات وجرب تاني.':
+      'Google also needs the Client secret. Paste it in Settings and try again.',
+    'الـ OAuth client مش مسموح له بالعملية دي. اتأكد إن نوعه Desktop app.':
+      'This OAuth client is not allowed to do that. Make sure its type is Desktop app.',
+    'الـ OAuth client لازم يكون نوعه Desktop app عشان يقبل 127.0.0.1.':
+      'The OAuth client must be of type Desktop app to accept 127.0.0.1.',
+    'التصريح مرفوض أو منتهي. جرب تسجّل دخول تاني. لو المشروع في وضع Testing، جوجل بتنهي الدخول كل 7 أيام.':
+      'The grant was refused or expired. Try signing in again. If the project is in Testing mode, Google ends the sign-in every 7 days.',
+    'الصلاحية المطلوبة مش مفعّلة في المشروع. اتأكد إن Google Forms API مفعّل.':
+      'The requested scope is not enabled on the project. Make sure the Google Forms API is enabled.',
+    'سياسة حساب جوجل بتمنع التطبيق ده.': 'The Google account policy blocks this app.',
+    'الطلب ناقص حاجة. راجع الـ Client ID وجرب تاني.': 'The request is missing something. Check the Client ID and try again.',
+    'حصل خطأ في الاتصال بجوجل': 'Could not reach Google',
+    'محتاج Client secret': 'Client secret needed',
+    'مش قادر أفتح منفذ محلي: ': 'Could not open a local port: ',
+    'جوجل مارجّعتش تصريح دائم. افصل الربط ووصّله تاني.':
+      'Google did not return a lasting grant. Disconnect and connect again.',
+    'خلص وقت تسجيل الدخول': 'The sign-in timed out',
+    'جوجل رجّعت: ': 'Google returned: ',
+    'جوجل رفضت الطلب: ': 'Google rejected the request: '
+  };
+  for (var _k3 in D3) D[_k3] = D3[_k3];
 
   /* ---------- أسئلة المكتبة / library questions ---------- */
   var Q = {
