@@ -713,7 +713,16 @@
   function questionControl(rec, q, secHint) {
     var wrap = el('div', { class: 'q' });
     wrap.appendChild(el('label', { class: 'q-label' }, [q.q]));
-    if (q.help && q.help !== secHint) wrap.appendChild(el('p', { class: 'q-help', text: q.help }));
+    if (q.howto) {
+      /* سؤال نسبة مئوية: كل خطوة في سطر، وبعدها مثال بالأرقام */
+      var hl = el('div', { class: 'qhelp', 'data-no-i18n': '1' });
+      String(q.howto).split('\n').forEach(function (line, i) {
+        hl.appendChild(el('div', { text: line, class: i === 0 ? 'qhelp-head' : '' }));
+      });
+      wrap.appendChild(hl);
+    } else if (q.help && q.help !== secHint) {
+      wrap.appendChild(el('p', { class: 'q-help', text: q.help }));
+    }
 
     var value = rec.answers[q.id];
 
@@ -1283,8 +1292,9 @@
         var out = {
           type: type,
           title: q.q || '',
-          // العميل بيشوف نص السؤال والاختيارات بس — سبب السؤال والمصدر بيفضلوا جوه البرنامج
-          description: '',
+          // العميل بيشوف نص السؤال، والاختيارات، وسطر «إزاي تحسبها» لو السؤال بالنسبة المئوية.
+          // سبب السؤال والمصدر بيفضلوا جوه البرنامج.
+          description: (q.howto || ''),
           required: q.required !== false
         };
         if (type === 'choice' || type === 'multi') {
