@@ -113,6 +113,25 @@
       design: { text: '', type: '', learner: true, last: null }
     };
   }
+  /* تنضيف الفورم المحفوظ: أي فورم اتعمل قبل التغييرات لسه شايل سؤال ميزانية أو حضور،
+     أو عنوان قسم بيقول «وميزانيته». بنصلحه وقت التحميل عشان العميل ميشوفش كلام مش موجود. */
+  var STALE_TITLES = [[/وميزانيته/g, ''], [/والميزانية/g, ''], [/وميزاني\S*/g, ''], [/والحضور/g, ''], [/وطريقة الحضور/g, '']];
+  var DROPPED_IDS = { c_budget: 1, c_mode: 1, c_people: 1, learn_budget_commitment: 1 };
+
+  function cleanTemplate(tpl) {
+    if (!tpl || !tpl.sections) return tpl;
+    tpl.sections.forEach(function (sec) {
+      STALE_TITLES.forEach(function (r) { sec.title = String(sec.title || '').replace(r[0], r[1]); });
+      sec.title = sec.title.replace(/\s{2,}/g, ' ').replace(/\s*([.٠-٩])\s*$/, '').replace(/\s+و$/, '').trim();
+      sec.questions = (sec.questions || []).filter(function (q) {
+        if (DROPPED_IDS[q.id]) return false;
+        try { return !(window.RakzaEngine && RakzaEngine.isMoneyQuestion(q)); } catch (e) { return true; }
+      });
+    });
+    tpl.sections = tpl.sections.filter(function (sec) { return (sec.questions || []).length; });
+    return tpl;
+  }
+
   function normalise(s) {
     var out = freshState();
     if (!s || typeof s !== 'object') return out;
@@ -126,7 +145,7 @@
         };
       });
     }
-    if (s.template && s.template.sections) out.template = s.template;
+    if (s.template && s.template.sections) out.template = cleanTemplate(s.template);
     if (s.planPrice) out.planPrice = Number(s.planPrice) || null;
     if (s.book && Array.isArray(s.book.chapters)) out.book = s.book;
     if (s.design && typeof s.design === 'object') {
@@ -1358,15 +1377,122 @@
     return spec;
   }
 
+  /* ---------------- جلب إجابات الفورم من جوجل ----------------
+     بيقرا أسئلة الفورم من جوجل، ويطابقها بالعنوان مع أسئلة الفورم المعتمد،
+     ويملا إجابات العميل. لو فيه أكتر من رد، بيسأله يختار. */
+  function normTitle(t) {
+    return String(t || '')
+      .replace(/[\u064B-\u0652\u0670\u06D6-\u06ED]/g, '')
+      .replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      .replace(/[\u200f\u200e«»"'،,.؟?!:;()\-–—]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function templateByTitle() {
+    var map = {};
+    ((template().sections) || []).forEach(function (sec) {
+      (sec.questions || []).forEach(function (q) { map[normTitle(q.q)] = q; });
+    });
+    return map;
+  }
+
+  function applyResponse(rec, resp) {
+    var map = templateByTitle();
+    var filled = 0, missed = [];
+    (resp.answers || []).forEach(function (a) {
+      var q = map[normTitle(a.title)];
+      if (!q) { missed.push(a.title); return; }
+      var v = a.value;
+      if (q.type === 'multi') {
+        rec.answers[q.id] = String(v).split(' · ').map(function (x) { return x.trim(); }).filter(Boolean);
+      } else if (q.type === 'scale') {
+        rec.answers[q.id] = Number(String(v).trim()) || v;
+      } else {
+        rec.answers[q.id] = v;
+      }
+      if (q.id === 'client_name') rec.name = v;
+      if (q.id === 'client_phone') rec.phone = v;
+      filled++;
+    });
+    rec.google = Object.assign({}, rec.google || {}, {
+      lastResponseId: resp.responseId, lastResponseAt: resp.submittedAt, pulledAt: nowISO()
+    });
+    rec.updatedAt = nowISO();
+    saveNow();
+    view = 'answers';
+    render();
+    modalClose();
+    toast('اتجابت ' + ar(filled) + ' إجابة من جوجل' + (missed.length ? ' · ' + ar(missed.length) + ' سؤال مالهمش مقابل' : ''));
+  }
+
+  function pullGoogleAnswers(rec) {
+    var formId = (rec.google && (rec.google.formId || rec.google.draftFormId)) || '';
+    if (!formId) { toast('مفيش فورم على جوجل للعميل ده'); return; }
+    modalOpen({ title: 'بجيب الإجابات من جوجل…', text: 'لحظة واحدة، بقرا الردود من الفورم.', bar: false, actions: [] });
+    function go() {
+      return api.gform.responses(formId).then(function (res) {
+        if (res && res.ok) return res;
+        if (res && res.code === 'NEEDS_SIGNIN') {
+          return api.gform.signIn().then(function (sr) {
+            if (!sr || !sr.ok) return res;
+            googleStatus = sr.status || googleStatus;
+            return api.gform.responses(formId);
+          });
+        }
+        return res;
+      });
+    }
+    go().then(function (res) {
+      if (!res || !res.ok) {
+        var errText = (res && res.error) || 'حصل خطأ';
+        if (/scope|PERMISSION_DENIED|insufficient/i.test(errText)) {
+          errText = 'جوجل محتاج إذن جديد لقراءة ردود الفورم. افتح الإعدادات، اعمل «خروج» من جوجل، وبعدها «دخول» تاني — الإذن الجديد بيطلب مرة واحدة بس.';
+        }
+        modalOpen({
+          title: 'مش قادر أجيب الإجابات',
+          text: errText,
+          bar: false,
+          actions: [{ label: 'تمام', primary: true, onClick: modalClose }]
+        });
+        return;
+      }
+      var list = res.responses || [];
+      if (!list.length) {
+        modalOpen({
+          title: 'مفيش ردود لسه',
+          text: 'الفورم ملهوش ولا رد لحد دلوقتي. لما العميل يملاه، اضغط الزرار تاني.',
+          bar: false,
+          actions: [{ label: 'تمام', primary: true, onClick: modalClose }]
+        });
+        return;
+      }
+      if (list.length === 1) { applyResponse(rec, list[0]); return; }
+      modalOpen({
+        title: 'فيه ' + ar(list.length) + ' ردود',
+        text: 'اختار الرد اللي عايز تملا بيه إجابات العميل.',
+        bar: false,
+        actions: list.slice(0, 6).map(function (r, i) {
+          return {
+            label: fmtDate(r.submittedAt) || ('رد ' + ar(i + 1)),
+            primary: i === 0,
+            onClick: function () { applyResponse(rec, r); }
+          };
+        }).concat([{ label: 'إلغاء', onClick: modalClose }])
+      });
+    });
+  }
+
   function googleCard(rec) {
     var card = el('div', { class: 'card' });
     card.appendChild(el('h2', { text: 'جوجل فورم' }));
     card.appendChild(el('p', { class: 'hint', text: 'بيحوّل الفورم المعتمد لملف جاهز على جوجل، عشان العميل يملاه من اللينك. البرنامج بيكلّم جوجل في اللحظة دي بس.' }));
     if (rec.google && rec.google.responderUrl) {
       card.appendChild(el('div', { class: 'mono', text: rec.google.responderUrl }));
+      card.appendChild(el('p', { class: 'hint', 'data-no-i18n': '1', text: 'لما العميل يملأ الفورم، اضغط «هات الإجابات من جوجل» وهيتملا لوحده. لو الفورم مش منشور، انشره من جوجل الأول.' }));
       card.appendChild(el('p', { class: 'hint', text: 'الفورم مقفول لحد ما تنشره من جوجل.' + (rec.google.createdAt ? ' اتعمل: ' + fmtDate(rec.google.createdAt) : '') }));
       card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, [
-        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { api.gform.openLink(rec.google.editUrl); } }, [document.createTextNode('افتح الفورم في جوجل')]),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { pullGoogleAnswers(rec); } }, [document.createTextNode('هات الإجابات من جوجل')]),
+        el('button', { class: 'btn', type: 'button', onclick: function () { api.gform.openLink(rec.google.editUrl); } }, [document.createTextNode('افتح الفورم في جوجل')]),
         el('button', { class: 'btn', type: 'button', onclick: function () { toast(copyText(rec.google.responderUrl) ? 'اتنسخ اللينك' : 'مش قادر أنسخ'); } }, [document.createTextNode('انسخ لينك الإرسال')]),
         el('button', { class: 'btn', type: 'button', onclick: function () { makeGoogleForm(rec); } }, [document.createTextNode('اعمل نسخة جديدة')])
       ]));
