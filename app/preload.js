@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('rakza', {
   gform: {
     status: () => ipcRenderer.invoke('google:status'),
     setClientId: (id) => ipcRenderer.invoke('google:client-id', id),
+    setSecret: (secret) => ipcRenderer.invoke('google:secret', secret),
     signIn: () => ipcRenderer.invoke('google:signin'),
     cancelSignIn: () => ipcRenderer.invoke('google:cancel-signin'),
     signOut: () => ipcRenderer.invoke('google:signout'),
