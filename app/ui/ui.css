@@ -296,3 +296,65 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .qhelp { margin: 6px 0 12px; padding: 10px 12px; border-right: 3px solid #0f6b4f; background: #f4f8f6; border-radius: 6px; font-size: 13px; line-height: 1.95; color: #2a2a2a; }
 .qhelp > div { padding: 1px 0; }
 .qhelp-head { font-weight: 700; margin-bottom: 2px; }
+
+/* سطر تسجيل الإجابة بالصوت تحت كل سؤال */
+.voice-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+.voice-text { flex:1 1 100%; background:#f6f7f6; border-radius:8px; padding:8px 10px; font-size:13px; line-height:1.8; }
+.voice-tag { display:block; font-size:12px; color:#0f6b4f; font-weight:700; margin-bottom:2px; }
+.voice-body { color:#333; white-space:pre-wrap; }
+
+/* الاختبار المخصّص: بنود النتيجة وقبل/بعد */
+.why-list { margin: 8px 0 0; padding-inline-start: 20px; font-size: 14px; line-height: 2; color: #2a2a2a; }
+.bar-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; }
+.bar-name { flex: 0 0 130px; color: #333; }
+.bar-track { flex: 1 1 auto; height: 10px; background: #eef1ef; border-radius: 6px; overflow: hidden; }
+.bar-track > i { display: block; height: 100%; background: #0f6b4f; border-radius: 6px; }
+.bar-pct { flex: 0 0 90px; text-align: end; color: #0f6b4f; font-weight: 700; }
+
+/* شاشة مطابقة أسئلة الفورم القديم */
+.map-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.map-form-q { font-size: 14px; font-weight: 700; color: #1f2a25; }
+.map-select { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; font-size: 14px; font-family: inherit; background: #fff; }
+
+/* ---- قبل وبعد: شريطين على نفس المقياس، وكل رقم باسمه ---- */
+.ba-total { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 16px; }
+.ba-chip { display: flex; align-items: baseline; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; background: #fbfcfe; }
+.ba-k { font-size: 12.5px; color: var(--muted); }
+.ba-v { font-weight: 700; color: #0f6b4f; font-size: 15px; }
+.ba-chip-delta { background: #eef6f2; border-color: #cfe3da; }
+.ba-row { display: grid; grid-template-columns: 132px 1fr 92px; gap: 12px; align-items: center; padding: 12px 0 0; margin-top: 12px; border-top: 1px solid var(--line); }
+.ba-name { font-weight: 700; font-size: 13.5px; color: #222; }
+.ba-bars { display: flex; flex-direction: column; gap: 7px; }
+.ba-line { display: flex; align-items: center; gap: 9px; }
+.ba-track { flex: 1 1 auto; height: 10px; background: #eef1ef; border-radius: 6px; overflow: hidden; }
+.ba-track > i { display: block; height: 100%; border-radius: 6px; }
+.ba-track > i.before { background: #a9bdb5; }
+.ba-track > i.after { background: #0f6b4f; }
+.ba-val { flex: 0 0 74px; font-size: 12.5px; font-weight: 600; color: #2a2a2a; text-align: start; }
+.ba-d { font-size: 12.5px; font-weight: 700; color: #0f6b4f; text-align: end; }
+.bar-pct { flex: 0 0 128px; }
+
+/* ---- خريطة الفجوة ---- */
+.gap-row { padding: 16px 0 4px; border-top: 1px solid var(--line); margin-top: 12px; }
+.gap-row:first-of-type { border-top: 0; margin-top: 4px; }
+.gap-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.gap-name { font-weight: 700; font-size: 14.5px; color: #1d1d1d; }
+.gap-badge { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.gap-badge.sev-3 { background: #fdeceb; color: #a52a1e; }
+.gap-badge.sev-2 { background: #fdf3e3; color: #8a5a12; }
+.gap-badge.sev-1 { background: #eef4ee; color: #3c6b46; }
+.gap-badge.sev-0 { background: #f0f1f4; color: #6b7280; }
+.gap-ev { font-size: 12.5px; color: var(--muted); }
+.gap-track { margin: 2px 0 10px; }
+.gap-track > i.ev { background: #7d9f92; }
+.gap-line { margin: 0 0 6px; font-size: 14px; color: #1d1d1d; }
+.gap-why { margin: 0 0 6px; font-size: 13px; color: #444; }
+.gap-src { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.gap-quiet .gap-name { color: #4a4a4a; font-weight: 600; }
+.gap-badge.sev-none { background: #f4f5f7; color: #7a828c; border: 1px dashed #c9ced6; }
+.gap-track-empty { background: repeating-linear-gradient(90deg, #eef1ef 0 6px, #e6eae8 6px 12px); }
+.gap-track > i.sev3 { background: #b03a2e; }
+.gap-track > i.sev2 { background: #c98a2b; }
+.gap-track > i.sev1 { background: #6f9b7a; }
+/* الأشرطة بتكبر من اليمين للشمال زي الواجهة */
+.ba-track, .bar-track, .gap-track { direction: rtl; }
