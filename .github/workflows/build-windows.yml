@@ -2,6 +2,12 @@ name: Build Windows app
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag to publish, like v1.2.6'
+        required: true
+        default: 'v1.2.6'
+        type: string
 
 permissions:
   contents: write
@@ -10,6 +16,30 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      - name: Stop if the tag already exists
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $tag = "$env:INPUT_VERSION".Trim()
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "The version must look like v1.2.6 - got '$tag'. Nothing was published." }
+          Write-Host "Publishing $tag"
+          function Test-Path404([string]$path) {
+            try {
+              Invoke-RestMethod -Method Get -Uri "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)$path" -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; 'User-Agent' = 'rakza-build' } | Out-Null
+              return $true
+            } catch {
+              $code = 0
+              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+              if ($code -eq 404) { return $false }
+              throw "Could not check $path on GitHub (HTTP $code). Nothing was published."
+            }
+          }
+          if (Test-Path404 "/releases/tags/$tag") { throw "Release $tag already exists. Nothing was published - use a new version number." }
+          if (Test-Path404 "/git/ref/tags/$tag") { throw "Tag $tag already exists. Nothing was published - use a new version number." }
+          Write-Host "Tag $tag is free, building."
+
       - uses: actions/checkout@v4
 
       - name: Download Electron
@@ -30,8 +60,8 @@ jobs:
           Remove-Item Rakza/resources/default_app.asar -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
-          Copy-Item app/main.js,app/preload.js,app/package.json,app/google.js Rakza/resources/app/
-          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js,app/ui/rules.js,app/ui/training.js,app/ui/reports.js Rakza/resources/app/ui/
+          Copy-Item app/main.js,app/preload.js,app/package.json,app/google.js,app/updater.js Rakza/resources/app/
+          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js,app/ui/rules.js,app/ui/training.js,app/ui/reports.js,app/ui/test.js,app/ui/harvest.js Rakza/resources/app/ui/
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item build/README.txt Rakza/README.txt
@@ -42,12 +72,12 @@ jobs:
       - name: Verify the package
         shell: pwsh
         run: |
-          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','rules.js','training.js','reports.js','engine.js','library.js')) {
+          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','rules.js','training.js','reports.js','test.js','harvest.js','engine.js','library.js')) {
             $p = "Rakza/resources/app/ui/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
           }
-          foreach ($f in @('main.js','preload.js','package.json','google.js')) {
+          foreach ($f in @('main.js','preload.js','package.json','google.js','updater.js')) {
             $p = "Rakza/resources/app/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
@@ -80,9 +110,11 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.19
-          name: Rakza 1.1.19 — Windows app
+          tag_name: ${{ inputs.version }}
+          name: Rakza ${{ inputs.version }} — Windows app
           body: |
+            راكزا ${{ inputs.version }} — النسخة الكاملة للويندوز.
+
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
             التشغيل: نزّل الملف، فك الضغط، وبعدين دبل كليك على Rakza.exe جوه فولدر Rakza. مفيش تثبيت.
