@@ -58,8 +58,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: Rakza 1.1.0 — Windows app
+          tag_name: v1.1.1
+          name: Rakza 1.1.1 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
