@@ -239,6 +239,31 @@ window.RakzaEngine = (function () {
     });
   }
 
+  /* قاعدة ثابتة: فورم التشخيص مابيسألش عن فلوس أبداً — لا ميزانية ولا سعر ولا «تقدر تدفع قد إيه»،
+     لا مباشرة ولا بلفّة. أي سؤال بيتولد (من البنك أو من نوع العميل أو من أي مولّد جديد) بيعدي على الفلتر ده،
+     ولو اتكلم عن فلوس بيتشال قبل ما يوصل للفورم. الأرقام المالية زي الإيراد مش داخلة هنا: دي قياس شغله، مش سؤاله عن فلوسه. */
+  var MONEY_ASK = /(ميزاني|الميزاني|بكام|سعر التدريب|سعر الجلسة|تكلفة التدريب|تكلفة الجلسة|تقدر تدفع|تقدر تصرف|هتدفع|استثمار في التدريب|budget|how much.*(pay|invest)|price of (the )?training)/i;
+
+  function isMoneyQuestion(q) {
+    if (!q) return false;
+    /* بنبص على نص السؤال اللي العميل بيقراه بس — مش على سبب السؤال الداخلي */
+    var text = String(q.q || '');
+    return MONEY_ASK.test(text);
+  }
+
+  /* أي مولّد أسئلة بيمر من هنا: بيرجّع الأسئلة النضيفة بس */
+  function withoutMoneyQuestions(list) {
+    var kept = [];
+    (list || []).forEach(function (q) {
+      if (isMoneyQuestion(q)) {
+        try { console.warn('rakza: dropped a money question from the form: ' + q.id); } catch (e) {}
+        return;
+      }
+      kept.push(q);
+    });
+    return kept;
+  }
+
   /* سطر «إزاي تحسبها» — بيتولد من بنك الأسئلة، وبيظهر للعميل تحت سؤال النسبة بس */
   function howtoOf(q) {
     var h = q && q.help ? String(q.help) : '';
@@ -284,7 +309,7 @@ window.RakzaEngine = (function () {
     // ٣. السياق الثابت: وقته وموعده — في كل فورم، أي كان النوع
     sections.push({
       id: 'sec-context', title: '٣. وقته وموعده', hint: 'الكتلة دي ثابتة في كل فورم، وإجاباته هنا هي اللي بتتحسب عليها الخطة.',
-      questions: CONTEXT.map(function (q) {
+      questions: withoutMoneyQuestions(CONTEXT).map(function (q) {
         return { id: q.id, type: q.type, q: q.q, options: q.options, required: true, why: q.why, source: q.source, help: q.why };
       })
     });
@@ -294,7 +319,7 @@ window.RakzaEngine = (function () {
       sections.push({
         id: 'sec-measures', title: '٤. القياسات الأساسية',
         hint: 'القياسات اللي بتتقاس عند كل ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : 'عميل') + '.',
-        questions: TYPE_QUESTIONS[typeId].map(function (q) {
+        questions: withoutMoneyQuestions(TYPE_QUESTIONS[typeId]).map(function (q) {
           return { id: q.id, type: q.type, q: q.q, options: q.options || [], low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why, howto: howtoOf(q) };
         })
       });
@@ -319,7 +344,7 @@ window.RakzaEngine = (function () {
         id: 'sec-' + d.id,
         title: (5 + idx) + '. ' + d.name,
         hint: 'أوزان البعد ده في كلامه: ' + dimTotals[d.id],
-        questions: picks.map(function (p) {
+        questions: withoutMoneyQuestions(picks.map(function (p) {
           var it = p.item;
           return {
             id: it.id, type: it.type, q: it.q, options: it.options || [], low: it.low, high: it.high,
@@ -327,13 +352,13 @@ window.RakzaEngine = (function () {
             help: it.why + (p.why.length ? ' (ظهر في كلامه: ' + p.why.join('، ') + ')' : ''),
             howto: howtoOf(it)
           };
-        })
+        }))
       });
     });
 
     // ٥. تشخيص المتدرب
     if (opts.learner !== false && window.RakzaLib) {
-      var lq = RakzaLib.learnerQuestions();
+      var lq = withoutMoneyQuestions(RakzaLib.learnerQuestions());
       var seen = {};
       lq.forEach(function (item) {
         if (seen[item.measure]) return;   // سؤال واحد لكل قياس عشان الفورم يقصر
@@ -489,6 +514,8 @@ window.RakzaEngine = (function () {
     TYPE_QUESTIONS: TYPE_QUESTIONS,
     CONTEXT: CONTEXT,
     designForm: designForm,
+    isMoneyQuestion: isMoneyQuestion,
+    withoutMoneyQuestions: withoutMoneyQuestions,
     analyzeClient: analyzeClient,
     analyzeAll: analyzeAll,
     designStage2: designStage2,
