@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تشخيص راكزا · المرحلة الأولى</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">ر</div>
+      <div>
+        <div class="brand-name">راكزا</div>
+        <div class="brand-sub">تشخيص · المرحلة الأولى</div>
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-block" id="btn-new">+ عميل جديد</button>
+
+    <input class="search" id="search" type="search" placeholder="دوّر على عميل…">
+
+    <div class="list" id="client-list"></div>
+
+    <div class="sidebar-foot">
+      <button class="btn btn-ghost btn-block" id="btn-export-all">تصدير الكل (CSV)</button>
+      <button class="btn btn-ghost btn-block" id="btn-backup">نسخة احتياطية (JSON)</button>
+      <button class="btn btn-ghost btn-block" id="btn-restore">استرجاع نسخة</button>
+      <input type="file" id="file-restore" accept=".json,application/json" hidden>
+      <div class="storage-note" id="storage-note"></div>
+    </div>
+  </aside>
+
+  <main class="main" id="main"></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="library.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
