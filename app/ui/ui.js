@@ -300,6 +300,23 @@
       ])
     ]));
 
+    var LR = (window.I18N && window.I18N.lang) || 'en';
+    var recRow = el('div', { class: 'card' }, [
+      el('h2', { text: LR === 'en' ? 'Or record it now' : 'أو سجّله دلوقتي' }),
+      el('p', { class: 'hint', text: LR === 'en'
+        ? 'Record from the microphone, then it goes straight to transcription.'
+        : 'سجّل من المايك، وبعدها بيتحوّل لمكتوب على طول.' }),
+      el('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px' }, [
+        el('button', {
+          class: 'btn ' + (recorder ? 'btn-primary' : 'btn-soft'), type: 'button',
+          onclick: function () { if (recorder) stopRecording(); else startRecording(); }
+        }, [document.createTextNode(recorder
+          ? (LR === 'en' ? 'Stop and transcribe' : 'اقفل وحوّل لمكتوب')
+          : (LR === 'en' ? 'Record from mic' : 'سجّل من المايك'))]),
+        el('span', { class: 'file-chip', id: 'rec-time', text: recorder ? recElapsed() + 's' : '' })
+      ])
+    ]);
+    s.appendChild(recRow);
     var drop = el('div', { class: 'drop' }, [
       el('div', { class: 'big', text: 'اسحب الفويس نوت هنا' }),
       el('div', { class: 'small', text: 'أو اختاره من الجهاز — ogg / mp3 / m4a / wav' }),
@@ -334,23 +351,6 @@
       ]));
     }
     s.appendChild(card);
-    var LR = (window.I18N && window.I18N.lang) || 'en';
-    var recRow = el('div', { class: 'card' }, [
-      el('h2', { text: LR === 'en' ? 'Or record it now' : 'أو سجّله دلوقتي' }),
-      el('p', { class: 'hint', text: LR === 'en'
-        ? 'Record from the microphone, then it goes straight to transcription.'
-        : 'سجّل من المايك، وبعدها بيتحوّل لمكتوب على طول.' }),
-      el('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px' }, [
-        el('button', {
-          class: 'btn ' + (recorder ? 'btn-primary' : 'btn-soft'), type: 'button',
-          onclick: function () { if (recorder) stopRecording(); else startRecording(); }
-        }, [document.createTextNode(recorder
-          ? (LR === 'en' ? 'Stop and transcribe' : 'اقفل وحوّل لمكتوب')
-          : (LR === 'en' ? 'Record from mic' : 'سجّل من المايك'))]),
-        el('span', { class: 'file-chip', id: 'rec-time', text: recorder ? recElapsed() + 's' : '' })
-      ])
-    ]);
-    s.appendChild(recRow);
     if (window.I18N && window.I18N.telegramHint) s.appendChild(window.I18N.telegramHint(el));
 
     var ta = el('textarea', { class: 'transcript', placeholder: 'نص الفويس نوت: العميل عنده ٦ مندوبين، بيبيع مضخات، المشكلة إن المندوب بيسيب العميل بعد عرض السعر…' });
