@@ -33,6 +33,13 @@
     'اتصدّر:': 'Exported:',
     'صدّر العميل': 'Export client',
     'صدّر الكل CSV': 'Export all (CSV)',
+    'صدّر التحليل (JSON)': 'Export analysis (JSON)',
+    'احفظ الخطة (TXT)': 'Save the plan (TXT)',
+    'انسخ الخطة': 'Copy the plan',
+    'الخطة اتحفظت': 'Plan saved',
+    'الخطة اتنسخت': 'Plan copied',
+    'مش قادر ينسخ': 'Could not copy',
+    'النسخ مش متاح': 'Copy is not available',
     'مش قادر أحفظ:': 'Could not save:',
     'مش قادر أقرا الملف': 'Could not read the file',
     'الملف مش نسخة صالحة': 'That file is not a valid backup',
@@ -43,8 +50,11 @@
     'اطبع': 'Print',
     'متنزّل على الجهاز': 'Downloaded on this device',
     'هينزل أول مرة تحوّل صوت': 'Downloads the first time you transcribe',
-    'مش مضمّن': 'Not bundled',
-    'مضمّن (١٢ قياس)': 'Bundled (12 measures)',
+    'مش مضمّن': 'Not included',
+    'مضمّن (١٢ قياس)': 'Included (12 measures)',
+    'أسئلة المتدرب في الفورم': 'Trainee questions in the form',
+    'داخلة الفورم (١٢ قياس)': 'Included in the form (12 measures)',
+    'مش داخلة الفورم': 'Not in the form',
     'مش محدد': 'Not set',
     'جيجا': 'GB',
     'ميجا': 'MB',
@@ -195,7 +205,7 @@
     'كل إشارة طالعة من إجابة محددة في الفورم.': 'Every signal comes from a specific answer in the form.',
     'مفيش إشارات واضحة.': 'No clear signals.',
     'كلمات مفتاحية من كلامه': 'Keywords from what he said',
-    'تشخيص المتدرب': 'Trainee diagnosis',
+    'تشخيص المتدرب': 'Trainee questions',
     'ملاحظات على الصياغة': 'Wording notes',
     'جودة الصياغة': 'Wording quality',
     'كل ملاحظة مربوطة بقاعدة ومصدرها.': 'Every note is tied to a rule and its source.',
@@ -888,6 +898,9 @@
       list.forEach(function (node) {
         var v = node.nodeValue;
         if (!v || !v.trim()) return;
+        // النصوص اللي عليها data-no-i18n بتفضل زي ما هي (نصوص التحليل والمصادر)
+        var par = node.parentElement;
+        if (par && par.closest && par.closest('[data-no-i18n]')) return;
         var base = norm(v);
         var hit = dict(base);
         var out = hit ? base.replace(base.trim(), hit) : (patt(base) || base);
