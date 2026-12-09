@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "date": "2026-12-10",
+  "rulesTotal": 37,
+  "pairsTotal": 7,
+  "confirmsTotal": 3,
+  "sha256": "322b59edbb14fac0035a3cde6c2fe9f2d53e67f744b23e1947b3e3ed348ffe91",
+  "alg": "ed25519",
+  "keyId": "rakza-pack-1",
+  "signature": "LqLLwO9W2gp9JJeBKW4rIkPr5YW4+14xgnCkreXByYfPhNUYHStIJjkqP8ouMW8ZRmL2G+Fmbn6EK5LHU3mQAw==",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-10",
+      "notes": "أول حزمة موقّعة. ٣٧ قاعدة و٧ أزواج تناقض و٣ تأكيدات، كل قاعدة بمصدرها أو مكتوب إنها استنتاج. شروط الأرقام بقت على أول مدى وآخر مدى بدل نص ثابت، فالحكم مابيتأثرش لما أرقام المدى تتغيّر من الإعدادات."
+    }
+  ]
+}
