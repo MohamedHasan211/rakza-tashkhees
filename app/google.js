@@ -30,6 +30,22 @@ function decodeJwtPayload(jwt) {
   } catch (e) { return {}; }
 }
 
+const ERROR_TEXT = {
+  access_denied: 'جوجل رفضت الدخول. الحساب غالباً مش مضاف كـ test user في المشروع، أو التطبيق لسه مش منشور. ضيف الحساب في Test users من OAuth consent screen، أو انشر التطبيق.',
+  invalid_client: 'جوجل عايز الـ Client secret كمان. الصقه في الإعدادات وجرب تاني.',
+  unauthorized_client: 'الـ OAuth client مش مسموح له بالعملية دي. اتأكد إن نوعه Desktop app.',
+  redirect_uri_mismatch: 'الـ OAuth client لازم يكون نوعه Desktop app عشان يقبل 127.0.0.1.',
+  invalid_grant: 'التصريح مرفوض أو منتهي. جرب تسجّل دخول تاني. لو المشروع في وضع Testing، جوجل بتنهي الدخول كل 7 أيام.',
+  invalid_scope: 'الصلاحية المطلوبة مش مفعّلة في المشروع. اتأكد إن Google Forms API مفعّل.',
+  admin_policy_enforced: 'سياسة حساب جوجل بتمنع التطبيق ده.',
+  invalid_request: 'الطلب ناقص حاجة. راجع الـ Client ID وجرب تاني.'
+};
+
+function friendly(code, fallback) {
+  if (code && ERROR_TEXT[code]) return ERROR_TEXT[code];
+  return fallback || 'حصل خطأ في الاتصال بجوجل';
+}
+
 function httpError(status, message, body) {
   const err = new Error(message || ('HTTP ' + status));
   err.status = status;
@@ -55,6 +71,7 @@ module.exports = function createGoogle(options) {
     return {
       clientId: !!s.clientId,
       clientIdValue: s.clientId || '',
+      hasSecret: !!s.clientSecret,
       signedIn: !!s.refreshToken,
       email: s.email || ''
     };
@@ -65,6 +82,14 @@ module.exports = function createGoogle(options) {
     s.clientId = String(id || '').trim();
     storage.write(s);
     log('google: client id ' + (s.clientId ? 'saved (' + s.clientId.slice(0, 14) + '...)' : 'cleared'));
+    return status();
+  }
+
+  function setSecret(secret) {
+    const s = storage.read() || {};
+    s.clientSecret = String(secret || '').trim();
+    storage.write(s);
+    log('google: client secret ' + (s.clientSecret ? 'saved' : 'cleared'));
     return status();
   }
 
@@ -89,6 +114,8 @@ module.exports = function createGoogle(options) {
   }
 
   async function tokenRequest(params) {
+    const cur = storage.read() || {};
+    if (cur.clientSecret) params.client_secret = cur.clientSecret;
     const res = await fetchWithTimeout(endpoints.token, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -98,8 +125,14 @@ module.exports = function createGoogle(options) {
     let json = {};
     try { json = JSON.parse(text); } catch (e) {}
     if (!res.ok) {
-      const err = httpError(res.status, (json && (json.error_description || json.error)) || 'token request failed', text);
-      err.code = json && json.error;
+      const code = json && json.error;
+      // بنكتب سبب الرفض بس (مفيش أي سر أو توكن في اللوج)
+      log('google: token error status=' + res.status + ' error=' + (code || '-') +
+        ' desc=' + ((json && json.error_description) || '-') +
+        ' sent_secret=' + (cur.clientSecret ? 'yes' : 'no') +
+        ' sent_verifier=' + (params.code_verifier ? 'yes' : 'no'));
+      const err = httpError(res.status, friendly(code, (json && json.error_description || json.error) || 'token request failed'), text);
+      err.code = code;
       throw err;
     }
     return json;
@@ -121,13 +154,16 @@ module.exports = function createGoogle(options) {
       });
       return json.access_token;
     } catch (e) {
-      if (e.code === 'invalid_grant' || e.status === 400 || e.status === 401) {
+      if (e.code === 'invalid_grant') {
         const cur = storage.read() || {};
         cur.refreshToken = '';
         cur.email = '';
         storage.write(cur);
         log('google: refresh token rejected, sign-in required again');
-        throw Object.assign(new Error('تسجيل الدخول بتاع جوجل انتهى، سجّل دخول تاني'), { code: 'NEEDS_SIGNIN' });
+        throw Object.assign(new Error('تسجيل الدخول بتاع جوجل انتهى، سجّل دخول تاني. لو المشروع في وضع Testing، جوجل بتنهي الدخول كل 7 أيام.'), { code: 'NEEDS_SIGNIN' });
+      }
+      if (e.code === 'invalid_client') {
+        throw Object.assign(new Error(ERROR_TEXT.invalid_client), { code: 'NEEDS_SECRET' });
       }
       throw e;
     }
@@ -147,8 +183,14 @@ module.exports = function createGoogle(options) {
     try { json = text ? JSON.parse(text) : {}; } catch (e) {}
     if (!res.ok) {
       const msg = (json && json.error && (json.error.message || json.error.status)) || ('HTTP ' + res.status);
+      const apiCode = json && json.error && json.error.status;
       const err = httpError(res.status, msg, text);
       if (res.status === 401) err.code = 'NEEDS_SIGNIN';
+      if (res.status === 403) {
+        err.code = 'FORBIDDEN';
+        err.message = 'جوجل رفضت الطلب: ' + msg + '. اتأكد إن Google Forms API مفعّل في المشروع.';
+      }
+      if (apiCode === 'PERMISSION_DENIED' && res.status !== 403) err.message = 'جوجل رفضت الطلب: ' + msg;
       throw err;
     }
     return json;
@@ -206,8 +248,9 @@ module.exports = function createGoogle(options) {
         }
         const errParam = u.searchParams.get('error');
         if (errParam) {
-          page(res, 'ماحصلش الربط', 'جوجل رجّعت: ' + errParam + '. اقفل الصفحة وارجع للبرنامج وجرب تاني.');
-          done(Object.assign(new Error('جوجل رجّعت خطأ: ' + errParam), { code: 'AUTH_ERROR' }));
+          const msg = friendly(errParam, 'جوجل رجّعت: ' + errParam);
+          page(res, 'ماحصلش الربط', msg);
+          done(Object.assign(new Error(msg), { code: errParam }));
           return;
         }
         const code = u.searchParams.get('code');
@@ -240,7 +283,12 @@ module.exports = function createGoogle(options) {
           log('google: signed in' + (s2.email ? ' as ' + s2.email : ''));
           done(null, status());
         }).catch(function (e) {
-          page(res, 'ماحصلش الربط', 'حصل خطأ في تبادل التصريح. ارجع للبرنامج وجرب تاني.');
+          log('google: code exchange failed: ' + ((e && e.code) || '-') + ' / ' + ((e && e.message) || '-'));
+          page(res, 'ماحصلش الربط', friendly(e && e.code, 'حصل خطأ في تبادل التصريح. ارجع للبرنامج وجرب تاني.'));
+          if (e && e.code === 'invalid_client') {
+            done(Object.assign(new Error(ERROR_TEXT.invalid_client), { code: 'NEEDS_SECRET' }));
+            return;
+          }
           done(e);
         });
       });
@@ -360,6 +408,7 @@ module.exports = function createGoogle(options) {
   return {
     status: status,
     setClientId: setClientId,
+    setSecret: setSecret,
     signIn: signIn,
     cancelSignIn: cancelSignIn,
     signOut: signOut,
