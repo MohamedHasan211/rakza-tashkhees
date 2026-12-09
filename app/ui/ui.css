@@ -291,3 +291,8 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .rv-a { font-weight: 700; }
 .rv-src { font-size: 11px; opacity: .55; margin-top: 4px; }
 .rv-h3 { font-size: 14px; margin: 14px 0 4px; }
+
+/* سطر «إزاي تحسبها» تحت سؤال النسبة المئوية */
+.qhelp { margin: 6px 0 12px; padding: 10px 12px; border-right: 3px solid #0f6b4f; background: #f4f8f6; border-radius: 6px; font-size: 13px; line-height: 1.95; color: #2a2a2a; }
+.qhelp > div { padding: 1px 0; }
+.qhelp-head { font-weight: 700; margin-bottom: 2px; }
