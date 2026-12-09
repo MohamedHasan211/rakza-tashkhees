@@ -249,6 +249,83 @@
     'مفيش سبب': 'No reason'
   };
 
+  var D2 = {
+    '1. بيانات العميل': '1. Client details',
+    '2. نوع العميل': '2. Client type',
+    '3. القياسات الأساسية': '3. Core measures',
+    '4. الفريق': '4. Team',
+    '5. طريقة البيع': '5. How selling works',
+    '6. الأرقام': '6. Numbers',
+    '7. المنتج والسعر': '7. Product and price',
+    '8. المشكلة': '8. Problem',
+    '9. العميل وقراره': '9. The client and the decision',
+    'صاحب مشروع قائم': 'Business owner (established)',
+    'موظف هيبدأ مشروع': 'Employee about to start',
+    'عملاء على الجهاز': 'clients on this device',
+    'بيكمّل بعد ناقص في الفورم': 'Fills in after a gap in the form',
+    'كل حاجة بأرقام': 'Everything in numbers',
+    'مفيش قياس': 'No measurement',
+    'محدد من المصمم.': 'Set by the designer.',
+    'ضروري للتواصل.': 'Required to contact him.',
+    'ضروري للملف.': 'Required for the file.',
+    'النوع محدد قبل ما الفورم يتبعت.': 'The type is fixed before the form goes out.',
+    'نوع العميل بيحدد القياسات.': 'The client type sets the measures.',
+    'القياسات اللي بتتقاس عند كل شركة صغيرة.': 'The measures taken for every small business.',
+    'إنتاجية المندوب بتتقاس بعددهم.': 'Rep productivity is measured by headcount.',
+    'الدوران بيمسح أثر أي تدريب.': 'Turnover wipes out the effect of any training.',
+    'اللي مش بيتقاس مش بيتحسن.': 'What is not measured does not improve.',
+    'المتابعة هي أكتر مكان بتضيع فيه الصفقات.': 'Follow-up is where deals are lost most.',
+    'بداية المسار بتحدد نهايته.': 'Where the pipeline starts decides where it ends.',
+    'طول الدورة بيحدد حجم المسار المطلوب.': 'Cycle length sets the pipeline you need.',
+    'نسبة الفوز هي المقياس الأساسي.': 'Win rate is the core measure.',
+    'مين بيبيع بيحدد مين هيتدرب.': 'Who sells decides who gets trained.',
+    'موقع السعر هو أول تفسير لخسارة الصفقات.': 'Price position is the first explanation for lost deals.',
+    'لو القيمة مش في جملة، المندوب مش هينقلها.': 'If the value is not in one sentence, the rep will not carry it.',
+    'غلط تحديد صاحب القرار بيطوّل الصفقة.': 'Getting the decision maker wrong lengthens the deal.',
+    'سبب التأخير بيحدد نوع الاعتراض اللي التدريب هيعالجه.': 'The reason for delay sets the objection the training has to handle.',
+    'شكل المشكلة بيحدد البعد اللي التدريب هيركز عليه.': 'The shape of the problem decides which dimension the training focuses on.',
+    'المدى الرقمي بيدي حجم الشغل من غير ما نطلب أرقام دقيقة.': 'The range gives the size of the work without demanding exact numbers.',
+    'سرعة المتابعة بتفرق أكتر من نص الكلام.': 'Speed of follow-up matters more than half the script.',
+    'الهدف المحدد بيرفع الأداء، والمبهم بيخليه كلام.': 'A specific goal raises performance; a vague one is just talk.',
+    'الهدف المحدد الصعب بيرفع الأداء بشرط الالتزام، والتبعة هي اللي بتحدد الجدية.': 'A hard specific goal raises performance if there is commitment; the stakes decide how serious it is.',
+    'الواقعة المحددة أدق من الوصف العام.': 'A specific incident is more accurate than a general description.',
+    'الحقلين الوحيدين اللي بيتكتبوا في الفورم.': 'The only two typed fields on the form.',
+    'المتدرب': 'Learner',
+    'الدافع ومين جابه': 'Motivation and who asked',
+    'الساعات المتاحة وأحسن وقت': 'Available hours and best time',
+    'العوائق': 'Obstacles',
+    'المستوى الحقيقي دلوقتي': 'Real level today',
+    'المكان والأدوات': 'Setting and tools',
+    'الميزانية والالتزام': 'Budget and commitment',
+    'الهدف وحجم التبعة': 'Goal and stakes',
+    'تدريب سابق: إيه اللي نجح وإيه اللي فشل': 'Past training: what worked and what did not',
+    'رد الفعل على الغلط': 'Response to error',
+    'طريقة التعلّم + دليل إنها بتشتغل': 'How he learns + proof it works',
+    'لوحده ولا فريق': 'Solo or team',
+    'مدة الانتباه': 'Attention span',
+    'الأداء بيتغير على مدار اليوم حسب ساعة الجسم، والتدريب في وقت غلط بيقلل الاستيعاب.': 'Performance shifts across the day with the body clock; training at the wrong hour lowers uptake.',
+    'الالتزام بيتقاس بالثمن اللي اتدفع والوقت اللي اتحجز، مش بالكلام.': 'Commitment is measured by what was paid and what was booked, not by talk.',
+    'الانتباه بينزل مع الوقت والمحتوى الثقيل، ومدة الجلسة لازم تتبني على مدة انتباهه الحقيقية.': 'Attention drops with time and heavy content; session length must match his real attention span.',
+    'التشتيت في المكان بياخد من سعة الذاكرة العاملة اللي المفروض تروح للمحتوى.': 'Distraction in the room eats the working memory that should go to the content.',
+    'التعلّم التعاوني والتعلّم الفردي بيدّوا نتايج مختلفة، والاختيار بيتوقف على المهارة والموقف.': 'Collaborative and solo learning give different results; the choice depends on the skill and the situation.',
+    'التغذية الراجعة اللي بتتوجه للشخص بتضر، واللي بتتوجه للمهمة بتنفع. رد فعله على الغلط بيحدد شكل التصحيح.': 'Feedback aimed at the person hurts; feedback aimed at the task helps. His response to error decides the shape of the correction.',
+    'الشرح اللي بيفيد المبتدئ بيضر الخبير (انعكاس الخبرة). المستوى بيتقاس من شغل حصل مش من تقييم شخصي.': 'Explanation that helps a beginner hurts an expert (expertise reversal). Level is measured from work done, not self-rating.',
+    'العائق اللي مش متسمّى بيرجع بعد التدريب ويمسح أثره.': 'An unnamed obstacle comes back after the training and wipes it out.',
+    'دافع المتدرب ومين طلب التدريب من أقوى ما بيتنبأ بنتيجة التدريب.': 'The trainee motivation and who asked for the training are among the strongest predictors of the result.',
+    'فكرة «أسلوب تعلّم» ثابت لكل واحد دليلها ضعيف. اللي بيفرق هو إيه اللي ثبت بعد التدريب، عشان كده بنسأل عن دليل مش عن تصنيف.': 'A fixed "learning style" has weak evidence. What matters is what stuck after the training, so we ask for evidence, not a label.',
+    'نقل أثر التدريب للشغل بيعتمد على اللي حصل بعده: دعم المدير وفرصة التطبيق.': 'Carrying training to the job depends on what follows: manager support and a chance to apply.',
+    'جنيه': 'EGP',
+    'الف': 'k',
+    'هدف': 'target',
+    'متابعه': 'follow-up',
+    'اغلي': 'more expensive',
+    'مندوب': 'rep',
+    'بيبيع': 'sells',
+    'بيسيب': 'drops',
+    'عرض': 'quote'
+  };
+  for (var _k in D2) D[_k] = D2[_k];
+
   /* ---------- أسئلة المكتبة / library questions ---------- */
   var Q = {
     'إيه أقرب وصف للي بتبيعه؟': 'Which is closest to what you sell?',
@@ -630,22 +707,49 @@
   function digits(s) { return s.replace(/[٠-٩]/g, function (c) { return DIG[c] || c; }); }
 
   var PAT = [
-    [/(\d+)\s*عميل محفوظ على الجهاز/, '$1 clients stored on this device'],
-    [/^(\d+)\s*من\s*(\d+)$/, '$1 of $2'],
+    [/^([\d\u0660-\u0669]+)\s*من\s*([\d\u0660-\u0669]+)\s*سؤال\s*·\s*([\d\u0660-\u0669]+)٪$/, '$1 of $2 questions · $3%'],
+    [/^أوزان البعد ده في كلامه:\s*(.*)$/, 'Weight of this dimension in his words: $1'],
+    [/^محدد:\s*(.*)$/, 'Set: $1'],
+    [/\s*\(ظهر في كلامه:\s*(.*)\)$/, ' (found in his words: $1)'],
+    [/٪/g, '%'], [/،/g, ','],
+    [/ديسمبر/g, 'December'], [/يناير/g, 'January'], [/فبراير/g, 'February'], [/مارس/g, 'March'],
+    [/أبريل/g, 'April'], [/مايو/g, 'May'], [/يونيو/g, 'June'], [/يوليو/g, 'July'],
+    [/أغسطس/g, 'August'], [/سبتمبر/g, 'September'], [/أكتوبر/g, 'October'], [/نوفمبر/g, 'November'],
+    [/هدف/g, 'target'], [/عرض/g, 'quote'], [/الف/g, 'k'],
+    [/[\d\u0660-\u0669]+\s*عميل محفوظ على الجهاز/, '$1 clients stored on this device'],
+    [/^([\d\u0660-\u0669]+)\s*من\s*([\d\u0660-\u0669]+)$/, '$1 of $2'],
     [/سؤال\s*(\d+)\s*من\s*(\d+)/, 'Question $1 of $2'],
     [/·\s*ديسمبر\s*/, '· December '], [/·\s*يناير\s*/, '· January '], [/·\s*فبراير\s*/, '· February '],
     [/·\s*مارس\s*/, '· March '], [/·\s*أبريل\s*/, '· April '], [/·\s*مايو\s*/, '· May '],
     [/·\s*يونيو\s*/, '· June '], [/·\s*يوليو\s*/, '· July '], [/·\s*أغسطس\s*/, '· August '],
     [/·\s*سبتمبر\s*/, '· September '], [/·\s*أكتوبر\s*/, '· October '], [/·\s*نوفمبر\s*/, '· November '],
     [/\sم$/, ' PM'], [/\sص$/, ' AM'],
-    [/^(\d+)\s*حرف/, '$1 chars'], [/جيجا/, 'GB'], [/ميجا/, 'MB'],
+    [/^(متوسط|دقيق|سريع)\s*\(([^)]*)\)/, function (m, name, size) {
+      var n = { 'متوسط': 'Medium', 'دقيق': 'Large', 'سريع': 'Fast' }[name] || name;
+      return n + ' (' + size + ')';
+    }],
+    [/^([\d\u0660-\u0669]+)\s*حرف/, '$1 chars'], [/جيجا/, 'GB'], [/ميجا/, 'MB'],
     [/^(متوسط|دقيق|سريع)/, function (m) { return ({'متوسط': 'Medium', 'دقيق': 'Large', 'سريع': 'Fast'})[m] || m; }],
     [/^شركة صغيرة/, 'Small business'], [/^شركة كبيرة/, 'Large business'],
     [/^صاحب مشروع/, 'Business owner'], [/^فريلانسر/, 'Freelancer'], [/^مبتدئ/, 'About to start']
   ];
   function patt(s) {
-    for (var i = 0; i < PAT.length; i++) { if (PAT[i][0].test(s)) return s.replace(PAT[i][0], PAT[i][1]); }
-    return null;
+    var out = s;
+    for (var i = 0; i < PAT.length; i++) out = out.replace(PAT[i][0], PAT[i][1]);
+    return out === s ? null : out;
+  }
+
+  var KEYS = null;
+  function sub(s) {
+    if (!KEYS) {
+      KEYS = Object.keys(D).filter(function (k) { return k.length >= 4; });
+      KEYS.sort(function (a, b) { return b.length - a.length; });
+    }
+    var out = s;
+    for (var i = 0; i < KEYS.length; i++) {
+      if (out.indexOf(KEYS[i]) >= 0) out = out.split(KEYS[i]).join(D[KEYS[i]]);
+    }
+    return out;
   }
 
   var busy = false;
@@ -662,8 +766,9 @@
         var hit = dict(v);
         if (hit) node.nodeValue = v.replace(v.trim(), hit);
         else {
-          var p = patt(v);
-          if (p) node.nodeValue = p;
+          var p = patt(v) || v;
+          p = sub(p);
+          node.nodeValue = p;
           if (/[٠-٩]/.test(node.nodeValue)) node.nodeValue = digits(node.nodeValue);
         }
       });
@@ -709,7 +814,13 @@
     set: setLang,
     apply: apply,
     tr: function (s) { return (lang === 'en' && dict(s)) || s; },
-    telegramHint: telegramHint
+    telegramHint: telegramHint,
+    _loc: function (s) {
+      var hit = dict(s);
+      var out = hit ? s.replace(s.trim(), hit) : (patt(s) || s);
+      out = sub(out);
+      return digits(out);
+    }
   };
 
   document.addEventListener('DOMContentLoaded', function () {
