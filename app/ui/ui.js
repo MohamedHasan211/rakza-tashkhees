@@ -1112,10 +1112,12 @@
       if (!res || !res.ok) {
         var code = res && res.code;
         modalClose();
-        if (code === 'NEEDS_CLIENT_ID') {
+        if (code === 'NEEDS_CLIENT_ID' || code === 'NEEDS_SECRET') {
           modalOpen({
-            title: 'محتاج Client ID',
-            text: 'افتح الإعدادات والصق Client ID من Google Cloud، وبعدها جرّب تاني.',
+            title: code === 'NEEDS_SECRET' ? 'محتاج Client secret' : 'محتاج Client ID',
+            text: code === 'NEEDS_SECRET'
+              ? 'جوجل عايز الـ Client secret كمان. افتح الإعدادات والصقه، وبعدها جرّب تاني.'
+              : 'افتح الإعدادات والصق Client ID من Google Cloud، وبعدها جرّب تاني.',
             bar: false,
             actions: [
               { label: 'افتح الإعدادات', primary: true, onClick: function () { modalClose(); view = 'settings'; render(); } },
@@ -1229,17 +1231,26 @@
     idInp.value = googleStatus.clientIdValue || '';
     card.appendChild(idInp);
 
+    var secInp = el('input', {
+      type: 'password', placeholder: googleStatus.hasSecret ? 'Client secret محفوظ — سيبه فاضي عشان يفضل زي ما هو' : 'Client secret (اختياري)',
+      style: 'width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;font-family:ui-monospace,monospace;font-size:12px;direction:ltr'
+    });
+    card.appendChild(secInp);
+
     var row = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' });
     row.appendChild(el('button', {
       class: 'btn', type: 'button',
       onclick: function () {
-        api.gform.setClientId(idInp.value).then(function (st) {
+        var secret = (secInp.value || '').trim();
+        var chain = api.gform.setClientId(idInp.value);
+        if (secret) chain = chain.then(function () { return api.gform.setSecret(secret); });
+        chain.then(function (st) {
           googleStatus = st || googleStatus;
-          toast(googleStatus.clientId ? 'اتحفظ الـ Client ID' : 'اتمسح الـ Client ID');
+          toast(googleStatus.clientId ? 'اتحفظت بيانات جوجل' : 'اتمسح الـ Client ID');
           render();
         });
       }
-    }, [document.createTextNode('حفظ الـ Client ID')]));
+    }, [document.createTextNode('حفظ بيانات جوجل')]));
 
     if (googleStatus.signedIn) {
       row.appendChild(el('button', {
@@ -1257,6 +1268,7 @@
     }
     card.appendChild(row);
     card.appendChild(el('p', { class: 'hint', text: 'الإعداد مرة واحدة: مشروع في Google Cloud، تفعيل Forms API، و OAuth client نوعه Desktop app. بعدها الصق الـ Client ID هنا واربط.' }));
+    card.appendChild(el('p', { class: 'hint', text: 'الـ Client secret اختياري، ولو جوجل طلبته الصقه في الخانة التانية. بيتخزن مشفّر على الجهاز ومش بيتكتب في اللوج.' }));
     return card;
   }
 
