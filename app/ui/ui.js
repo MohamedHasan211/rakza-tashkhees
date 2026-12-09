@@ -1092,16 +1092,21 @@
 
     modalOpen({ title: 'بجهّز الفورم على جوجل…', text: 'لو جوجل طلبت تسجيل دخول، كمّل في المتصفح وارجع للبرنامج.', bar: false, actions: [] });
 
+    function tr(text) {
+      try { return (window.I18N && window.I18N.tr) ? window.I18N.tr(text) : text; } catch (e) { return text; }
+    }
+    function draftId() { return (rec.google && rec.google.draftFormId) || ''; }
+
     function attempt() {
-      return api.gform.createForm(spec).then(function (res) {
+      return api.gform.createForm(spec, { reuseFormId: draftId() }).then(function (res) {
         if (res && res.ok) return res;
         if (res && res.code === 'NEEDS_SIGNIN') {
           modalText.textContent = 'افتح المتصفح وسجّل دخول جوجل، وبعدها نكمّل لوحدنا.';
           return api.gform.signIn().then(function (sr) {
             if (!sr || !sr.ok) return { ok: false, code: (sr && sr.code) || 'AUTH', error: (sr && sr.error) || 'ماحصلش الربط' };
             googleStatus = sr.status || googleStatus;
-            modalText.textContent = 'بجهّز الفورم…';
-            return api.gform.createForm(spec);
+            modalText.textContent = tr('بجهّز الفورم…');
+            return api.gform.createForm(spec, { reuseFormId: draftId() });
           });
         }
         return res;
@@ -1112,6 +1117,15 @@
       if (!res || !res.ok) {
         var code = res && res.code;
         modalClose();
+        if (res && res.formId) {
+          // فورم مسودة اتعمل على جوجل وما اكتملش: بنحفظه عشان المرة الجاية نكمّل عليه
+          rec.google = Object.assign({}, rec.google || {}, {
+            draftFormId: res.formId,
+            draftEditUrl: 'https://docs.google.com/forms/d/' + res.formId + '/edit',
+            draftAt: nowISO()
+          });
+          saveNow();
+        }
         if (code === 'NEEDS_CLIENT_ID' || code === 'NEEDS_SECRET') {
           modalOpen({
             title: code === 'NEEDS_SECRET' ? 'محتاج Client secret' : 'محتاج Client ID',
@@ -1125,7 +1139,11 @@
             ]
           });
         } else {
-          modalOpen({ title: 'ماحصلش', text: (res && res.error) || 'حصل خطأ', bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+          var msg = tr((res && res.error) || 'حصل خطأ');
+          if (res && res.formId) {
+            msg += '\n' + tr('اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.');
+          }
+          modalOpen({ title: 'ماحصلش', text: msg, bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
         }
         return;
       }
