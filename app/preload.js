@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('rakza', {
     signIn: () => ipcRenderer.invoke('google:signin'),
     cancelSignIn: () => ipcRenderer.invoke('google:cancel-signin'),
     signOut: () => ipcRenderer.invoke('google:signout'),
-    createForm: (spec) => ipcRenderer.invoke('google:create-form', spec),
+    createForm: (spec, options) => ipcRenderer.invoke('google:create-form', spec, options || {}),
     openLink: (url) => ipcRenderer.invoke('google:open-link', url)
   },
 
