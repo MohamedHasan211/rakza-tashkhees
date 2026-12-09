@@ -132,7 +132,7 @@
   var view = 'home';
   var currentId = null;
   var saveTimer = null;
-  var appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: '01029674038', formIntro: '' };
+  var appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: '01029674038', formIntro: '', pageSize: 5 };
   var googleStatus = { clientId: false, clientIdValue: '', signedIn: false, email: '' };
   var pendingAudio = null;
   var recorder = null, recChunks = [], recT0 = 0, recTimer = null;
@@ -1033,12 +1033,10 @@
       description: formDescription(),
       sections: []
     };
+    // بنجمع كل الأسئلة في قايمة واحدة، وبعدين بنقسّمها صفحات — عدد الأسئلة في الصفحة من الإعدادات
+    var flat = [];
     (tpl.sections || []).forEach(function (sec) {
-      var qs = [];
       (sec.questions || []).forEach(function (q) {
-        var why = [];
-        if (q.why) why.push(q.why);
-        if (q.source && Lib && Lib.src) { var src = Lib.src(q.source); if (src) why.push(src); }
         var type = q.type === 'multi' ? 'multi' : q.type === 'scale' ? 'scale' : q.type === 'text' ? 'text' : 'choice';
         var out = {
           type: type,
@@ -1058,10 +1056,21 @@
           out.highLabel = q.high || '';
         }
         if (!out.title) return;
-        qs.push(out);
+        flat.push({ q: out, sec: secTitle(sec.title) });
       });
-      if (qs.length) spec.sections.push({ title: secTitle(sec.title), description: '', questions: qs });
     });
+    var size = Math.max(2, Math.min(10, Number(appSettings.pageSize) || 5));
+    for (var i = 0; i < flat.length; i += size) {
+      var chunk = flat.slice(i, i + size);
+      var titles = [];
+      chunk.forEach(function (c) { if (titles.indexOf(c.sec) < 0) titles.push(c.sec); });
+      var pageTitle = titles.slice(0, 2).join(' · ') + (titles.length > 2 ? ' · …' : '');
+      spec.sections.push({
+        title: pageTitle,
+        description: '',
+        questions: chunk.map(function (c) { return c.q; })
+      });
+    }
     return spec;
   }
 
@@ -1217,6 +1226,18 @@
     introInp.addEventListener('input', saveBrand);
     card.appendChild(introInp);
 
+    var pageInp = el('input', {
+      type: 'number', min: '2', max: '10', step: '1',
+      style: 'width:120px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:10px'
+    });
+    pageInp.value = String(appSettings.pageSize || 5);
+    pageInp.addEventListener('change', function () {
+      appSettings.pageSize = Math.max(2, Math.min(10, parseInt(pageInp.value, 10) || 5));
+      api.setSettings({ pageSize: appSettings.pageSize });
+    });
+    card.appendChild(el('p', { class: 'hint', text: 'عدد الأسئلة في كل صفحة من صفحات الفورم. أقل رقم = صفحات أقل ودوس Next أقل.', style: 'margin-top:14px' }));
+    card.appendChild(pageInp);
+
     var preview = el('textarea', {
       readonly: true, rows: '3',
       style: 'width:100%;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:13px;color:#5b6675;background:#f8fafc'
@@ -1230,7 +1251,7 @@
         onclick: function () {
           appSettings.brandPhone = phoneInp.value;
           appSettings.formIntro = introInp.value;
-          api.setSettings({ brandPhone: phoneInp.value, formIntro: introInp.value });
+          api.setSettings({ brandPhone: phoneInp.value, formIntro: introInp.value, pageSize: appSettings.pageSize });
           toast('اتحفظت بيانات البراند');
           render();
         }
@@ -1385,6 +1406,7 @@
     if (!appSettings) appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: DEFAULT_BRAND_PHONE, formIntro: '' };
     // رقم البراند معروف ومتأكد منه، بنحطه جاهز وبيتعدل من الإعدادات
     if (!(appSettings.brandPhone || '').trim()) appSettings.brandPhone = DEFAULT_BRAND_PHONE;
+    if (!(Number(appSettings.pageSize) > 0)) appSettings.pageSize = 5;
     try { googleStatus = await api.gform.status(); } catch (e) {}
     render();
   }
