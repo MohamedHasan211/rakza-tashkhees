@@ -39,6 +39,22 @@ jobs:
           Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
           Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
 
+      - name: Verify the package
+        shell: pwsh
+        run: |
+          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','engine.js','library.js')) {
+            $p = "Rakza/resources/app/ui/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          foreach ($f in @('main.js','preload.js','package.json')) {
+            $p = "Rakza/resources/app/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          if (!(Test-Path "Rakza/Rakza.exe")) { throw "Rakza.exe is missing" }
+          Get-ChildItem Rakza/resources/app/ui | Select-Object Name,Length
+
       - name: Set app icon and version info
         shell: pwsh
         run: |
@@ -64,8 +80,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.2
-          name: Rakza 1.1.2 — Windows app
+          tag_name: v1.1.3
+          name: Rakza 1.1.3 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
