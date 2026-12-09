@@ -52,6 +52,14 @@
     return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
   }
   var AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  /* مدة بالمصري: ٧٥ ثانية -> «دقيقة و١٥ ثانية» */
+  function durTxt(ms) {
+    var sec = Math.max(1, Math.round((ms || 0) / 1000));
+    var m = Math.floor(sec / 60), r = sec % 60;
+    if (m <= 0) return ar(sec) + ' ثانية';
+    return ar(m) + (m === 1 ? ' دقيقة' : ' دقايق') + (r ? ' و' + ar(r) + ' ثانية' : '');
+  }
+
   function ar(n) {
     return String(n === undefined || n === null ? '' : n).replace(/[0-9]/g, function (d) { return AR_DIGITS[+d]; });
   }
@@ -554,10 +562,18 @@
     }
     state.design.text = r.text;
     pendingAudio = null;
+    /* بنسجّل الوقت الحقيقي على الجهاز عشان المرة الجاية نوريه رقم مش تخمين */
+    if (r.ms && r.audioSec) {
+      appSettings.lastRate = {
+        model: model, ratio: Math.round((r.ms / 1000 / r.audioSec) * 100) / 100,
+        ms: r.ms, audioSec: r.audioSec, threads: r.threads || 0, at: new Date().toISOString()
+      };
+      try { api.setSettings({ lastRate: appSettings.lastRate }); } catch (e) {}
+    }
     save();
     modalClose();
     render();
-    toast('اتحوّل لمكتوب');
+    toast(r.ms ? 'اتحوّل لمكتوب في ' + durTxt(r.ms) : 'اتحوّل لمكتوب');
   }
 
   /* ---------------- ٣. تصميم الفورم ---------------- */
@@ -964,7 +980,6 @@
           ctx.raw && ctx.raw.hours ? 'وقت: ' + ctx.raw.hours : 'الوقت مش محدد',
           'جلسة: ' + (ctx.raw && ctx.raw.session ? ctx.raw.session : RakzaTraining.arN(plan.split.minutes) + ' دقيقة'),
           ctx.raw && ctx.raw.deadline ? 'موعد: ' + ctx.raw.deadline : 'مفيش موعد محدد',
-          ctx.raw && ctx.raw.budget ? 'ميزانية: ' + ctx.raw.budget : 'ميزانية مش محددة',
           ctx.people ? 'معاه: ' + ctx.people : '',
           ctx.timeOfDay ? 'وقت اليوم: ' + ctx.timeOfDay : '',
           ctx.mode ? 'الحضور: ' + ctx.mode : ''
@@ -972,7 +987,7 @@
 
         var pcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
           el('h2', { text: 'خطة التدريب' }),
-          el('p', { class: 'hint', text: 'بتتحسب من أربع مدخلات: الفجوة، والوقت المتاح في الأسبوع، والموعد اللي عايز النتيجة فيه، والميزانية. إجاباته هو اللي بتتحسب، ومش بنفترض حاجة.' }),
+          el('p', { class: 'hint', text: 'بتتحسب من ثلاث مدخلات: الفجوة، والوقت المتاح في الأسبوع، والموعد اللي عايز النتيجة فيه. إجاباته هو اللي بتتحسب، ومش بنفترض حاجة. التدريب أونلاين: مشاركة شاشة، تسجيل الجلسة، والواجب ملف.' }),
           el('div', { class: 'rv-ev' }, [
             el('span', { class: 'rv-q', text: 'المدخلات' }),
             el('span', { class: 'rv-a', text: ctxLine })
@@ -994,17 +1009,6 @@
           })));
           pcard.appendChild(tbox);
         });
-
-        var priceInp = el('input', { type: 'number', style: 'max-width:130px', placeholder: 'سعر الجلسة' });
-        priceInp.value = state.planPrice ? String(state.planPrice) : '';
-        priceInp.addEventListener('input', function () {
-          state.planPrice = Number(priceInp.value) || null;
-          save();
-        });
-        pcard.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
-          el('span', { class: 'hint', text: 'سعر الجلسة (جنيه) عشان الميزانية تتحسب:' }),
-          priceInp
-        ]));
 
         plan.sessions.forEach(function (ps) {
           var box = el('div', { class: 'rule-verdict' });
@@ -1200,6 +1204,14 @@
       el('h2', { text: 'موديل تحويل الصوت' }),
       el('p', { class: 'hint', text: 'المتوسط أسرع على المعالج، والدقيق أبطأ وأدق في العربي. التنزيل مرة واحدة بس.' })
     ]);
+    if (appSettings.lastRate && appSettings.lastRate.ms) {
+      var lr = appSettings.lastRate;
+      modelCard.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'آخر تحويل على الجهاز ده' }),
+        el('div', { text: durTxt(lr.audioSec * 1000) + ' صوت خدوا ' + durTxt(lr.ms) + ' — يعني ' + ar(lr.ratio) + ' × طول الفويس نوت.' }),
+        el('div', { text: 'الرقم ده من جهازك إنت، مش تقدير. المرة الجاية بيتحدّث لوحده.' })
+      ]));
+    }
     (appSettings.models || []).forEach(function (m) {
       var row = el('div', { class: 'opt' }, [
         el('input', {
