@@ -278,3 +278,16 @@ html[dir="ltr"] .transcript, html[dir="ltr"] .mono, html[dir="ltr"] input, html[
 html[dir="ltr"] .steps { flex-direction: row; }
 .hint-card h2 { margin-bottom: 6px; }
 .hint-card .hint { font-size: 13px; line-height: 1.6; }
+
+/* التشخيص بالقواعد */
+.rule-verdict { border-top: 1px solid rgba(0,0,0,.08); padding: 12px 0 4px; }
+.rule-verdict:first-of-type { border-top: 0; }
+.rv-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rv-dim { font-size: 12px; opacity: .6; }
+.rv-signal { font-weight: 700; font-size: 15px; }
+.rv-why { font-size: 13px; line-height: 1.7; margin: 6px 0; opacity: .85; }
+.rv-ev { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; margin: 2px 0; }
+.rv-q { opacity: .6; }
+.rv-a { font-weight: 700; }
+.rv-src { font-size: 11px; opacity: .55; margin-top: 4px; }
+.rv-h3 { font-size: 14px; margin: 14px 0 4px; }
