@@ -41,13 +41,19 @@ jobs:
 
       - name: Set app icon and version info
         shell: pwsh
-        continue-on-error: true
         run: |
           $b64 = Get-Content build/icon.ico.b64 -Raw
           [IO.File]::WriteAllBytes("$PWD/build/icon.ico", [Convert]::FromBase64String(($b64 -replace '\s','')))
           npm init -y | Out-Null
           npm i resedit --no-audit --no-fund | Out-Null
           node build/patch-exe.js Rakza/Rakza.exe build/icon.ico
+          if ($LASTEXITCODE -ne 0) { throw "patch-exe.js failed with exit code $LASTEXITCODE" }
+          $fs = [IO.File]::OpenRead("$PWD/Rakza/Rakza.exe")
+          $head = New-Object byte[] 2
+          $fs.Read($head, 0, 2) | Out-Null
+          $fs.Close()
+          if ($head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw "Rakza.exe is not a valid executable after patching" }
+          Get-Item Rakza/Rakza.exe | Select-Object Name,Length
 
       - name: Zip
         shell: pwsh
@@ -58,8 +64,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
-          name: Rakza 1.1.1 — Windows app
+          tag_name: v1.1.2
+          name: Rakza 1.1.2 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
