@@ -405,6 +405,8 @@
     'الطلب ناقص حاجة. راجع الـ Client ID وجرب تاني.': 'The request is missing something. Check the Client ID and try again.',
     'حصل خطأ في الاتصال بجوجل': 'Could not reach Google',
     'محتاج Client secret': 'Client secret needed',
+    'ماحصلش': 'That did not work',
+    'ماحصلش الربط': 'The connection did not finish',
     'اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.':
       'A draft form was created on Google and did not finish. Try again and we will finish that same form instead of making a new one.',
     'مش قادر أفتح منفذ محلي: ': 'Could not open a local port: ',
