@@ -1,0 +1,463 @@
+/* engine.js — محرك الأداة: تصميم الفورم من النص، والتحليل.
+   محلي بالكامل، بدون أي مكتبة خارجية، وبدون أي اتصال بالنت.
+   الفورم كله اختيارات ومقاييس (مفيش كتابة إلا الاسم والتليفون). */
+window.RakzaEngine = (function () {
+  'use strict';
+
+  /* ---------------- تطبيع عربي ---------------- */
+  var STOP = {};
+  ('في من على عن الى إلى مع ان أن إن اللي التي الذي هو هي هم احنا إحنا انا أنا انت إنت كان كانت يكون تكون ' +
+   'مش عشان علشان لكن بس كمان كده كدا جدا قوي قوى اوي أو او ثم بعد قبل كل بعض اي أي فين ازاي إزاي ايه إيه ' +
+   'ليه ليش دا ده دي دول زي لحد عنده عندها عندهم فيه فيها فيهم عليه عليها عليهم منه منها منهم له لها لهم ' +
+   'بين لما لو كانو كانوا حاجة حاجه حاجات شوية شويه برضه برضو يعني خلاص طيب تمام لا نعم شيئ شيء اكتر أكثر ' +
+   'اقل أقل اول أول تاني تانيه تالت بقى بقا').split(/\s+/).forEach(function (w) { STOP[w] = 1; });
+
+  function norm(s) {
+    return String(s || '')
+      .replace(/[\u064B-\u0652\u0670\u0640\u06D6-\u06ED]/g, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .replace(/[ؤئ]/g, 'ء')
+      .toLowerCase();
+  }
+
+  function tokens(text) {
+    var out = [];
+    norm(text).split(/[^0-9a-z\u0621-\u064A]+/).forEach(function (t) {
+      if (t.length < 3) return;
+      if (STOP[t]) return;
+      out.push(t);
+    });
+    return out;
+  }
+
+  function freq(list) {
+    var m = {};
+    list.forEach(function (t) { m[t] = (m[t] || 0) + 1; });
+    return m;
+  }
+
+  function topKeywords(text, n) {
+    var counts = freq(tokens(text));
+    var arr = Object.keys(counts).map(function (t) { return { word: t, count: counts[t] }; });
+    arr.sort(function (a, b) { return b.count - a.count || b.word.length - a.word.length; });
+    return arr.slice(0, n || 12);
+  }
+
+  /* ---------------- الأبعاد ---------------- */
+  var DIMENSIONS = [
+    { id: 'offer', name: 'المنتج والسعر' },
+    { id: 'team', name: 'الفريق' },
+    { id: 'process', name: 'طريقة البيع' },
+    { id: 'problem', name: 'المشكلة' },
+    { id: 'money', name: 'الأرقام' },
+    { id: 'buyer', name: 'العميل وقراره' }
+  ];
+
+  /* ---------------- بنك الأسئلة ----------------
+     كل سؤال: البعد، النوع (choice / multi / scale)، الاختيارات، الكلمات اللي بتفعّله،
+     سبب السؤال، والمصدر اللي اتبنى عليه. البنك ده بيكبر: أي سؤال بتضيفه بيتحفظ ويتوزن. */
+  var BANK = [
+    { id: 'q_offer_what', dim: 'offer', type: 'choice', q: 'إيه أقرب وصف للي بتبيعه؟',
+      options: ['منتج مادي', 'خدمة', 'منتج وخدمة مع بعض', 'تدريب واستشارة', 'توزيع أو وكالة'],
+      kw: ['منتج', 'بضاعه', 'خدمه', 'توريد', 'تصنيع', 'متجر'], why: 'شكل العرض بيحدد نوع الاعتراضات المتوقعة.', source: 'rackham1988' },
+    { id: 'q_offer_price_vs', dim: 'offer', type: 'choice', q: 'سعرك مقارنة بالمنافس؟',
+      options: ['أرخص', 'نفس المستوى', 'أغلى', 'مش عارف'],
+      kw: ['سعر', 'منافس', 'ارخص', 'اغلي', 'تسعير'], why: 'موقع السعر هو أول تفسير لخسارة الصفقات.', source: 'rackham1988' },
+    { id: 'q_offer_objection', dim: 'offer', type: 'choice', q: 'لما العميل يقول «غالي»، إيه أقرب رد بتقوله؟',
+      options: ['بشرح القيمة', 'بقلل السعر', 'بسأله عن مقارنته', 'بسكت وبكمل', 'بسيبه يمشي'],
+      kw: ['غالي', 'خصم', 'تفاوض', 'اعتراض', 'سعر'], why: 'رد البائع على الاعتراض بيوضح لو المشكلة في السعر ولا في الشرح.', source: 'dixon2011' },
+    { id: 'q_offer_diff', dim: 'offer', type: 'scale', q: 'قد إيه اللي بتبيعه مختلف عن اللي جنبه؟',
+      low: 'مفيش فرق', high: 'فرق واضح', kw: ['ميزه', 'مختلف', 'منافس', 'جوده'], why: 'غياب الفرق بيرجع المشكلة للسعر دايماً.', source: 'dixon2011' },
+    { id: 'q_offer_sentence', dim: 'offer', type: 'choice', q: 'بتقدر تفسر قيمتك في جملة واحدة؟',
+      options: ['أيوه في جملة', 'بحتاج وقت', 'بصعوبة', 'مش بعرف'],
+      kw: ['قيمه', 'عرض', 'تقديم', 'شرح'], why: 'لو القيمة مش في جملة، المندوب مش هينقلها.', source: 'rackham1988' },
+    { id: 'q_offer_competitors', dim: 'offer', type: 'choice', q: 'مين أكتر منافس بياخد منك عملاء؟',
+      options: ['منافس أرخص', 'منافس أكبر', 'منافس محلي صغير', 'مفيش منافسة واضحة', 'مش عارف'],
+      kw: ['منافس', 'منافسين', 'منافسه'], why: 'نوع المنافس بيحدد نوع التدريب المطلوب.', source: 'rackham1988' },
+
+    { id: 'q_team_who', dim: 'team', type: 'choice', q: 'مين بيبيع دلوقتي؟',
+      options: ['أنا لوحدي', 'فريق داخلي', 'موزعين أو وكلاء', 'أونلاين بس', 'مختلط'],
+      kw: ['فريق', 'مندوب', 'موزع', 'بيبيع', 'انا لوحدي'], why: 'مين بيبيع بيحدد مين هيتدرب.', source: 'rackham1988' },
+    { id: 'q_team_count', dim: 'team', type: 'choice', q: 'عدد اللي بيبيعوا؟',
+      options: ['واحد', '٢ – ٣', '٤ – ١٠', 'أكثر من ١٠'],
+      kw: ['مندوب', 'مندوبين', 'عدد', 'فريق'], why: 'حجم الفريق بيحدد شكل التدريب وميزانيته.', source: 'jordan2012' },
+    { id: 'q_team_level', dim: 'team', type: 'choice', q: 'مستوى الفريق في البيع؟',
+      options: ['مبتدئين', 'متوسط', 'محترفين', 'مختلط'],
+      kw: ['خبره', 'مبتدئ', 'محترف', 'مستوي'], why: 'المحتوى اللي بيفيد المبتدئ بيضر المحترف.', source: 'kalyuga2003' },
+    { id: 'q_team_training', dim: 'team', type: 'choice', q: 'الفريق أخد تدريب بيع قبل كده؟',
+      options: ['لا', 'مرة', 'أكثر من مرة'],
+      kw: ['تدريب', 'كورس', 'دوره'], why: 'التدريب السابق ونتيجته بيقولوا إيه اللي اشتغل.', source: 'baldwin1988' },
+    { id: 'q_team_turnover', dim: 'team', type: 'choice', q: 'كام واحد ساب الفريق في آخر سنة؟',
+      options: ['مفيش', '١ – ٢', '٣ – ٥', 'أكثر من ٥'],
+      kw: ['ساب', 'استقاله', 'دوران', 'مشي'], why: 'التدريب بيروح مع اللي بيمشي.', source: 'jordan2012' },
+    { id: 'q_team_measure', dim: 'team', type: 'scale', q: 'قد إيه بتقيس شغل المندوب بأرقام؟',
+      low: 'مفيش قياس', high: 'كل حاجة بأرقام', kw: ['قياس', 'هدف', 'تارجت', 'متابعه'], why: 'اللي مش بيتقاس مش بيتحسن.', source: 'jordan2012' },
+
+    { id: 'q_proc_channels', dim: 'process', type: 'multi', q: 'القنوات اللي بتجيب منها عملاء؟',
+      options: ['زيارات ميدانية', 'تليفون', 'واتساب', 'سوشيال ميديا', 'إحالات', 'معارض'],
+      kw: ['قناه', 'زيارات', 'واتساب', 'فيسبوك', 'تليفون', 'سوشيال'], why: 'قناة واحدة معناها مفيش بديل لو وقفت.', source: 'jordan2012' },
+    { id: 'q_proc_followup_who', dim: 'process', type: 'choice', q: 'بعد عرض السعر، مين بيكلم العميل تاني؟',
+      options: ['أنا', 'المندوب', 'مفيش حد', 'حسب العميل'],
+      kw: ['عرض سعر', 'متابعه', 'بعد', 'بيسيب'], why: 'المتابعة هي أكتر مكان بتضيع فيه الصفقات.', source: 'rackham1988' },
+    { id: 'q_proc_followup_when', dim: 'process', type: 'choice', q: 'أول متابعة بتحصل بعد قد إيه؟',
+      options: ['نفس اليوم', '١ – ٢ يوم', 'أسبوع', 'لما العميل يرد', 'مفيش متابعة'],
+      kw: ['متابعه', 'بيرجع', 'بيختفي', 'وقت'], why: 'سرعة المتابعة بتفرق أكتر من نص الكلام.', source: 'jordan2012' },
+    { id: 'q_proc_win', dim: 'process', type: 'choice', q: 'من كل ١٠ بيسألوا، كام بيدفعوا؟',
+      options: ['١ – ٢', '٣ – ٤', '٥ – ٦', '٧ – ٨', '٩ – ١٠'],
+      kw: ['تحويل', 'نسبه', 'بيدفع', 'صفقه'], why: 'نسبة الفوز هي الرقم الأساسي في أي تشخيص بيع.', source: 'jordan2012' },
+    { id: 'q_proc_cycle', dim: 'process', type: 'choice', q: 'مدة الصفقة من أول تواصل للدفع؟',
+      options: ['أقل من أسبوع', '٢ – ٤ أسابيع', '١ – ٣ شهور', 'أكثر من ٣ شهور'],
+      kw: ['مده', 'شهر', 'دوره', 'صفقه'], why: 'طول الدورة بيحدد عدد الفرص المطلوبة.', source: 'jordan2012' },
+    { id: 'q_proc_drop', dim: 'process', type: 'choice', q: 'العملاء بيسيبوكم في أنهي خطوة؟',
+      options: ['أول تواصل', 'بعد عرض السعر', 'في التفاوض', 'عند الدفع', 'مفيش خطوة واضحة'],
+      kw: ['بيسيب', 'بيختفي', 'بينسحب', 'خطوه'], why: 'مكان الانسحاب هو مكان التدريب.', source: 'rackham1988' },
+    { id: 'q_proc_file', dim: 'process', type: 'choice', q: 'عندك ملف مكتوب لكل عميل؟',
+      options: ['أيوه عندي ملف لكل عميل', 'جزء منه', 'لأ، كله في دماغي', 'على موبايلات المندوبين'],
+      kw: ['ملف', 'سيستم', 'نظام', 'متابعه'], why: 'غياب الملف معناه مفيش متابعة منظمة.', source: 'jordan2012' },
+
+    { id: 'q_prob_shape', dim: 'problem', type: 'choice', q: 'إيه أقرب وصف للمشكلة؟',
+      options: ['مفيش عملاء جدد', 'بنجيب ومانقفلش', 'بنقفل بسعر قليل', 'بنخسر العملاء القدام', 'مفيش نظام خالص'],
+      kw: ['مشكله', 'مشاكل', 'خساره', 'بخسر'], why: 'شكل المشكلة بيحدد البعد اللي التدريب هيركز عليه.', source: 'rackham1988' },
+    { id: 'q_prob_stage', dim: 'problem', type: 'choice', q: 'آخر صفقة كبيرة ضاعت، كانت واقفة عند إيه؟',
+      options: ['السعر', 'الثقة فينا', 'التأخير في الرد', 'قرار من فوق', 'منافس سبقنا'],
+      kw: ['خسرنا', 'صفقه', 'ضاعت', 'خساره'], why: 'الواقعة المحددة أدق من الوصف العام.', source: 'flanagan1954' },
+    { id: 'q_prob_impact', dim: 'problem', type: 'scale', q: 'قد إيه المشكلة دي بتأثر على دخلك؟',
+      low: 'أثر بسيط', high: 'أثر كبير', kw: ['مشكله', 'تاثير', 'دخل'], why: 'حجم التبعة هو اللي بيحدد الجدية.', source: 'tk1979' },
+    { id: 'q_prob_tried', dim: 'problem', type: 'choice', q: 'جربتوا حل قبل كده؟',
+      options: ['تدريب', 'شخص جديد', 'خصومات', 'إعلانات', 'مفيش'],
+      kw: ['جربنا', 'حل', 'قبل'], why: 'الحل اللي فشل بيقولك إيه اللي متكررش.', source: 'baldwin1988' },
+
+    { id: 'q_money_revenue', dim: 'money', type: 'choice', q: 'مبيعات الشهر اللي فات كانت في أنهي مدى؟',
+      options: ['أقل من ٥٠ ألف جنيه', '٥٠ – ٢٠٠ ألف', '٢٠٠ – ٥٠٠ ألف', 'نصف – ٢ مليون', 'أكثر من ٢ مليون'],
+      kw: ['مبيعات', 'ايراد', 'جنيه', 'الف', 'مليون'], why: 'المدى الرقمي بيدي حجم الشغل من غير ما نطلب أرقام دقيقة.', source: 'tourangeau2000' },
+    { id: 'q_money_target', dim: 'money', type: 'choice', q: 'الهدف في ٦ شهور؟',
+      options: ['نفس الرقم', 'زيادة ٢٥٪', 'زيادة ٥٠٪', 'الضعف', 'مش محدد'],
+      kw: ['هدف', 'تارجت', 'مبيعات'], why: 'الهدف المحدد بيرفع الأداء، والمبهم بيخليه كلام.', source: 'locke2002' },
+    { id: 'q_money_margin', dim: 'money', type: 'choice', q: 'هامش الربح في الصفقة؟',
+      options: ['أقل من ١٠٪', '١٠ – ٢٥٪', '٢٥ – ٤٠٪', 'أكثر من ٤٠٪', 'مش عارف'],
+      kw: ['هامش', 'ربح', 'تكلفه'], why: 'لو الهامش مش معروف، الخصم بيبقى أسهل من اللازم.', source: 'jordan2012' },
+    { id: 'q_money_cac', dim: 'money', type: 'choice', q: 'بتعرف تكلفة إنك تجيب عميل جديد؟',
+      options: ['أيوه بأرقام', 'تقدير تقريبي', 'لأ'],
+      kw: ['تكلفه', 'اعلانات', 'تسويق'], why: 'من غير تكلفة الاكتساب مفيش قرار سعر سليم.', source: 'jordan2012' },
+
+    { id: 'q_buyer_who', dim: 'buyer', type: 'choice', q: 'مين بياخد القرار عند عميلك؟',
+      options: ['صاحب الشركة', 'مدير مشتريات', 'فريق أو لجنة', 'أنا بسأل وأقرر', 'مش واضح'],
+      kw: ['قرار', 'مدير', 'مالك', 'مشتريات'], why: 'غلط تحديد صاحب القرار بيطوّل الصفقة.', source: 'rackham1988' },
+    { id: 'q_buyer_delay', dim: 'buyer', type: 'choice', q: 'قرار العميل بيتأخر أكتر بسبب إيه؟',
+      options: ['السعر', 'الثقة فينا', 'المقارنة بغيره', 'إجراءات جوه الشركة', 'مفيش تأخير'],
+      kw: ['قرار', 'تاخير', 'مقارنه', 'ثقه'], why: 'سبب التأخير بيحدد نوع الاعتراض اللي التدريب هيعالجه.', source: 'dixon2011' },
+    { id: 'q_buyer_type', dim: 'buyer', type: 'choice', q: 'بتتعامل مع شركات ولا أفراد؟',
+      options: ['شركات', 'أفراد', 'الاتنين'],
+      kw: ['شركه', 'مصنع', 'تاجر', 'فرد'], why: 'نوع العميل بيغير طول الدورة وشكل الاعتراض.', source: 'rackham1988' },
+    { id: 'q_buyer_concentration', dim: 'buyer', type: 'choice', q: 'أهم عميل بيمثل كام من شغلك؟',
+      options: ['أقل من ١٠٪', '١٠ – ٢٥٪', '٢٥ – ٥٠٪', 'أكثر من ٥٠٪', 'عندي عميل واحد بس'],
+      kw: ['عميل', 'عملاء', 'تركيز'], why: 'التركيز العالي في عميل واحد خطر على الشغل كله.', source: 'jordan2012' }
+  ];
+
+  /* أسئلة القياس حسب نوع العميل — كلها اختيارات ومقاييس */
+  var TYPE_QUESTIONS = {
+    owner: [
+      { id: 't_owner_rev', type: 'choice', q: 'إيراد آخر ٣ شهور كان في أنهي مدى؟', options: ['أقل من ١٥٠ ألف جنيه', '١٥٠ – ٦٠٠ ألف', '٦٠٠ ألف – ٢ مليون', 'أكثر من ٢ مليون'], why: 'حجم الشغل بيحدد شكل التدريب.', source: 'jordan2012' },
+      { id: 't_owner_active', type: 'choice', q: 'كام عميل اشترى منك في آخر ٩٠ يوم؟', options: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠'], why: 'العملاء النشطين أدق من إجمالي العملاء.', source: 'jordan2012' },
+      { id: 't_owner_repeat', type: 'choice', q: 'نسبة اللي بيرجع يشتري تاني؟', options: ['أقل من ١٠٪', '١٠ – ٣٠٪', '٣٠ – ٦٠٪', 'أكثر من ٦٠٪', 'مش عارف'], why: 'التكرار أرخص من عميل جديد.', source: 'jordan2012' },
+      { id: 't_owner_capacity', type: 'choice', q: 'أقصى عدد عملاء تقدر تخدمهم بنفس الجودة؟', options: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠'], why: 'السعة هي السقف الحقيقي للنمو.', source: null },
+      { id: 't_owner_source', type: 'choice', q: 'آخر ٥ عملاء جدد جم منين؟', options: ['ترشيح', 'سوشيال', 'زيارات', 'إعلانات', 'مش عارف'], why: 'مصدر العملاء بيحدد قناة النمو.', source: 'jordan2012' }
+    ],
+    freelance: [
+      { id: 't_free_income', type: 'choice', q: 'دخل آخر شهر كان في أنهي مدى؟', options: ['أقل من ١٠ آلاف جنيه', '١٠ – ٣٠ ألف', '٣٠ – ٧٠ ألف', 'أكثر من ٧٠ ألف'], why: 'الدخل هو أول رقم في التشخيص.', source: null },
+      { id: 't_free_concentration', type: 'choice', q: 'أكبر عميل بيمثل كام من دخلك؟', options: ['أقل من ٢٥٪', '٢٥ – ٥٠٪', '٥٠ – ٧٥٪', 'أكثر من ٧٥٪'], why: 'التركيز في عميل واحد خطر.', source: null },
+      { id: 't_free_referral', type: 'choice', q: 'نسبة الشغل اللي جالك بترشيح؟', options: ['أقل من ٢٥٪', '٢٥ – ٥٠٪', '٥٠ – ٧٥٪', 'أكثر من ٧٥٪'], why: 'الإحالات أرخص قناة وأثبتها للفريلانسر.', source: null },
+      { id: 't_free_win', type: 'choice', q: 'آخر ٥ عروض، كام واحد اتحول لشغل؟', options: ['صفر – ١', '٢ – ٣', '٤', '٥'], why: 'نسبة قبول العروض هي مهارة البيع الأساسية.', source: 'jordan2012' },
+      { id: 't_free_collection', type: 'choice', q: 'من التسليم للفلوس، بتستنى كام يوم؟', options: ['نفس اليوم', 'أسبوع', 'شهر', 'أكثر من شهر'], why: 'التحصيل بيأثر على الدخل أكثر من السعر.', source: null }
+    ],
+    prelaunch: [
+      { id: 't_pre_paid', type: 'choice', q: 'كام واحد دفع لك فلوس فعلاً لحد النهارده؟', options: ['مفيش', '١ – ٣', '٤ – ١٠', 'أكثر من ١٠'], why: 'الدفع الفعلي هو دليل الطلب الوحيد.', source: null },
+      { id: 't_pre_price', type: 'choice', q: 'آخر حد عرضت عليه سعرك، عمل إيه؟', options: ['دفع كامل', 'دفع بعد تفاوض', 'قال هيفكر', 'رفض'], why: 'رد السعر بيقول لو الفكرة مسنودة ولا لأ.', source: null },
+      { id: 't_pre_runway', type: 'choice', q: 'المبلغ المتاح معاك يقعدك كام شهر من غير دخل؟', options: ['أقل من ٣ شهور', '٣ – ٦ شهور', '٦ – ١٢ شهر', 'أكثر من سنة'], why: 'المدى المالي بيحدد سرعة القرار.', source: null },
+      { id: 't_pre_channel', type: 'choice', q: 'إيه القناة الوحيدة اللي جابت استفسار حقيقي؟', options: ['ترشيح', 'سوشيال', 'واتساب', 'معارض', 'مفيش قناة لسه'], why: 'قناة واحدة مجرّبة أهم من خمسة مخططات.', source: null },
+      { id: 't_pre_hours', type: 'choice', q: 'كام ساعة في الأسبوع فاضية للبيع؟', options: ['أقل من ٥', '٥ – ١٠', '١٠ – ٢٠', 'أكثر من ٢٠'], why: 'الوقت المتاح بيحدد خطة البيع.', source: null }
+    ],
+    small: [
+      { id: 't_small_leads', type: 'choice', q: 'في الشهر، كام استفسار جدي بيوصلكم؟', options: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠'], why: 'بداية المسار بتحدد نهايته.', source: 'jordan2012' },
+      { id: 't_small_win', type: 'choice', q: 'من آخر ١٠ صفقات اتعرضت، كام واحدة اتدفعت؟', options: ['١ – ٢', '٣ – ٤', '٥ – ٦', '٧ وأكثر'], why: 'نسبة الفوز هي المقياس الأساسي.', source: 'jordan2012' },
+      { id: 't_small_cycle', type: 'choice', q: 'من أول تواصل للدفع، بتاخد كام يوم؟', options: ['أقل من أسبوعين', '٢ – ٤ أسابيع', '١ – ٣ شهور', 'أكثر من ٣ شهور'], why: 'طول الدورة بيحدد حجم المسار المطلوب.', source: 'jordan2012' },
+      { id: 't_small_reps', type: 'choice', q: 'كام مندوب عندكم دلوقتي؟', options: ['١ – ٢', '٣ – ٥', '٦ – ١٠', 'أكثر من ١٠'], why: 'إنتاجية المندوب بتتقاس بعددهم.', source: 'jordan2012' },
+      { id: 't_small_turnover', type: 'choice', q: 'كام واحد ساب الفريق في آخر سنة؟', options: ['مفيش', '١ – ٢', '٣ – ٥', 'أكثر من ٥'], why: 'الدوران بيمسح أثر أي تدريب.', source: null }
+    ],
+    large: [
+      { id: 't_large_coverage', type: 'choice', q: 'قيمة الفرص المفتوحة دلوقتي مقارنة بالهدف الشهري؟', options: ['أقل من الهدف', 'الهدف × ١', 'الهدف × ٢', 'الهدف × ٣ أو أكثر', 'مش عارف'], why: 'تغطية المسار هي اللي بتحدد لو الهدف واقعي.', source: 'jordan2012' },
+      { id: 't_large_win', type: 'choice', q: 'في آخر ٢٠ فرصة، كام واحدة كسبتوها؟', options: ['أقل من ٥', '٥ – ٩', '١٠ – ١٤', 'أكثر من ١٤'], why: 'نسبة الفوز على عدد حقيقي مش تقدير.', source: 'jordan2012' },
+      { id: 't_large_cycle', type: 'choice', q: 'كل مرحلة في المسار بتاخد كام يوم؟', options: ['أقل من أسبوع', '١ – ٢ أسبوع', '٢ – ٤ أسابيع', 'أكثر من شهر'], why: 'المرحلة هي اللي بتتقاس مش الدورة كلها.', source: 'jordan2012' },
+      { id: 't_large_attainment', type: 'choice', q: 'كام مندوب حقق هدفه في آخر ٣ شهور؟', options: ['أقل من النص', 'حوالي النص', 'أكثر من النص', 'الكل'], why: 'تحقيق الهدف بيوزع المشكلة بين الفريق والنظام.', source: 'jordan2012' },
+      { id: 't_large_ramp', type: 'choice', q: 'المندوب الجديد بياخد كام شهر لحد ما يوصل لهدفه؟', options: ['أقل من ٣', '٣ – ٦', '٦ – ٩', 'أكثر من ٩'], why: 'وقت التأهيل بيكشف ضعف التدريب الأولي.', source: 'jordan2012' },
+      { id: 't_large_retention', type: 'choice', q: 'من العملاء اللي كانوا هيخلصوا، كام واحد جدد؟', options: ['أقل من النص', 'حوالي النص', 'أكثر من النص', 'الكل'], why: 'التجديد أرخص من عميل جديد.', source: 'jordan2012' }
+    ]
+  };
+
+  /* ---------------- اختيار الأسئلة بالأوزان ---------------- */
+  function scoreBank(transcript, library) {
+    var counts = freq(tokens(transcript));
+    var normKw = {};
+    Object.keys(counts).forEach(function (t) { normKw[t] = counts[t]; });
+
+    return library.map(function (item) {
+      var score = 0, why = [];
+      (item.kw || []).forEach(function (k) {
+        var nk = norm(k);
+        var hit = normKw[nk] || 0;
+        // مطابقة جزئية: كلمة في النص بتبدأ بجذر الكلمة
+        if (!hit) {
+          Object.keys(normKw).forEach(function (t) {
+            if (t.length > 3 && t.indexOf(nk) === 0) hit += normKw[t] * 0.5;
+          });
+        }
+        if (hit) { score += hit * (item.weight || 1); why.push(k); }
+      });
+      return { item: item, score: score, why: why };
+    });
+  }
+
+  function designForm(transcript, opts) {
+    opts = opts || {};
+    var perDim = opts.perDimension || 3;
+    var library = opts.library && opts.library.length ? opts.library : BANK;
+    var scored = scoreBank(transcript || '', library);
+
+    var sections = [];
+
+    // ١. بيانات العميل: الحقلين الوحيدين اللي بيتكتبوا
+    sections.push({
+      id: 'sec-client', title: '١. بيانات العميل', hint: 'الحقلين الوحيدين اللي بيتكتبوا في الفورم.',
+      questions: [
+        { id: 'client_name', type: 'text', q: 'اسم العميل', required: true, why: 'ضروري للملف.', source: null, help: 'الحقلين الوحيدين اللي بيتكتبوا.' },
+        { id: 'client_phone', type: 'text', q: 'تليفون العميل', required: true, why: 'ضروري للتواصل.', source: null, help: 'بيستخدم للتواصل بعد الفورم.' }
+      ]
+    });
+
+    // ٢. نوع العميل: بيحدد القياسات
+    var typeId = opts.clientType || null;
+    if (!typeId) {
+      sections.push({
+        id: 'sec-type', title: '٢. نوع العميل', hint: 'الإجابة دي بتختار القياسات اللي بعدها.',
+        questions: [{
+          id: 'client_type', type: 'choice', q: 'إيه أقرب وصف للعميل؟',
+          options: ['صاحب مشروع قائم', 'فريلانسر', 'موظف هيبدأ مشروع', 'شركة صغيرة', 'شركة كبيرة'],
+          required: true, why: 'القياسات بتختلف حسب نوع العميل.', source: 'jordan2012', help: 'القياسات اللي بعدها بتتبني على الإجابة دي.'
+        }]
+      });
+    } else {
+      sections.push({
+        id: 'sec-type', title: '٢. نوع العميل',
+        hint: 'محدد: ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : typeId),
+        questions: [{ id: 'client_type', type: 'choice', q: 'نوع العميل', options: [window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : typeId], required: true, why: 'محدد من المصمم.', source: 'jordan2012', help: 'النوع محدد قبل ما الفورم يتبعت.' }]
+      });
+    }
+
+    // ٣. القياسات الأساسية لنوع العميل
+    if (typeId && TYPE_QUESTIONS[typeId]) {
+      sections.push({
+        id: 'sec-measures', title: '٣. القياسات الأساسية',
+        hint: 'القياسات اللي بتتقاس عند كل ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : 'عميل') + '.',
+        questions: TYPE_QUESTIONS[typeId].map(function (q) {
+          return { id: q.id, type: q.type, q: q.q, options: q.options || [], low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why };
+        })
+      });
+    }
+
+    // ٤. أبعاد الشغل: الأوزان على كلامه
+    var byDim = {};
+    DIMENSIONS.forEach(function (d) { byDim[d.id] = []; });
+    scored.forEach(function (s) { if (byDim[s.item.dim]) byDim[s.item.dim].push(s); });
+    DIMENSIONS.forEach(function (d) { byDim[d.id].sort(function (a, b) { return b.score - a.score; }); });
+
+    var dimTotals = {};
+    DIMENSIONS.forEach(function (d) {
+      dimTotals[d.id] = byDim[d.id].reduce(function (s, x) { return s + x.score; }, 0);
+    });
+    var dimOrder = DIMENSIONS.slice().sort(function (a, b) { return dimTotals[b.id] - dimTotals[a.id]; });
+
+    dimOrder.forEach(function (d, idx) {
+      var picks = byDim[d.id].slice(0, perDim);
+      if (!picks.length) return;
+      sections.push({
+        id: 'sec-' + d.id,
+        title: (4 + idx) + '. ' + d.name,
+        hint: 'أوزان البعد ده في كلامه: ' + dimTotals[d.id],
+        questions: picks.map(function (p) {
+          var it = p.item;
+          return {
+            id: it.id, type: it.type, q: it.q, options: it.options || [], low: it.low, high: it.high,
+            required: true, why: it.why, source: it.source,
+            help: it.why + (p.why.length ? ' (ظهر في كلامه: ' + p.why.join('، ') + ')' : '')
+          };
+        })
+      });
+    });
+
+    // ٥. تشخيص المتدرب
+    if (opts.learner !== false && window.RakzaLib) {
+      var lq = RakzaLib.learnerQuestions();
+      var seen = {};
+      lq.forEach(function (item) {
+        if (seen[item.measure]) return;   // سؤال واحد لكل قياس عشان الفورم يقصر
+        seen[item.measure] = true;
+        sections.push({
+          id: 'sec-learn-' + item.measure,
+          title: 'المتدرب: ' + item.name,
+          hint: item.why,
+          questions: [{
+            id: 'learn_' + item.measure,
+            type: item.type, q: item.q, options: item.options || [], low: item.low, high: item.high,
+            required: false, why: item.why, source: item.source, help: item.why
+          }]
+        });
+      });
+    }
+
+    var qcount = 0;
+    sections.forEach(function (s) { qcount += s.questions.length; });
+
+    return {
+      template: { version: 2, title: 'فورم تشخيص — متولّد من الفويس نوت', sections: sections },
+      signals: {
+        dimensions: dimTotals,
+        keywords: topKeywords(transcript || '', 12),
+        words: tokens(transcript || '').length,
+        questions: qcount
+      }
+    };
+  }
+
+  /* ---------------- تحليل ---------------- */
+  function isEmpty(v) { return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length); }
+
+  function analyzeClient(rec, template) {
+    var answers = rec.answers || {};
+    var flags = [];
+    var req = 0, done = 0, empty = [];
+
+    (template.sections || []).forEach(function (s) {
+      (s.questions || []).forEach(function (q) {
+        var v = answers[q.id];
+        if (q.required) { req++; if (!isEmpty(v)) done++; }
+        if (isEmpty(v) && q.id !== 'client_name' && q.id !== 'client_phone') empty.push(q.q);
+      });
+    });
+
+    function a(id) { var v = answers[id]; return Array.isArray(v) ? v.join(' ') : String(v === undefined || v === null ? '' : v); }
+
+    if (a('q_offer_price_vs') === 'أغلى' || a('q_offer_objection') === 'بقلل السعر') {
+      flags.push({ code: 'price_pressure', sev: 3, text: 'السعر داخل في المشكلة، والرد على الاعتراض خصم. التدريب لازم يلمس بناء القيمة قبل أي حاجة.' });
+    }
+    if (a('q_proc_followup_when') === 'مفيش متابعة' || a('q_proc_followup_who') === 'مفيش حد') {
+      flags.push({ code: 'no_followup', sev: 3, text: 'مفيش متابعة بعد عرض السعر. ده أرخص تغيير في المسار كله.' });
+    }
+    if (a('q_proc_win') === '١ – ٢') {
+      flags.push({ code: 'low_win', sev: 3, text: 'نسبة الفوز ١٠–٢٠٪. المشكلة في التأهيل أو في العرض مش في عدد العملاء.' });
+    }
+    if (a('q_team_turnover') === '٣ – ٥' || a('q_team_turnover') === 'أكثر من ٥' || a('t_small_turnover') === '٣ – ٥' || a('t_small_turnover') === 'أكثر من ٥') {
+      flags.push({ code: 'turnover', sev: 2, text: 'دوران عالي في الفريق. أي تدريب محتاج يتوثق قبل ما الناس تمشي.' });
+    }
+    if (a('q_team_training') === 'لا') {
+      flags.push({ code: 'no_training', sev: 1, text: 'مفيش تدريب قبل كده. الأساسيات هتفرق بسرعة.' });
+    }
+
+    if (a('q_team_who') === 'أنا لوحدي') {
+      flags.push({ code: 'owner_sells', sev: 2, text: 'صاحب الشغل هو اللي بيبيع لوحده. التدريب لازم يبني مندوب مش يعلّم المالك بس.' });
+    }
+    if (a('q_buyer_concentration') === 'أكثر من ٥٠٪' || a('q_buyer_concentration') === 'عندي عميل واحد بس' || a('t_free_concentration') === '٥٠ – ٧٥٪' || a('t_free_concentration') === 'أكثر من ٧٥٪') {
+      flags.push({ code: 'concentration', sev: 3, text: 'دخل مركّز في عميل واحد. ده خطر وجودي مش مشكلة بيع.' });
+    }
+    if (a('q_money_target') === 'مش محدد') {
+      flags.push({ code: 'no_target', sev: 2, text: 'مفيش هدف رقمي. مفيش طريقة نقيس بيها نجاح التدريب.' });
+    }
+    if (a('q_prob_shape') === 'مفيش نظام خالص') {
+      flags.push({ code: 'no_system', sev: 2, text: 'مفيش نظام بيع. التدريب لوحده مش هيحل ده، محتاج إجراءات مكتوبة.' });
+    }
+    if (a('learn_motivation_source') === 'مديري' || a('learn_motivation_source') === 'صاحب الشغل') {
+      flags.push({ code: 'external_motivation', sev: 2, text: 'التدريب جاي من فوق. دافع المتدرب نفسه لازم يتظبط قبل المحتوى.' });
+    }
+    if (a('learn_obstacles') === 'مفيش وقت' || a('learn_obstacles') === 'ضغط الشغل اليومي') {
+      flags.push({ code: 'no_time', sev: 2, text: 'الوقت هو العائق الأول. الجلسات لازم تبقى قصيرة ومتقطعة.' });
+    }
+
+    var dims = {};
+    DIMENSIONS.forEach(function (d) {
+      var total = 0, answered = 0;
+      (template.sections || []).forEach(function (s) {
+        (s.questions || []).forEach(function (q) {
+          if (q.dim === d.id || (q.id && q.id.indexOf('q_' + d.id) === 0)) {
+            total++; if (!isEmpty(answers[q.id])) answered++;
+          }
+        });
+      });
+      dims[d.id] = { name: d.name, total: total, answered: answered, score: total ? Math.round(answered / total * 100) : null };
+    });
+
+    return {
+      completion: req ? Math.round(done / req * 100) : 0,
+      requiredDone: done, requiredTotal: req,
+      flags: flags, dimensions: dims, emptyQuestions: empty
+    };
+  }
+
+  function analyzeAll(clients, template) {
+    var per = clients.map(function (c) { return { client: c, analysis: analyzeClient(c, template) }; });
+    var flagCount = {};
+    per.forEach(function (p) { p.analysis.flags.forEach(function (f) { flagCount[f.code] = (flagCount[f.code] || 0) + 1; }); });
+    var emptyCount = {};
+    per.forEach(function (p) { p.analysis.emptyQuestions.forEach(function (q) { emptyCount[q] = (emptyCount[q] || 0) + 1; }); });
+    return {
+      count: clients.length,
+      averageCompletion: per.length ? Math.round(per.reduce(function (s, p) { return s + p.analysis.completion; }, 0) / per.length) : 0,
+      per: per,
+      flags: Object.keys(flagCount).map(function (k) { return { code: k, count: flagCount[k] }; }).sort(function (a, b) { return b.count - a.count; }),
+      weakestQuestions: Object.keys(emptyCount).map(function (k) { return { label: k, count: emptyCount[k] }; }).sort(function (a, b) { return b.count - a.count; }).slice(0, 5)
+    };
+  }
+
+  /* ---------------- أسئلة المرحلة التانية: فويس نوت طويل ---------------- */
+  var STAGE2 = [
+    { dim: 'process', flag: 'no_followup', q: 'امشي معايا في آخر ٣ صفقات اتأخرت: العميل كان واقف في أنهي خطوة، ومين كان المفروض يتحرك، وإيه اللي حصل فعلاً؟' },
+    { dim: 'process', flag: null, q: 'اتكلم ٣ دقايق عن مسار الصفقة عندكم من أول لمسة لحد الفلوس، بمثال حقيقي.' },
+    { dim: 'offer', flag: 'price_pressure', q: 'احكيلي آخر مرة العميل قال «غالي»: إيه اللي قلته بالحرف، وإيه اللي رد عليه؟' },
+    { dim: 'offer', flag: null, q: 'إيه أقوى حجة عندكم بتبني قيمة المنتج، وليه مش بتتقال كل مرة؟' },
+    { dim: 'team', flag: 'owner_sells', q: 'لما بتسيب الصفقة لمندوب لوحده، إيه أول حاجة بتختلف عن طريقة شغلك إنت؟' },
+    { dim: 'team', flag: 'turnover', q: 'احكيلي عن آخر مندوب مشي: كان شغال إزاي، وإيه اللي اتغير بعد ما مشي؟' },
+    { dim: 'problem', flag: 'no_target', q: 'لو حطينا رقم لنجاح التدريب، إيه الرقم اللي إنت نفسك تشوفه بعد ٣ شهور؟' },
+    { dim: 'problem', flag: null, q: 'أوصفلي المشكلة بمثال واحد حصل الشهر ده: الموقف، كلام العميل، اللي عملتوه، والنتيجة.' },
+    { dim: 'buyer', flag: 'concentration', q: 'أكبر عميل عندك: إزاي بدأ، وإيه اللي ممكن يحصل لو مشي؟' },
+    { dim: 'money', flag: null, q: 'اقرالي الأرقام اللي في دماغك: مبيعات الشهر، عدد الصفقات، ونسبة اللي بيدفعوا. تقريبي مش مشكلة.' },
+    { dim: 'learner', flag: 'external_motivation', q: 'مين طلب التدريب، وإنت شخصياً عايز تطلع منه بإيه؟' },
+    { dim: 'learner', flag: 'no_time', q: 'إزاي أسبوعك بيمشي فعلاً؟ إمتى بتبقى فاضي وقادر تركز؟' }
+  ];
+
+  function designStage2(rec, template) {
+    var analysis = analyzeClient(rec, template);
+    var codes = {};
+    analysis.flags.forEach(function (f) { codes[f.code] = true; });
+    var scored = STAGE2.map(function (s) {
+      var score = 0;
+      if (s.flag && codes[s.flag]) score += 3;
+      return { item: s, score: score };
+    }).sort(function (a, b) { return b.score - a.score; });
+    return scored.slice(0, 8).map(function (s, i) {
+      return { n: i + 1, question: s.item.q, why: s.item.flag && codes[s.item.flag] ? 'متولّد من إشارة في إجاباته' : 'بيكمّل بعد ناقص في الفورم' };
+    });
+  }
+
+  return {
+    DIMENSIONS: DIMENSIONS,
+    BANK: BANK,
+    TYPE_QUESTIONS: TYPE_QUESTIONS,
+    designForm: designForm,
+    analyzeClient: analyzeClient,
+    analyzeAll: analyzeAll,
+    designStage2: designStage2,
+    topKeywords: topKeywords,
+    tokens: tokens,
+    scoreBank: scoreBank
+  };
+})();
