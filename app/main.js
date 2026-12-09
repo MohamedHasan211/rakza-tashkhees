@@ -6,6 +6,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = requir
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
+const os = require('os');
 const { spawn } = require('child_process');
 const createGoogle = require('./google');
 
@@ -273,7 +274,16 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
   if (!fs.existsSync(mpath)) return Promise.resolve({ ok: false, error: 'موديل التحويل مش متنزّل' });
 
   const outBase = wav.replace(/\.wav$/i, '');
-  const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-otxt', '-of', outBase, '-nt', '--no-prints'];
+  /* عدد الخيوط: بنستخدم كل أنوية الجهاز (بحد أقصى ٨) بدل الافتراضي ٤ بتاع whisper.cpp.
+     على لابتوب ٤ أنوية / ٨ خيوط ده بيقلل الوقت لحوالي النص. */
+  const cores = (os.cpus() || []).length || 4;
+  const nThreads = Math.max(1, Math.min(8, cores));
+  const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-t', String(nThreads), '-otxt', '-of', outBase, '-nt', '--no-prints'];
+  const startedAt = Date.now();
+  /* طول الصوت: الملف WAV ١٦ كيلو هرتز، قناة واحدة، ١٦ بت = ٣٢٠٠٠ بايت في الثانية */
+  let audioSec = 0;
+  try { audioSec = Math.max(1, Math.round((fs.statSync(wav).size - 44) / 32000)); } catch (e) {}
+  log('transcribe: model=' + key + ' threads=' + nThreads + ' of ' + cores + ' cores, audio=' + audioSec + 's');
 
   return new Promise(function (resolve) {
     let stderr = '';
@@ -306,7 +316,9 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
         const err = (stderr.split('\n').filter(function (l) { return l.trim(); }).slice(-3).join(' ') || ('exit ' + code)).slice(0, 400);
         return resolve({ ok: false, error: err });
       }
-      resolve({ ok: true, text: text.trim() });
+      const ms = Date.now() - startedAt;
+      log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + ')');
+      resolve({ ok: true, text: text.trim(), ms: ms, audioSec: audioSec, threads: nThreads, model: key });
       try { fs.unlinkSync(wav); fs.unlinkSync(txt); } catch (e) {}
     });
   });
