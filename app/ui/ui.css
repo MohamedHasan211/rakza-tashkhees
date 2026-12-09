@@ -271,3 +271,10 @@ input,textarea,select{font-family:inherit;font-size:inherit;color:inherit}
   .qgrid{grid-template-columns:minmax(0,1fr)}
   .steps{display:none}
 }
+
+/* English layout */
+html[dir="ltr"] body { direction: ltr; }
+html[dir="ltr"] .transcript, html[dir="ltr"] .mono, html[dir="ltr"] input, html[dir="ltr"] textarea { text-align: left; }
+html[dir="ltr"] .steps { flex-direction: row; }
+.hint-card h2 { margin-bottom: 6px; }
+.hint-card .hint { font-size: 13px; line-height: 1.6; }
