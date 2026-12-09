@@ -2,11 +2,12 @@
    البيانات في فولدر بيانات البرنامج، والصوت بيتحول لمكتوب على الجهاز بـ whisper.cpp. */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const { spawn } = require('child_process');
+const createGoogle = require('./google');
 
 app.setName('Rakza');
 app.disableHardwareAcceleration();
@@ -347,6 +348,101 @@ ipcMain.handle('app:version', function () {
 
 /* ---------- النافذة ---------- */
 let lastProbe = null;
+
+/* ---------- جوجل فورم ----------
+   اختياري بالكامل: البرنامج بيكلّم جوجل بس لما تدوس "حوّله لجوجل فورم".
+   التصريح بيتخزن مشفّر على الجهاز (Windows DPAPI عن طريق safeStorage). */
+const GOOGLE_FILE = path.join(USER_DIR, 'google.json');
+let googleMemoryToken = '';
+
+function googleStorage() {
+  return {
+    read: function () {
+      const raw = readJson(GOOGLE_FILE, {}) || {};
+      let token = '';
+      if (raw.refreshTokenEnc) {
+        try {
+          token = safeStorage.decryptString(Buffer.from(raw.refreshTokenEnc, 'base64'));
+        } catch (e) {
+          log('google: cannot decrypt stored token: ' + (e && e.message));
+        }
+      }
+      return { clientId: raw.clientId || '', refreshToken: token || googleMemoryToken, email: raw.email || '' };
+    },
+    write: function (obj) {
+      const out = { clientId: obj.clientId || '', email: obj.email || '' };
+      googleMemoryToken = '';
+      if (obj.refreshToken) {
+        try {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption unavailable');
+          out.refreshTokenEnc = safeStorage.encryptString(obj.refreshToken).toString('base64');
+        } catch (e) {
+          googleMemoryToken = obj.refreshToken;
+          log('google: token kept in memory for this session only: ' + (e && e.message));
+        }
+      }
+      writeJson(GOOGLE_FILE, out);
+    }
+  };
+}
+
+function googleEndpoints() {
+  const out = {};
+  if (process.env.RAKZA_GOOGLE_AUTH_URL) out.auth = process.env.RAKZA_GOOGLE_AUTH_URL;
+  if (process.env.RAKZA_GOOGLE_TOKEN_URL) out.token = process.env.RAKZA_GOOGLE_TOKEN_URL;
+  if (process.env.RAKZA_GOOGLE_API_URL) out.api = process.env.RAKZA_GOOGLE_API_URL;
+  return out;
+}
+
+const google = createGoogle({
+  storage: googleStorage(),
+  log: log,
+  openExternal: function (url) { return shell.openExternal(url); },
+  endpoints: googleEndpoints()
+});
+
+(function () {
+  const st = google.status();
+  log('google: client id ' + (st.clientId ? 'set' : 'missing') + ', signed in: ' + (st.signedIn ? (st.email || 'yes') : 'no'));
+})();
+
+ipcMain.handle('google:status', function () { return google.status(); });
+
+ipcMain.handle('google:client-id', function (evt, id) {
+  return google.setClientId(id);
+});
+
+ipcMain.handle('google:signin', async function () {
+  try {
+    const st = await google.signIn();
+    return { ok: true, status: st };
+  } catch (e) {
+    log('google: sign-in error ' + (e && e.code || '') + ' ' + (e && e.message));
+    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ' };
+  }
+});
+
+ipcMain.handle('google:cancel-signin', function () { return { ok: google.cancelSignIn() }; });
+
+ipcMain.handle('google:signout', function () { return google.signOut(); });
+
+ipcMain.handle('google:create-form', async function (evt, spec) {
+  try {
+    const res = await google.createForm(spec || {});
+    return Object.assign({ ok: true }, res);
+  } catch (e) {
+    log('google: create-form error ' + (e && e.code || '') + ' ' + (e && e.message));
+    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ' };
+  }
+});
+
+ipcMain.handle('google:open-link', function (evt, url) {
+  const u = String(url || '');
+  if (!/^https:\/\/(docs|forms)\.google\.com\//.test(u) && !/^https:\/\/forms\.gle\//.test(u)) {
+    return { ok: false, error: 'bad url' };
+  }
+  return shell.openExternal(u).then(function () { return { ok: true }; }).catch(function (e) { return { ok: false, error: e.message }; });
+});
 
 function probeRenderer() {
   if (!win || win.isDestroyed()) return;
