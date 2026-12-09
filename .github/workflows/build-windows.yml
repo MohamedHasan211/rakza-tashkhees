@@ -31,7 +31,7 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
           Copy-Item app/main.js,app/preload.js,app/package.json,app/google.js Rakza/resources/app/
-          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js Rakza/resources/app/ui/
+          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js,app/ui/rules.js,app/ui/training.js,app/ui/reports.js Rakza/resources/app/ui/
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item build/README.txt Rakza/README.txt
@@ -42,7 +42,7 @@ jobs:
       - name: Verify the package
         shell: pwsh
         run: |
-          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','engine.js','library.js')) {
+          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','rules.js','training.js','reports.js','engine.js','library.js')) {
             $p = "Rakza/resources/app/ui/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
@@ -80,8 +80,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.11
-          name: Rakza 1.1.11 — Windows app
+          tag_name: v1.1.12
+          name: Rakza 1.1.12 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
@@ -100,5 +100,6 @@ jobs:
             v1.1.8: اتصلح خطأ جوجل "CreateItemRequest.location is required" — كل عنصر في الفورم بقى بيتبعت برقم مكانه الصح. ولو المحاولة فشلت، البرنامج بيكمّل على نفس الفورم المسودة بدل ما يعمل فورم جديد كل مرة، وبيكتب سبب رفض جوجل في ملف اللوج.
             v1.1.9: رسالة الفشل بقت مقروءة (سبب جوجل وبعده جملة الفورم المسودة بنقطة، والعنوان بيتترجم في الواجهة الإنجليزية).
             v1.1.10: الفورم اللي بيشوفه العميل بقى نضيف: نص السؤال والاختيارات بس — من غير سبب السؤال ولا المصادر ولا أي كلام داخلي. ووصف الفورم بقى اسم راكزا ورقم التواصل (01029674038 جاهز في الإعدادات وبيتعدل).
+            v1.1.12: التشخيص بالقواعد بقى جوه البرنامج — ٣٧ قاعدة كل واحدة بمصدرها، وكل حكم جنبه القاعدة اللي شغلتها والإجابة اللي اتبنى عليها. تقريرين من نفس التحليل: تقرير داخلي فيه الأحكام والأسباب والمصادر، وتقرير للعميل بيتبني من قائمة مسموح بها بس وبيمر على فحص تسريب قبل ما يطلع، والاتنين بيتحفظوا PDF عربي بترويسة البراند وتوقيع. خطة التدريب بقت بتتحسب من وقت العميل وموعده وميزانيته، ومدة الجلسة بتتظبط عليه والتمرين نصها أو أكتر، ولما الحساب يتعارض البرنامج بيوري الأرقام والاختيارات. وفي الإعدادات تقدر تستورد فصول كتابك، فتبقى هي مصدر التمارين وترتيب المواضيع والمصطلح، وكل تمرين بيتكتب جنبه رقم فصله. وكتلة أسئلة ثابتة في كل فورم عن وقته وموعده وميزانيته.
             v1.1.11: الفورم بقى صفحات أقل — الأسئلة كلها زي ما هي، بس بنجمعها في صفحة واحدة كل عدد معيّن (٥ افتراضي، وبيتعدّل من الإعدادات من ٢ لـ ١٠). عميل عنده ٣٢ سؤال بقى ٧ صفحات بدل ٢٢.
           files: Rakza-Windows.zip
