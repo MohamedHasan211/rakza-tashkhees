@@ -193,7 +193,10 @@ ipcMain.handle('settings:get', function () {
     dataDir: USER_DIR,
     brandPhone: s.brandPhone || '',
     formIntro: s.formIntro || '',
-    pageSize: Number(s.pageSize) > 0 ? Number(s.pageSize) : 5
+    pageSize: Number(s.pageSize) > 0 ? Number(s.pageSize) : 5,
+    formPaging: s.formPaging === 'single' ? 'single' : 'parts',
+    bands: s.bands || null,
+    lastRate: s.lastRate || null
   };
 });
 
