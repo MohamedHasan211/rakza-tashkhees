@@ -405,6 +405,8 @@
     'الطلب ناقص حاجة. راجع الـ Client ID وجرب تاني.': 'The request is missing something. Check the Client ID and try again.',
     'حصل خطأ في الاتصال بجوجل': 'Could not reach Google',
     'محتاج Client secret': 'Client secret needed',
+    'اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.':
+      'A draft form was created on Google and did not finish. Try again and we will finish that same form instead of making a new one.',
     'مش قادر أفتح منفذ محلي: ': 'Could not open a local port: ',
     'جوجل مارجّعتش تصريح دائم. افصل الربط ووصّله تاني.':
       'Google did not return a lasting grant. Disconnect and connect again.',
@@ -818,6 +820,7 @@
       return ' (found in his words: ' + out + ')';
     }],
     [/٪/g, '%'], [/،/g, ','],
+    [/^جوجل رفضت الطلب:\s*(.*)$/, 'Google rejected the request: $1'],
     [/ديسمبر/g, 'December'], [/يناير/g, 'January'], [/فبراير/g, 'February'], [/مارس/g, 'March'],
     [/أبريل/g, 'April'], [/مايو/g, 'May'], [/يونيو/g, 'June'], [/يوليو/g, 'July'],
     [/أغسطس/g, 'August'], [/سبتمبر/g, 'September'], [/أكتوبر/g, 'October'], [/نوفمبر/g, 'November'],
