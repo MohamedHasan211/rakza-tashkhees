@@ -1177,7 +1177,7 @@
       el('h2', { text: L === 'en' ? 'Language' : 'اللغة' }),
       el('p', { class: 'hint', text: L === 'en'
         ? 'English is the default. Arabic keeps the same questions and sources; voice recognition is Arabic either way.'
-        : 'الإنجليزي هو الافتراضي. العربي بنفس الأسئلة والمصادر، وتحويل الصوت بالعربي في الحالتين.' }),
+        : 'العربي هو الافتراضي. الإنجليزي بنفس الأسئلة والمصادر، وتحويل الصوت بالعربي في الحالتين.' }),
       el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, [
         el('button', { class: 'btn' + (L === 'en' ? ' btn-primary' : ''), type: 'button',
           onclick: function () { if (window.I18N) window.I18N.set('en'); } }, [document.createTextNode('English')]),
@@ -1201,6 +1201,24 @@
     s.appendChild(bookCard);
 
     var modelCard = el('div', { class: 'card' }, [
+      el('h2', { text: 'شكل الفورم اللي بيشوفه العميل' }),
+      el('p', { class: 'hint', text: 'الأجزاء بعنوان محايد بس («الجزء ٢»)، ومن غير أي وصف. تقدر تخليه صفحة واحدة.' })
+    ]);
+    [['parts', 'أجزاء (الجزء ١، الجزء ٢…)'], ['single', 'صفحة واحدة']].forEach(function (o) {
+      modelCard.appendChild(el('div', { class: 'opt' }, [
+        el('input', {
+          type: 'radio', name: 'formPaging', checked: (appSettings.formPaging || 'parts') === o[0],
+          onchange: function () {
+            appSettings.formPaging = o[0];
+            api.setSettings({ formPaging: o[0] });
+            toast('اتغيّر شكل الفورم');
+          }
+        }),
+        el('div', { style: 'flex:1' }, [el('div', { class: 'name', text: o[1] })])
+      ]));
+    });
+    s.appendChild(modelCard);
+    modelCard = el('div', { class: 'card' }, [
       el('h2', { text: 'موديل تحويل الصوت' }),
       el('p', { class: 'hint', text: 'المتوسط أسرع على المعالج، والدقيق أبطأ وأدق في العربي. التنزيل مرة واحدة بس.' })
     ]);
@@ -1323,14 +1341,17 @@
         flat.push({ q: out, sec: secTitle(sec.title) });
       });
     });
-    var size = Math.max(2, Math.min(10, Number(appSettings.pageSize) || 5));
+    /* عناوين الأجزاء في الفورم اللي بيشوفه العميل: عنوان محايد بس («الجزء ٢»).
+       مفيش أي كلام داخلي (اسم القياس، المتدرب، الأدلة) في العنوان، ومفيش وصف خالص.
+       الفرق بين «أجزاء» و«صفحة واحدة» في مكان واحد: appSettings.formPaging. */
+    var single = appSettings.formPaging === 'single';
+    var size = single ? flat.length : Math.max(2, Math.min(10, Number(appSettings.pageSize) || 5));
+    var part = 0;
     for (var i = 0; i < flat.length; i += size) {
       var chunk = flat.slice(i, i + size);
-      var titles = [];
-      chunk.forEach(function (c) { if (titles.indexOf(c.sec) < 0) titles.push(c.sec); });
-      var pageTitle = titles.slice(0, 2).join(' · ') + (titles.length > 2 ? ' · …' : '');
+      part++;
       spec.sections.push({
-        title: pageTitle,
+        title: single ? 'أسئلة التشخيص' : ('الجزء ' + ar(part)),
         description: '',
         questions: chunk.map(function (c) { return c.q; })
       });
