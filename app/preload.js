@@ -1,0 +1,30 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('rakza', {
+  loadState: () => ipcRenderer.invoke('state:load'),
+  saveState: (state) => ipcRenderer.invoke('state:save', state),
+
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+
+  pickAudio: () => ipcRenderer.invoke('audio:pick'),
+  readAudio: (p) => ipcRenderer.invoke('audio:read', p),
+  saveWav: (bytes) => ipcRenderer.invoke('audio:save-wav', { bytes: Array.from(new Uint8Array(bytes)) }),
+
+  modelStatus: (model) => ipcRenderer.invoke('whisper:model-status', model),
+  ensureModel: (model) => ipcRenderer.invoke('whisper:ensure-model', model),
+  transcribe: (opts) => ipcRenderer.invoke('whisper:transcribe', opts),
+  onProgress: (cb) => {
+    const fn = (evt, data) => cb(data);
+    ipcRenderer.on('whisper:progress', fn);
+    return () => ipcRenderer.removeListener('whisper:progress', fn);
+  },
+
+  saveBackup: (content, ext) => ipcRenderer.invoke('backup:save', { content: content, ext: ext || '.json' }),
+  openBackup: () => ipcRenderer.invoke('backup:open'),
+
+  openDataFolder: () => ipcRenderer.invoke('app:open-data'),
+  print: () => ipcRenderer.invoke('app:print'),
+  version: () => ipcRenderer.invoke('app:version')
+});
