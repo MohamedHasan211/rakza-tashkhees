@@ -132,7 +132,7 @@
   var view = 'home';
   var currentId = null;
   var saveTimer = null;
-  var appSettings = { model: 'medium', models: [], dataDir: '' };
+  var appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: '', formIntro: '' };
   var googleStatus = { clientId: false, clientIdValue: '', signedIn: false, email: '' };
   var pendingAudio = null;
   var recorder = null, recChunks = [], recT0 = 0, recTimer = null;
@@ -981,6 +981,7 @@
     ]);
     s.appendChild(dataCard);
 
+    s.appendChild(brandCard());
     s.appendChild(googleSettingsCard());
 
     s.appendChild(el('div', { class: 'card' }, [
@@ -1010,12 +1011,24 @@
     } catch (e) { return false; }
   }
 
+  var BRAND_NAME = 'راكزا — Rakza';
+  var DEFAULT_INTRO = 'تشخيص المرحلة الأولى: كل الأسئلة اختيارات ومقاييس، والاسم والتليفون بس اللي بيتكتبوا.';
+
+  function formDescription() {
+    var lines = [BRAND_NAME];
+    var intro = (appSettings.formIntro || '').trim() || DEFAULT_INTRO;
+    lines.push(intro);
+    var phone = (appSettings.brandPhone || '').trim();
+    if (phone) lines.push('للتواصل: ' + phone);
+    return lines.join('\n');
+  }
+
   function googleSpec(rec) {
     var tpl = template();
     var name = ((rec && rec.name) || '').trim();
     var spec = {
       title: 'فورم تشخيص' + (name ? ' — ' + name : ''),
-      description: 'تشخيص المرحلة الأولى — راكزا. كل الأسئلة اختيارات ومقاييس، والاسم والتليفون بس اللي بيتكتبوا.',
+      description: formDescription(),
       sections: []
     };
     (tpl.sections || []).forEach(function (sec) {
@@ -1148,6 +1161,58 @@
       }
       render();
     });
+  }
+
+  function brandCard() {
+    var card = el('div', { class: 'card' });
+    card.appendChild(el('h2', { text: 'بيانات البراند' }));
+    card.appendChild(el('p', { class: 'hint', text: 'التليفون والوصف دول اللي بيتكتبوا في أول الفورم اللي بيتبعت للعميل.' }));
+
+    var phoneInp = el('input', {
+      type: 'tel', placeholder: 'تليفون البراند',
+      style: 'width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:10px'
+    });
+    phoneInp.value = appSettings.brandPhone || '';
+    var brandTimer = null;
+    function saveBrand() {
+      appSettings.brandPhone = phoneInp.value;
+      appSettings.formIntro = introInp.value;
+      clearTimeout(brandTimer);
+      brandTimer = setTimeout(function () {
+        api.setSettings({ brandPhone: phoneInp.value, formIntro: introInp.value });
+      }, 400);
+    }
+    phoneInp.addEventListener('input', saveBrand);
+    card.appendChild(phoneInp);
+
+    var introInp = el('textarea', {
+      placeholder: DEFAULT_INTRO,
+      style: 'width:100%;min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:14px'
+    });
+    introInp.value = appSettings.formIntro || '';
+    introInp.addEventListener('input', saveBrand);
+    card.appendChild(introInp);
+
+    var preview = el('textarea', {
+      readonly: true, rows: '3',
+      style: 'width:100%;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:13px;color:#5b6675;background:#f8fafc'
+    });
+    preview.value = formDescription();
+    card.appendChild(preview);
+
+    card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, [
+      el('button', {
+        class: 'btn btn-primary', type: 'button',
+        onclick: function () {
+          appSettings.brandPhone = phoneInp.value;
+          appSettings.formIntro = introInp.value;
+          api.setSettings({ brandPhone: phoneInp.value, formIntro: introInp.value });
+          toast('اتحفظت بيانات البراند');
+          render();
+        }
+      }, [document.createTextNode('حفظ بيانات البراند')])
+    ]));
+    return card;
   }
 
   function googleSettingsCard() {
