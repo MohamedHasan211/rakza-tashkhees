@@ -191,6 +191,11 @@ module.exports = function createGoogle(options) {
         err.message = 'جوجل رفضت الطلب: ' + msg + '. اتأكد إن Google Forms API مفعّل في المشروع.';
       }
       if (apiCode === 'PERMISSION_DENIED' && res.status !== 403) err.message = 'جوجل رفضت الطلب: ' + msg;
+      if (res.status === 400) {
+        err.code = apiCode || 'BAD_REQUEST';
+        err.message = 'جوجل رفضت الطلب: ' + msg;
+        log('google: 400 from ' + method + ' ' + url + ' — ' + String(text).slice(0, 300));
+      }
       throw err;
     }
     return json;
@@ -327,27 +332,32 @@ module.exports = function createGoogle(options) {
   }
 
   /* ---------------- تحويل الفورم المعتمد لطلبات جوجل ---------------- */
-  function questionRequest(q) {
+  function questionRequest(q, index) {
     const question = { required: !!q.required };
+    const choices = (q.options || []).map(function (o) { return { value: String(o) }; })
+      .filter(function (o) { return o.value.trim() !== ''; });
     if (q.type === 'text') {
       question.textQuestion = { paragraph: !!q.paragraph };
-    } else if (q.type === 'multi') {
-      question.choiceQuestion = {
-        type: 'CHECKBOX',
-        options: (q.options || []).map(function (o) { return { value: String(o) }; })
-      };
     } else if (q.type === 'scale') {
+      let low = parseInt(q.low, 10);
+      let high = parseInt(q.high, 10);
+      if (!isFinite(low)) low = 1;
+      if (!isFinite(high) || high <= low) high = low + 4;
       question.scaleQuestion = {
-        low: Number(q.low || 1),
-        high: Number(q.high || 5),
+        low: low,
+        high: high,
         lowLabel: String(q.lowLabel || ''),
         highLabel: String(q.highLabel || '')
       };
-    } else {
+    } else if (choices.length) {
       question.choiceQuestion = {
-        type: 'RADIO',
-        options: (q.options || []).map(function (o) { return { value: String(o) }; })
+        type: q.type === 'multi' ? 'CHECKBOX' : 'RADIO',
+        options: choices
       };
+    } else {
+      // جوجل بيرفض سؤال اختيارات من غير اختيارات، فبنبعته سؤال كتابة قصير
+      log('google: question with no options sent as a short text question: ' + String(q.title || q.q || ''));
+      question.textQuestion = { paragraph: false };
     }
     return {
       createItem: {
@@ -355,13 +365,15 @@ module.exports = function createGoogle(options) {
           title: String(q.title || q.q || ''),
           description: String(q.description || ''),
           questionItem: { question: question }
-        }
+        },
+        location: { index: index }
       }
     };
   }
 
   function buildRequests(spec) {
     const requests = [];
+    let index = 0; // رقم العنصر جوه الفورم، جوجل بيطلبه في كل createItem
     if (spec && spec.description) {
       requests.push({ updateFormInfo: { info: { description: String(spec.description) }, updateMask: 'description' } });
     }
@@ -372,36 +384,72 @@ module.exports = function createGoogle(options) {
             title: String(sec.title || ''),
             description: String(sec.description || ''),
             pageBreakItem: {}
-          }
+          },
+          location: { index: index++ }
         }
       });
-      (sec.questions || []).forEach(function (q) { requests.push(questionRequest(q)); });
+      (sec.questions || []).forEach(function (q) { requests.push(questionRequest(q, index++)); });
     });
     return requests;
   }
 
-  async function createForm(spec) {
-    const token = await accessToken();
-    const title = String((spec && spec.title) || 'فورم تشخيص');
-    const created = await apiJson('POST', endpoints.api + '/v1/forms?unpublished=true', {
-      info: { title: title, documentTitle: title }
-    }, token);
-    const formId = created.formId;
-    if (!formId) throw new Error('جوجل مارجّعتش رقم الفورم');
-
-    const requests = buildRequests(spec || {});
+  async function batch(token, formId, requests) {
     for (let i = 0; i < requests.length; i += BATCH_CHUNK) {
       await apiJson('POST', endpoints.api + '/v1/forms/' + formId + ':batchUpdate',
         { requests: requests.slice(i, i + BATCH_CHUNK) }, token);
     }
+  }
+
+  async function createForm(spec, options) {
+    const opts = options || {};
+    const token = await accessToken();
+    const title = String((spec && spec.title) || 'فورم تشخيص');
+    let formId = opts.reuseFormId ? String(opts.reuseFormId) : '';
+    let created = null;
+
+    if (formId) {
+      // فورم مسودة فضل من محاولة فاشلة: بنفضيه ونبني عليه بدل ما نعمل فورم جديد كل مرة
+      try {
+        const current = await apiJson('GET', endpoints.api + '/v1/forms/' + formId, null, token);
+        const count = ((current && current.items) || []).length;
+        if (count) {
+          const del = [];
+          for (let i = count - 1; i >= 0; i--) del.push({ deleteItem: { location: { index: i } } });
+          await batch(token, formId, del);
+        }
+        await apiJson('POST', endpoints.api + '/v1/forms/' + formId + ':batchUpdate', {
+          requests: [{ updateFormInfo: { info: { title: title, description: String((spec && spec.description) || '') }, updateMask: 'title,description' } }]
+        }, token);
+        log('google: reusing draft form ' + formId + ' (cleared ' + count + ' items)');
+      } catch (e) {
+        log('google: cannot reuse draft form, creating a new one: ' + ((e && e.message) || e));
+        formId = '';
+      }
+    }
+
+    if (!formId) {
+      created = await apiJson('POST', endpoints.api + '/v1/forms?unpublished=true', {
+        info: { title: title, documentTitle: title }
+      }, token);
+      formId = created && created.formId;
+      if (!formId) throw new Error('جوجل مارجّعتش رقم الفورم');
+    }
+
+    const requests = buildRequests(spec || {});
+    try {
+      await batch(token, formId, requests);
+    } catch (e) {
+      if (e && !e.formId) e.formId = formId;
+      throw e;
+    }
 
     const out = {
       formId: formId,
-      responderUrl: created.responderUri || ('https://docs.google.com/forms/d/' + formId + '/viewform'),
+      responderUrl: (created && created.responderUri) || ('https://docs.google.com/forms/d/' + formId + '/viewform'),
       editUrl: 'https://docs.google.com/forms/d/' + formId + '/edit',
       items: requests.length
     };
-    log('google: form created ' + formId + ' (' + requests.length + ' requests)');
+    log('google: form ' + (opts.reuseFormId ? 'completed in draft ' : 'created ') + formId + ' (' + requests.length + ' requests)');
     return out;
   }
 
