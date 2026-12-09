@@ -191,7 +191,8 @@ ipcMain.handle('settings:get', function () {
     }),
     dataDir: USER_DIR,
     brandPhone: s.brandPhone || '',
-    formIntro: s.formIntro || ''
+    formIntro: s.formIntro || '',
+    pageSize: Number(s.pageSize) > 0 ? Number(s.pageSize) : 5
   };
 });
 
