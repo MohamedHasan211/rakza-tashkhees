@@ -113,7 +113,7 @@
       out.clients = s.clients.map(function (c) {
         return {
           id: c.id || uid('client'), name: c.name || '', phone: c.phone || '',
-          type: c.type || '', answers: c.answers || {},
+          type: c.type || '', answers: c.answers || {}, google: c.google || null,
           createdAt: c.createdAt || nowISO(), updatedAt: c.updatedAt || nowISO()
         };
       });
@@ -133,6 +133,7 @@
   var currentId = null;
   var saveTimer = null;
   var appSettings = { model: 'medium', models: [], dataDir: '' };
+  var googleStatus = { clientId: false, clientIdValue: '', signedIn: false, email: '' };
   var pendingAudio = null;
   var recorder = null, recChunks = [], recT0 = 0, recTimer = null;
 
@@ -823,6 +824,7 @@
       el('div', { class: 'progress-label', text: ar(p.done) + ' من ' + ar(p.req) + ' سؤال · ' + ar(pct) + '٪' })
     ]));
     s.appendChild(head);
+    s.appendChild(googleCard(rec));
 
     var grid = el('div', { class: 'qgrid' });
     (template().sections || []).forEach(function (sec) {
@@ -924,7 +926,7 @@
     s.appendChild(el('div', { class: 'title-row' }, [
       el('div', { class: 'grow' }, [
         el('h1', { text: 'الإعدادات' }),
-        el('div', { class: 'sub', text: 'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز.' })
+        el('div', { class: 'sub', text: 'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز، إلا لما تحوّل فورم لجوجل بنفسك.' })
       ])
     ]));
 
@@ -979,12 +981,218 @@
     ]);
     s.appendChild(dataCard);
 
+    s.appendChild(googleSettingsCard());
+
     s.appendChild(el('div', { class: 'card' }, [
       el('h2', { text: 'عن البرنامج' }),
       el('p', { class: 'hint', text: 'راكزا — المرحلة الأولى من التشخيص. الفورم اختيارات ومقاييس، والمكتبة مبنية على مصادر مذكورة جوه البرنامج. مفيش أي ذكاء اصطناعي على النت.' })
     ]));
 
     mainEl.appendChild(s);
+  }
+
+  /* ---------------- جوجل فورم ---------------- */
+  function copyText(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function googleSpec(rec) {
+    var tpl = template();
+    var name = ((rec && rec.name) || '').trim();
+    var spec = {
+      title: 'فورم تشخيص' + (name ? ' — ' + name : ''),
+      description: 'تشخيص المرحلة الأولى — راكزا. كل الأسئلة اختيارات ومقاييس، والاسم والتليفون بس اللي بيتكتبوا.',
+      sections: []
+    };
+    (tpl.sections || []).forEach(function (sec) {
+      var qs = [];
+      (sec.questions || []).forEach(function (q) {
+        var why = [];
+        if (q.why) why.push(q.why);
+        if (q.source && Lib && Lib.src) { var src = Lib.src(q.source); if (src) why.push(src); }
+        var type = q.type === 'multi' ? 'multi' : q.type === 'scale' ? 'scale' : q.type === 'text' ? 'text' : 'choice';
+        var out = {
+          type: type,
+          title: q.q || '',
+          description: why.join(' — '),
+          required: q.required !== false
+        };
+        if (type === 'choice' || type === 'multi') {
+          out.options = (q.options || []).slice(0, 10);
+          if (!out.options.length) return;
+        }
+        if (type === 'scale') {
+          out.low = 1;
+          out.high = 5;
+          out.lowLabel = q.low || '';
+          out.highLabel = q.high || '';
+        }
+        if (!out.title) return;
+        qs.push(out);
+      });
+      if (qs.length) spec.sections.push({ title: secTitle(sec.title), description: sec.hint || '', questions: qs });
+    });
+    return spec;
+  }
+
+  function googleCard(rec) {
+    var card = el('div', { class: 'card' });
+    card.appendChild(el('h2', { text: 'جوجل فورم' }));
+    card.appendChild(el('p', { class: 'hint', text: 'بيحوّل الفورم المعتمد لملف جاهز على جوجل، عشان العميل يملاه من اللينك. البرنامج بيكلّم جوجل في اللحظة دي بس.' }));
+    if (rec.google && rec.google.responderUrl) {
+      card.appendChild(el('div', { class: 'mono', text: rec.google.responderUrl }));
+      card.appendChild(el('p', { class: 'hint', text: 'الفورم مقفول لحد ما تنشره من جوجل.' + (rec.google.createdAt ? ' اتعمل: ' + fmtDate(rec.google.createdAt) : '') }));
+      card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, [
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { api.gform.openLink(rec.google.editUrl); } }, [document.createTextNode('افتح الفورم في جوجل')]),
+        el('button', { class: 'btn', type: 'button', onclick: function () { toast(copyText(rec.google.responderUrl) ? 'اتنسخ اللينك' : 'مش قادر أنسخ'); } }, [document.createTextNode('انسخ لينك الإرسال')]),
+        el('button', { class: 'btn', type: 'button', onclick: function () { makeGoogleForm(rec); } }, [document.createTextNode('اعمل نسخة جديدة')])
+      ]));
+    } else {
+      card.appendChild(el('div', { style: 'margin-top:12px' }, [
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { makeGoogleForm(rec); } }, [document.createTextNode('حوّله لجوجل فورم')])
+      ]));
+      card.appendChild(el('p', { class: 'hint', text: googleStatus.signedIn ? 'متوصل بحساب ' + (googleStatus.email || 'جوجل') : 'أول مرة هيفتح جوجل تسجّل دخول مرة واحدة بس.' }));
+    }
+    return card;
+  }
+
+  function makeGoogleForm(rec) {
+    if (!state.template || !(state.template.sections || []).length) { toast('اعتمد الفورم الأول'); return; }
+    var spec = googleSpec(rec);
+    var total = 0;
+    spec.sections.forEach(function (sec) { total += sec.questions.length; });
+    if (!total) { toast('مفيش أسئلة في الفورم'); return; }
+
+    modalOpen({ title: 'بجهّز الفورم على جوجل…', text: 'لو جوجل طلبت تسجيل دخول، كمّل في المتصفح وارجع للبرنامج.', bar: false, actions: [] });
+
+    function attempt() {
+      return api.gform.createForm(spec).then(function (res) {
+        if (res && res.ok) return res;
+        if (res && res.code === 'NEEDS_SIGNIN') {
+          modalText.textContent = 'افتح المتصفح وسجّل دخول جوجل، وبعدها نكمّل لوحدنا.';
+          return api.gform.signIn().then(function (sr) {
+            if (!sr || !sr.ok) return { ok: false, code: (sr && sr.code) || 'AUTH', error: (sr && sr.error) || 'ماحصلش الربط' };
+            googleStatus = sr.status || googleStatus;
+            modalText.textContent = 'بجهّز الفورم…';
+            return api.gform.createForm(spec);
+          });
+        }
+        return res;
+      });
+    }
+
+    attempt().then(function (res) {
+      if (!res || !res.ok) {
+        var code = res && res.code;
+        modalClose();
+        if (code === 'NEEDS_CLIENT_ID') {
+          modalOpen({
+            title: 'محتاج Client ID',
+            text: 'افتح الإعدادات والصق Client ID من Google Cloud، وبعدها جرّب تاني.',
+            bar: false,
+            actions: [
+              { label: 'افتح الإعدادات', primary: true, onClick: function () { modalClose(); view = 'settings'; render(); } },
+              { label: 'تمام', onClick: modalClose }
+            ]
+          });
+        } else {
+          modalOpen({ title: 'ماحصلش', text: (res && res.error) || 'حصل خطأ', bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+        }
+        return;
+      }
+      rec.google = {
+        formId: res.formId, responderUrl: res.responderUrl, editUrl: res.editUrl,
+        items: res.items, createdAt: nowISO()
+      };
+      saveNow();
+      render();
+      modalOpen({
+        title: 'الفورم جاهز على جوجل',
+        text: res.responderUrl + ' — الفورم مقفول لحد ما تنشره من جوجل.',
+        bar: false,
+        actions: [
+          { label: 'افتح في جوجل', primary: true, onClick: function () { api.gform.openLink(res.editUrl); } },
+          { label: 'انسخ اللينك', onClick: function () { toast(copyText(res.responderUrl) ? 'اتنسخ اللينك' : 'مش قادر أنسخ'); } },
+          { label: 'تمام', onClick: modalClose }
+        ]
+      });
+    }).catch(function (e) {
+      modalClose();
+      modalOpen({ title: 'ماحصلش', text: (e && e.message) || 'حصل خطأ', actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+    });
+  }
+
+  function connectGoogle() {
+    modalOpen({ title: 'بنربط جوجل…', text: 'افتح المتصفح وسجّل دخول، وبعدها ارجع للبرنامج.', bar: false, actions: [] });
+    api.gform.signIn().then(function (res) {
+      modalClose();
+      if (res && res.ok) {
+        googleStatus = res.status || googleStatus;
+        toast('اتربط جوجل' + (googleStatus.email ? ': ' + googleStatus.email : ''));
+      } else {
+        toast((res && res.error) || 'ماحصلش الربط');
+      }
+      render();
+    });
+  }
+
+  function googleSettingsCard() {
+    var card = el('div', { class: 'card' });
+    card.appendChild(el('h2', { text: 'جوجل فورم' }));
+    card.appendChild(el('p', { class: 'hint', text: googleStatus.signedIn
+      ? 'متوصل بحساب ' + (googleStatus.email || 'جوجل') + '. البرنامج بيكلّم جوجل بس لما تحوّل فورم.'
+      : 'مش متوصل. الربط مرة واحدة، والبرنامج بيكلّم جوجل بس لما تحوّل فورم.' }));
+
+    var idInp = el('input', {
+      type: 'text', placeholder: 'Client ID من Google Cloud',
+      style: 'width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:10px;font-family:ui-monospace,monospace;font-size:12px;direction:ltr'
+    });
+    idInp.value = googleStatus.clientIdValue || '';
+    card.appendChild(idInp);
+
+    var row = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' });
+    row.appendChild(el('button', {
+      class: 'btn', type: 'button',
+      onclick: function () {
+        api.gform.setClientId(idInp.value).then(function (st) {
+          googleStatus = st || googleStatus;
+          toast(googleStatus.clientId ? 'اتحفظ الـ Client ID' : 'اتمسح الـ Client ID');
+          render();
+        });
+      }
+    }, [document.createTextNode('حفظ الـ Client ID')]));
+
+    if (googleStatus.signedIn) {
+      row.appendChild(el('button', {
+        class: 'btn', type: 'button',
+        onclick: function () {
+          api.gform.signOut().then(function (st) {
+            googleStatus = st || googleStatus;
+            toast('اتفصل الربط');
+            render();
+          });
+        }
+      }, [document.createTextNode('افصل الربط')]));
+    } else {
+      row.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: connectGoogle }, [document.createTextNode('اربط جوجل')]));
+    }
+    card.appendChild(row);
+    card.appendChild(el('p', { class: 'hint', text: 'الإعداد مرة واحدة: مشروع في Google Cloud، تفعيل Forms API، و OAuth client نوعه Desktop app. بعدها الصق الـ Client ID هنا واربط.' }));
+    return card;
   }
 
   /* ---------------- تصدير ونسخ احتياطي ---------------- */
@@ -1075,6 +1283,7 @@
       if (loaded) state = normalise(loaded);
     } catch (e) {}
     try { appSettings = await api.getSettings(); } catch (e) {}
+    try { googleStatus = await api.gform.status(); } catch (e) {}
     render();
   }
 
