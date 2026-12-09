@@ -239,6 +239,140 @@ window.RakzaEngine = (function () {
     });
   }
 
+  /* ---------------- المدى الرقمي بيتظبط على نوع العميل ----------------
+     المشكلة اللي اتصلحت: سؤال الإيراد كان بيوري فريلانسر مدى لحد «أكثر من ٢ مليون».
+     الحل: كل سؤال رقمي ليه «مقياس» (revenue/clients/ticket/sellers/leads)، ولكل نوع عميل مداه،
+     ولو اتقال رقم في الفويس نوت بنبني المدى حواليه.
+     المدى ده اختيار تصميم مش من مصدر علمي، وبيتكتب جنبه كده، وبيتعدل من الإعدادات. */
+  var BAND_REGISTRY = {};
+
+  var NUM_METRIC = {
+    q_money_revenue: 'revenue',
+    t_owner_rev: 'revenue', t_free_income: 'revenue',
+    t_owner_active: 'clients', t_owner_capacity: 'clients', t_pre_paid: 'clients',
+    q_team_count: 'sellers', t_small_reps: 'sellers',
+    t_small_leads: 'leads'
+  };
+
+  var TYPE_BANDS = {
+    freelancer: {
+      revenue: ['أقل من ١٠ آلاف جنيه', '١٠ – ٢٥ ألف', '٢٥ – ٦٠ ألف', '٦٠ – ١٢٠ ألف', 'أكثر من ١٢٠ ألف'],
+      clients: ['أقل من ٣', '٣ – ٨', '٩ – ١٥', '١٦ – ٣٠', 'أكثر من ٣٠']
+    },
+    owner: {
+      revenue: ['أقل من ١٠٠ ألف جنيه', '١٠٠ – ٣٠٠ ألف', '٣٠٠ – ٧٥٠ ألف', '٧٥٠ ألف – ٢ مليون', 'أكثر من ٢ مليون'],
+      clients: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠'],
+      sellers: ['واحد', '٢ – ٣', '٤ – ١٠', 'أكثر من ١٠']
+    },
+    prelaunch: {
+      revenue: ['مفيش دخل لسه', 'أقل من ١٠ آلاف جنيه', '١٠ – ٣٠ ألف', '٣٠ – ٧٠ ألف', 'أكثر من ٧٠ ألف'],
+      clients: ['مفيش', '١ – ٣', '٤ – ١٠', 'أكثر من ١٠']
+    },
+    small: {
+      revenue: ['أقل من ٥٠٠ ألف جنيه', '٥٠٠ ألف – ٢ مليون', '٢ – ٥ مليون', '٥ – ١٥ مليون', 'أكثر من ١٥ مليون'],
+      sellers: ['١ – ٢', '٣ – ٥', '٦ – ١٠', 'أكثر من ١٠'],
+      leads: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠']
+    },
+    large: {
+      revenue: ['أقل من ١٠ مليون جنيه', '١٠ – ٥٠ مليون', '٥٠ – ١٥٠ مليون', '١٥٠ – ٥٠٠ مليون', 'أكثر من ٥٠٠ مليون'],
+      sellers: ['أقل من ١٠', '١٠ – ٣٠', '٣١ – ١٠٠', 'أكثر من ١٠٠']
+    }
+  };
+
+  /* أي نوع عميل في المكتبة ممكن ياخد مدى من الجدول فوق؛ لو مفيش، بنرجع للفريلانسر */
+  function typeKey(typeId) {
+    if (TYPE_BANDS[typeId]) return typeId;
+    if (typeId === 'owner') return 'owner';
+    return 'freelancer';
+  }
+
+  var BAND_OVERRIDES = {};
+
+  /* الإعدادات بتقدر تغيّر المدى لكل نوع عميل: { owner: { revenue: ['…','…'] } } */
+  function setBandOverrides(obj) {
+    BAND_OVERRIDES = {};
+    if (!obj || typeof obj !== 'object') return;
+    Object.keys(obj).forEach(function (t) {
+      var perType = obj[t] || {};
+      Object.keys(perType).forEach(function (metric) {
+        var list = perType[metric];
+        if (Object.prototype.toString.call(list) === '[object Array]' && list.length >= 3) {
+          BAND_OVERRIDES[t] = BAND_OVERRIDES[t] || {};
+          BAND_OVERRIDES[t][metric] = list.map(function (x) { return String(x).trim(); }).filter(Boolean);
+        }
+      });
+    });
+  }
+
+  function bandsFor(metric, typeId) {
+    var key = typeKey(typeId);
+    if (BAND_OVERRIDES[key] && BAND_OVERRIDES[key][metric] && BAND_OVERRIDES[key][metric].length >= 3) {
+      return BAND_OVERRIDES[key][metric].slice();
+    }
+    var t = TYPE_BANDS[key] || {};
+    return (t[metric] || (TYPE_BANDS.freelancer[metric] || null));
+  }
+
+  function defaultBands(metric, typeId) {
+    var t = TYPE_BANDS[typeKey(typeId)] || {};
+    return (t[metric] || TYPE_BANDS.freelancer[metric] || []).slice();
+  }
+
+  function registerBands(qid, labels) { BAND_REGISTRY[qid] = (labels || []).slice(); }
+  function bandLabels(qid) { return BAND_REGISTRY[qid] || []; }
+  function bandIndex(qid, label) { return bandLabels(qid).indexOf(label); }
+
+  /* رقم اتقال في الفويس نوت: بنطلعه بأرقام عربية أو إنجليزي، مع ألف/مليون */
+  function spokenNumbers(text) {
+    var src = String(text || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+    var out = [];
+    var re = /(\d+(?:\.\d+)?)\s*(مليون|مليونين|ألف|الف|آلاف|الاف|k|K|m|M)?/g;
+    var m;
+    while ((m = re.exec(src))) {
+      var n = parseFloat(m[1]);
+      if (!isFinite(n)) continue;
+      var unit = m[2] || '';
+      if (/مليون/.test(unit) || /^[mM]$/.test(unit)) n *= 1000000;
+      else if (/ألف|الف|آلاف|الاف/.test(unit) || /^[kK]$/.test(unit)) n *= 1000;
+      if (n > 0) out.push(Math.round(n));
+    }
+    return out;
+  }
+
+  function arDigits(x) {
+    return String(x).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[Number(d)]; }).replace('.', '٫');
+  }
+
+  function nice(n) {
+    if (n >= 1000000) return arDigits(Math.round(n / 100000) / 10) + ' مليون';
+    if (n >= 1000) return arDigits(Math.round(n / 1000)) + ' ألف';
+    return arDigits(Math.round(n));
+  }
+
+  /* مدى حوالين رقم اتقال: نصه، أقل منه شوية، حواليه، أكبر، وأكبر بكتير */
+  function bandsAround(n, withCurrency) {
+    var cur = withCurrency ? ' جنيه' : '';
+    var a = Math.round(n * 0.5), b = Math.round(n * 0.85), c = Math.round(n * 1.2), d = Math.round(n * 2);
+    return [
+      'أقل من ' + nice(a) + cur,
+      nice(a) + ' – ' + nice(b) + cur,
+      nice(b) + ' – ' + nice(c) + cur,
+      nice(c) + ' – ' + nice(d) + cur,
+      'أكثر من ' + nice(d) + cur
+    ];
+  }
+
+  /* المدى النهائي لسؤال: رقم من الفويس نوت الأول، وبعده نوع العميل */
+  function numericOptions(q, typeId, spoken) {
+    var metric = NUM_METRIC[q.id];
+    if (!metric) return null;
+    if (spoken && spoken.length) {
+      var n = spoken[0];
+      if (n >= 1000 || metric === 'revenue') return bandsAround(n, metric === 'revenue');
+    }
+    return bandsFor(metric, typeId);
+  }
+
   /* قاعدة ثابتة: فورم التشخيص مابيسألش عن فلوس أبداً — لا ميزانية ولا سعر ولا «تقدر تدفع قد إيه»،
      لا مباشرة ولا بلفّة. أي سؤال بيتولد (من البنك أو من نوع العميل أو من أي مولّد جديد) بيعدي على الفلتر ده،
      ولو اتكلم عن فلوس بيتشال قبل ما يوصل للفورم. الأرقام المالية زي الإيراد مش داخلة هنا: دي قياس شغله، مش سؤاله عن فلوسه. */
@@ -275,6 +409,7 @@ window.RakzaEngine = (function () {
     var perDim = opts.perDimension || 3;
     var library = opts.library && opts.library.length ? opts.library : BANK;
     var scored = scoreBank(transcript || '', library);
+    var spoken = spokenNumbers(transcript || '');
 
     var sections = [];
 
@@ -320,7 +455,9 @@ window.RakzaEngine = (function () {
         id: 'sec-measures', title: '٤. القياسات الأساسية',
         hint: 'القياسات اللي بتتقاس عند كل ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : 'عميل') + '.',
         questions: withoutMoneyQuestions(TYPE_QUESTIONS[typeId]).map(function (q) {
-          return { id: q.id, type: q.type, q: q.q, options: q.options || [], low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why, howto: howtoOf(q) };
+          var opts = numericOptions(q, typeId, spoken) || q.options || [];
+          registerBands(q.id, opts);
+          return { id: q.id, type: q.type, q: q.q, options: opts, low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why, howto: howtoOf(q), bandsBasis: NUM_METRIC[q.id] ? 'design' : null };
         })
       });
     }
@@ -346,8 +483,10 @@ window.RakzaEngine = (function () {
         hint: 'أوزان البعد ده في كلامه: ' + dimTotals[d.id],
         questions: withoutMoneyQuestions(picks.map(function (p) {
           var it = p.item;
+          var opts2 = numericOptions(it, typeId, spoken) || it.options || [];
+          registerBands(it.id, opts2);
           return {
-            id: it.id, type: it.type, q: it.q, options: it.options || [], low: it.low, high: it.high,
+            id: it.id, type: it.type, q: it.q, options: opts2, low: it.low, high: it.high,
             required: true, why: it.why, source: it.source,
             help: it.why + (p.why.length ? ' (ظهر في كلامه: ' + p.why.join('، ') + ')' : ''),
             howto: howtoOf(it)
@@ -514,6 +653,15 @@ window.RakzaEngine = (function () {
     TYPE_QUESTIONS: TYPE_QUESTIONS,
     CONTEXT: CONTEXT,
     designForm: designForm,
+    bandsFor: bandsFor,
+    defaultBands: defaultBands,
+    setBandOverrides: setBandOverrides,
+    TYPE_BANDS: TYPE_BANDS,
+    bandLabels: bandLabels,
+    bandIndex: bandIndex,
+    registerBands: registerBands,
+    spokenNumbers: spokenNumbers,
+    numericOptions: numericOptions,
     isMoneyQuestion: isMoneyQuestion,
     withoutMoneyQuestions: withoutMoneyQuestions,
     analyzeClient: analyzeClient,
