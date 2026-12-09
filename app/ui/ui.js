@@ -313,7 +313,7 @@
         }, [document.createTextNode(recorder
           ? (LR === 'en' ? 'Stop and transcribe' : 'اقفل وحوّل لمكتوب')
           : (LR === 'en' ? 'Record from mic' : 'سجّل من المايك'))]),
-        el('span', { class: 'file-chip', id: 'rec-time', text: recorder ? recElapsed() + 's' : '' })
+        recorder ? el('span', { class: 'file-chip', id: 'rec-time', text: recElapsed() + 's' }) : el('span', {})
       ])
     ]);
     s.appendChild(recRow);
