@@ -333,6 +333,7 @@
       ]));
     }
     s.appendChild(card);
+    if (window.I18N && window.I18N.telegramHint) s.appendChild(window.I18N.telegramHint(el));
 
     var ta = el('textarea', { class: 'transcript', placeholder: 'نص الفويس نوت: العميل عنده ٦ مندوبين، بيبيع مضخات، المشكلة إن المندوب بيسيب العميل بعد عرض السعر…' });
     ta.value = d.text || '';
@@ -860,6 +861,21 @@
         el('div', { class: 'sub', text: 'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز.' })
       ])
     ]));
+
+    var L = (window.I18N && window.I18N.lang) || 'en';
+    var langCard = el('div', { class: 'card' }, [
+      el('h2', { text: L === 'en' ? 'Language' : 'اللغة' }),
+      el('p', { class: 'hint', text: L === 'en'
+        ? 'English is the default. Arabic keeps the same questions and sources; voice recognition is Arabic either way.'
+        : 'الإنجليزي هو الافتراضي. العربي بنفس الأسئلة والمصادر، وتحويل الصوت بالعربي في الحالتين.' }),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, [
+        el('button', { class: 'btn' + (L === 'en' ? ' btn-primary' : ''), type: 'button',
+          onclick: function () { if (window.I18N) window.I18N.set('en'); } }, [document.createTextNode('English')]),
+        el('button', { class: 'btn' + (L === 'ar' ? ' btn-primary' : ''), type: 'button',
+          onclick: function () { if (window.I18N) window.I18N.set('ar'); } }, [document.createTextNode('العربية')])
+      ])
+    ]);
+    s.appendChild(langCard);
 
     var modelCard = el('div', { class: 'card' }, [
       el('h2', { text: 'موديل تحويل الصوت' }),
