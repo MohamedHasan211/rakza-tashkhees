@@ -758,6 +758,9 @@
     } else if (q.help && q.help !== secHint) {
       wrap.appendChild(el('p', { class: 'q-help', text: q.help }));
     }
+    if (q.bandsBasis === 'design') {
+      wrap.appendChild(el('p', { class: 'q-help', 'data-no-i18n': '1', text: 'المدى ده اختيار تصميم على مقاس نوع العميل، مش رقم من مصدر. بيتعدّل من الإعدادات.' }));
+    }
 
     var value = rec.answers[q.id];
 
@@ -1219,6 +1222,31 @@
     s.appendChild(bookCard);
 
     var modelCard = el('div', { class: 'card' }, [
+      el('h2', { text: 'المدى الرقمي لكل نوع عميل' }),
+      el('p', { class: 'hint', text: 'المدى اختيار تصميم، مش من مصدر. الفاصل بين المدى والتاني «|»، من الأصغر للأكبر. لو العميل قال رقم في الفويس نوت، المدى بيتبني حوالين الرقم ده لوحده.' })
+    ]);
+    [['freelancer', 'فريلانسر'], ['owner', 'صاحب مشروع قائم'], ['prelaunch', 'هيبدأ'], ['small', 'شركة صغيرة'], ['large', 'شركة كبيرة']].forEach(function (t) {
+      var cur = (appSettings.bands && appSettings.bands[t[0]] && appSettings.bands[t[0]].revenue) || null;
+      var val = (cur && cur.length ? cur : (window.RakzaEngine ? RakzaEngine.defaultBands('revenue', t[0]) : [])).join(' | ');
+      var ta = el('textarea', { rows: '2', style: 'width:100%;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px', 'data-no-i18n': '1' });
+      ta.value = val;
+      ta.addEventListener('change', function () {
+        var list = String(ta.value).split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+        if (list.length < 3) { toast('المدى محتاج ٣ خانات على الأقل'); return; }
+        appSettings.bands = appSettings.bands || {};
+        appSettings.bands[t[0]] = appSettings.bands[t[0]] || {};
+        appSettings.bands[t[0]].revenue = list;
+        api.setSettings({ bands: appSettings.bands });
+        if (window.RakzaEngine) RakzaEngine.setBandOverrides(appSettings.bands);
+        toast('اتحفظ المدى');
+      });
+      modelCard.appendChild(el('div', { style: 'margin-top:10px' }, [
+        el('div', { class: 'name', 'data-no-i18n': '1', text: 'إيراد الشهر — ' + t[1] }),
+        ta
+      ]));
+    });
+    s.appendChild(modelCard);
+    modelCard = el('div', { class: 'card' }, [
       el('h2', { text: 'شكل الفورم اللي بيشوفه العميل' }),
       el('p', { class: 'hint', text: 'الأجزاء بعنوان محايد بس («الجزء ٢»)، ومن غير أي وصف. تقدر تخليه صفحة واحدة.' })
     ]);
@@ -1845,6 +1873,7 @@
       if (window.RakzaTraining) RakzaTraining.setBook(state.book || null);
     } catch (e) {}
     try { appSettings = await api.getSettings(); } catch (e) {}
+    if (appSettings && appSettings.bands && window.RakzaEngine) RakzaEngine.setBandOverrides(appSettings.bands);
     if (!appSettings) appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: DEFAULT_BRAND_PHONE, formIntro: '' };
     // رقم البراند معروف ومتأكد منه، بنحطه جاهز وبيتعدل من الإعدادات
     if (!(appSettings.brandPhone || '').trim()) appSettings.brandPhone = DEFAULT_BRAND_PHONE;
