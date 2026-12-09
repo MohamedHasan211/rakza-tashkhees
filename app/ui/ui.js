@@ -132,7 +132,7 @@
   var view = 'home';
   var currentId = null;
   var saveTimer = null;
-  var appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: '', formIntro: '' };
+  var appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: '01029674038', formIntro: '' };
   var googleStatus = { clientId: false, clientIdValue: '', signedIn: false, email: '' };
   var pendingAudio = null;
   var recorder = null, recChunks = [], recT0 = 0, recTimer = null;
@@ -1012,12 +1012,14 @@
   }
 
   var BRAND_NAME = 'راكزا — Rakza';
-  var DEFAULT_INTRO = 'تشخيص المرحلة الأولى: كل الأسئلة اختيارات ومقاييس، والاسم والتليفون بس اللي بيتكتبوا.';
+  var DEFAULT_INTRO = '';
+  var DEFAULT_BRAND_PHONE = '01029674038';
 
   function formDescription() {
+    // الوصف اللي العميل بيشوفه: اسم البراند، وسطر قصير لو اتكتب في الإعدادات، ورقم التواصل
     var lines = [BRAND_NAME];
-    var intro = (appSettings.formIntro || '').trim() || DEFAULT_INTRO;
-    lines.push(intro);
+    var intro = (appSettings.formIntro || '').trim();
+    if (intro) lines.push(intro);
     var phone = (appSettings.brandPhone || '').trim();
     if (phone) lines.push('للتواصل: ' + phone);
     return lines.join('\n');
@@ -1041,7 +1043,8 @@
         var out = {
           type: type,
           title: q.q || '',
-          description: why.join(' — '),
+          // العميل بيشوف نص السؤال والاختيارات بس — سبب السؤال والمصدر بيفضلوا جوه البرنامج
+          description: '',
           required: q.required !== false
         };
         if (type === 'choice' || type === 'multi') {
@@ -1057,7 +1060,7 @@
         if (!out.title) return;
         qs.push(out);
       });
-      if (qs.length) spec.sections.push({ title: secTitle(sec.title), description: sec.hint || '', questions: qs });
+      if (qs.length) spec.sections.push({ title: secTitle(sec.title), description: '', questions: qs });
     });
     return spec;
   }
@@ -1207,7 +1210,7 @@
     card.appendChild(phoneInp);
 
     var introInp = el('textarea', {
-      placeholder: DEFAULT_INTRO,
+      placeholder: 'سطر قصير بيظهر للعميل تحت اسم راكزا (اختياري)',
       style: 'width:100%;min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:14px'
     });
     introInp.value = appSettings.formIntro || '';
@@ -1379,6 +1382,9 @@
       if (loaded) state = normalise(loaded);
     } catch (e) {}
     try { appSettings = await api.getSettings(); } catch (e) {}
+    if (!appSettings) appSettings = { model: 'medium', models: [], dataDir: '', brandPhone: DEFAULT_BRAND_PHONE, formIntro: '' };
+    // رقم البراند معروف ومتأكد منه، بنحطه جاهز وبيتعدل من الإعدادات
+    if (!(appSettings.brandPhone || '').trim()) appSettings.brandPhone = DEFAULT_BRAND_PHONE;
     try { googleStatus = await api.gform.status(); } catch (e) {}
     render();
   }
