@@ -456,13 +456,18 @@ ipcMain.handle('google:cancel-signin', function () { return { ok: google.cancelS
 
 ipcMain.handle('google:signout', function () { return google.signOut(); });
 
-ipcMain.handle('google:create-form', async function (evt, spec) {
+ipcMain.handle('google:create-form', async function (evt, spec, options) {
   try {
-    const res = await google.createForm(spec || {});
+    const res = await google.createForm(spec || {}, options || {});
     return Object.assign({ ok: true }, res);
   } catch (e) {
     log('google: create-form error ' + (e && e.code || '') + ' ' + (e && e.message));
-    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ' };
+    return {
+      ok: false,
+      code: (e && e.code) || 'ERROR',
+      error: (e && e.message) || 'حصل خطأ',
+      formId: (e && e.formId) || ''
+    };
   }
 });
 
