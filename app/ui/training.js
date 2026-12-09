@@ -1,7 +1,7 @@
 /* training.js — قالب الجلسة ومولّد الخطة.
    القاعدة: التمرين على شغل العميل الحقيقي هو على الأقل نص الجلسة، أي كانت مدتها.
    مدة الجلسة مش ثابتة: بتتظبط على وقته هو. والخطة بتتحسب من أربع مدخلات:
-   الفجوة × الوقت المتاح في الأسبوع × الموعد اللي عايز النتيجة فيه × الميزانية.
+   الفجوة × الوقت المتاح في الأسبوع × الموعد اللي عايز النتيجة فيه. (مفيش ميزانية: الفلوس مش في الفورم.)
    لما الأربعة يتعارضوا، البرنامج بيوري الحساب والاختيار لصاحب الشغل، مش بيقرر عنه. */
 window.RakzaTraining = (function () {
   'use strict';
@@ -205,7 +205,7 @@ window.RakzaTraining = (function () {
     var hours = num('hours', answers.c_hours_week, null);
     var sessionMinutes = num('session', answers.c_session_len, opts.sessionMinutes || DEFAULT_MINUTES);
     var deadlineWeeks = num('deadline', answers.c_deadline, null);
-    var budget = num('budget', answers.c_budget, null);
+    var budget = null;   /* مفيش سؤال ميزانية في الفورم — السعر بيتقال في التقرير والكلام، مش في التشخيص */
     var pricePerSession = opts.pricePerSession || null;
     var missing = [];
     if (hours === null) missing.push('الساعات المتاحة في الأسبوع');
@@ -217,14 +217,14 @@ window.RakzaTraining = (function () {
       budget: budget,
       pricePerSession: pricePerSession,
       timeOfDay: answers.c_time_of_day || null,
-      mode: answers.c_mode || null,
+      mode: 'أونلاين',   /* التدريب أونلاين دايماً — مفيش سؤال حضور في الفورم */
       people: answers.c_people || null,
       missing: missing,
       raw: {
         hours: answers.c_hours_week || null,
         session: answers.c_session_len || null,
         deadline: answers.c_deadline || null,
-        budget: answers.c_budget || null
+        budget: null
       }
     };
   }
@@ -301,29 +301,7 @@ window.RakzaTraining = (function () {
       }
     }
 
-    /* تعارض الميزانية مع عدد الجلسات */
-    if (ctx.budget && ctx.pricePerSession) {
-      var affordable = Math.floor(ctx.budget / ctx.pricePerSession);
-      if (affordable < sessions.length) {
-        tradeoffs.push({
-          kind: 'budget',
-          text: 'الميزانية اللي قالها تغطي ' + sessTxt(affordable) + ' بس، والخطة محتاجة ' + sessTxt(sessions.length) + '.',
-          arithmetic: arN(ctx.budget) + ' جنيه ÷ ' + arN(ctx.pricePerSession) + ' جنيه للجلسة = ' + sessTxt(affordable) + '. والخطة ' + sessTxt(sessions.length) + '.',
-          options: [
-            'يبدأ بـ ' + gapTxt(affordable) + '، والباقي بعدين.',
-            'يزوّد الميزانية لـ ' + arN(sessions.length * ctx.pricePerSession) + ' جنيه.',
-            'نطوّل الفترة بنفس عدد الجلسات (نفس التكلفة، وقت أطول).'
-          ]
-        });
-      }
-    } else if (ctx.budget && !ctx.pricePerSession) {
-      tradeoffs.push({
-        kind: 'budget-unknown',
-        text: 'الميزانية اتسجلت، بس سعر الجلسة مش متسجل، فمش قادر أحسب الميزانية تغطي كام جلسة.',
-        arithmetic: 'محتاج سعر الجلسة من الإعدادات عشان القسمة تبقى حقيقية.',
-        options: ['حدّد سعر الجلسة في الإعدادات، والخطة هتتحسب لوحدها.']
-      });
-    }
+    /* مفيش تعارض ميزانية: الفورم مابيسألش عن فلوس، فالخطة بتتحسب من الوقت والموعد والفجوة بس. */
 
     return {
       version: VERSION,
@@ -340,9 +318,16 @@ window.RakzaTraining = (function () {
         'التمرين على شغله الحقيقي ' + arN(split.practice) + ' دقيقة من ' + arN(split.minutes) + ' (' + arN(split.practiceShare) + '٪) — مش بينزل عن النص.',
         'مدة الجلسة بتتظبط على وقته، ومفيش مدة ثابتة.',
         'لو الفجوة أكبر من ٥ كفاءات، الـ ٥ الأول في الخطة دي، والباقي خطة تانية بعد ٣٠ يوم.',
-        'الترتيب: الكفاءة اللي بتأثر على الدخل الأول، وبعدها الأسهل في التنفيذ.'
+        'الترتيب: الكفاءة اللي بتأثر على الدخل الأول، وبعدها الأسهل في التنفيذ.',
+        onlineNote(ctx)
       ].filter(Boolean)
     };
+  }
+
+  /* الجلسة أونلاين: مفيش قاعة، فالتمرين بيعتمد على الشاشة والتسجيل والملفات */
+  function onlineNote(ctx) {
+    return 'الجلسة أونلاين: مفيش قاعة. التمرين بيتم على شغله الحقيقي على الشاشة (مشاركة شاشة)، ' +
+      'والجلسة بتتسجل لو وافق، والواجب بيتبعت ملف بعد الجلسة، والمراجعة بتتم على الملف مش في القاعة.';
   }
 
   function blocksLine(split) {
@@ -355,8 +340,7 @@ window.RakzaTraining = (function () {
     out.push('خطة التدريب — ' + (clientName || ''));
     out.push('المدخلات: ' + (ctx.hoursWeek ? hoursTxt(ctx.hoursWeek) + ' في الأسبوع' : 'الوقت مش محدد') +
       ' · جلسة ' + arN(plan.split.minutes) + ' دقيقة' +
-      (ctx.deadlineWeeks ? ' · الموعد ' + weeksTxt(ctx.deadlineWeeks) : ' · مفيش موعد محدد') +
-      (ctx.raw && ctx.raw.budget ? ' · ميزانية ' + ctx.raw.budget : ''));
+      (ctx.deadlineWeeks ? ' · الموعد ' + weeksTxt(ctx.deadlineWeeks) : ' · مفيش موعد محدد'));
     out.push('الجلسة: ' + blocksLine(plan.split));
     out.push('التمرين ' + arN(plan.split.practice) + ' دقيقة (' + arN(plan.split.practiceShare) + '٪ من الجلسة).');
     out.push('الخطة: ' + sessTxt(plan.sessions.length) + ' × ' + arN(plan.split.minutes) + ' دقيقة = ' + arN(plan.totalMinutes) + ' دقيقة' +
@@ -386,6 +370,7 @@ window.RakzaTraining = (function () {
     MAP: MAP,
     COMP: COMP,
     splitBlocks: splitBlocks,
+    onlineNote: onlineNote,
     readContext: readContext,
     buildPlan: buildPlan,
     setBook: setBook,
