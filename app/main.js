@@ -335,6 +335,41 @@ ipcMain.handle('backup:open', async function () {
   catch (e) { return { error: String(e && e.message || e) }; }
 });
 
+/* تقرير PDF: نافذة مخفية بتحمّل HTML التقرير، وطباعة لملف.
+   عشان العربي يتشكل صح، الـ PDF بيتولد من كروم نفسه مش من مكتبة خارجية. */
+ipcMain.handle('report:pdf', async function (evt, payload) {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const safeName = String((payload && payload.name) || 'rakza-report').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
+  const r = await dialog.showSaveDialog(win, {
+    title: 'احفظ التقرير PDF',
+    defaultPath: path.join(app.getPath('documents'), safeName + '-' + stamp + '.pdf'),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }]
+  });
+  if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+
+  const tmpFile = path.join(app.getPath('temp'), 'rakza-report-' + Date.now() + '.html');
+  fs.writeFileSync(tmpFile, String((payload && payload.html) || ''), 'utf8');
+  const w = new BrowserWindow({
+    show: false,
+    webPreferences: { offscreen: true, javascript: false, contextIsolation: true }
+  });
+  try {
+    await w.loadFile(tmpFile);
+    const data = await w.webContents.printToPDF({
+      pageSize: 'A4',
+      printBackground: true,
+      margins: { marginType: 'custom', top: 0.6, bottom: 0.6, left: 0.55, right: 0.55 }
+    });
+    fs.writeFileSync(r.filePath, data);
+    return { ok: true, path: r.filePath };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  } finally {
+    try { w.destroy(); } catch (e) {}
+    try { fs.unlinkSync(tmpFile); } catch (e) {}
+  }
+});
+
 ipcMain.handle('app:open-data', function () {
   shell.openPath(USER_DIR);
   return { ok: true };
