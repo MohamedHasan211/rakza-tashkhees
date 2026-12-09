@@ -19,6 +19,23 @@ const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
 
+const LOG_FILE = path.join(USER_DIR, 'startup.log');
+
+function log(msg) {
+  try {
+    ensureDirs();
+    try {
+      const st = fs.statSync(LOG_FILE);
+      if (st.size > 200000) fs.renameSync(LOG_FILE, LOG_FILE + '.old');
+    } catch (e) {}
+    fs.appendFileSync(LOG_FILE, new Date().toISOString() + '  ' + msg + '\n');
+  } catch (e) {}
+}
+
+process.on('uncaughtException', function (e) { log('uncaughtException: ' + (e && e.stack || e)); });
+process.on('unhandledRejection', function (e) { log('unhandledRejection: ' + (e && e.stack || e)); });
+log('--- start Rakza ' + app.getVersion() + ' / electron ' + process.versions.electron + ' / ' + process.platform + ' ' + process.arch);
+
 const MODELS = {
   medium: {
     file: 'ggml-medium.bin',
@@ -315,24 +332,57 @@ function createWindow() {
     }
   });
   Menu.setApplicationMenu(null);
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  win.once('ready-to-show', function () { win.show(); });
+  log('window created, loading ui/index.html');
+  win.loadFile(path.join(__dirname, 'ui', 'index.html')).then(function () {
+    log('loadFile resolved');
+  }).catch(function (e) {
+    log('loadFile failed: ' + (e && e.message || e));
+  });
+  win.webContents.on('did-fail-load', function (evt, code, desc, url) {
+    log('did-fail-load code=' + code + ' desc=' + desc + ' url=' + url);
+  });
+  win.webContents.on('render-process-gone', function (evt, details) {
+    log('render-process-gone ' + JSON.stringify(details));
+  });
+  win.webContents.on('preload-error', function (evt, p, err) {
+    log('preload-error ' + p + ' ' + (err && err.message || err));
+  });
+  win.webContents.on('console-message', function (evt, level, message, line, source) {
+    if (level >= 2) log('renderer console[' + level + '] ' + source + ':' + line + ' ' + message);
+  });
+  win.once('ready-to-show', function () { log('ready-to-show'); win.show(); });
+  setTimeout(function () {
+    try {
+      if (win && !win.isVisible()) { log('ready-to-show did not fire in 4s, showing the window anyway'); win.show(); }
+    } catch (e) { log('fallback show failed: ' + (e && e.message || e)); }
+  }, 4000);
   win.webContents.setWindowOpenHandler(function () { return { action: 'deny' }; });
 }
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
+  log('single-instance lock refused: another Rakza.exe is already running');
+  try {
+    dialog.showErrorBox(
+      'Rakza is already running',
+      'Another Rakza window is open, or an earlier copy is still running in the background.\n\n' +
+      'Look for Rakza in the taskbar. If you cannot find it, open Task Manager, end Rakza.exe, then open the app again.'
+    );
+  } catch (e) {}
   app.quit();
 } else {
+  log('single-instance lock acquired');
   app.on('second-instance', function () {
-    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    log('second-instance: focusing the running window');
+    if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   });
   app.whenReady().then(function () {
+    log('app ready');
     ensureDirs();
     createWindow();
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
-  app.on('window-all-closed', function () { app.quit(); });
+  app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
 }
