@@ -189,7 +189,9 @@ ipcMain.handle('settings:get', function () {
     models: Object.keys(MODELS).map(function (k) {
       return { id: k, label: MODELS[k].label, bytes: MODELS[k].bytes, downloaded: fs.existsSync(modelPath(k)) };
     }),
-    dataDir: USER_DIR
+    dataDir: USER_DIR,
+    brandPhone: s.brandPhone || '',
+    formIntro: s.formIntro || ''
   };
 });
 
