@@ -536,7 +536,7 @@
     'تليفون': 'Phone',
     'واتساب': 'WhatsApp',
     'سوشيال ميديا': 'Social media',
-    'إحالات': 'Referrals',
+    'ترشيحات': 'Referrals',
     'معارض': 'Trade shows',
     'المندوب': 'The rep',
     'مفيش حد': 'Nobody',
