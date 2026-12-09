@@ -80,8 +80,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.3
-          name: Rakza 1.1.3 — Windows app
+          tag_name: v1.1.4
+          name: Rakza 1.1.4 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
@@ -89,4 +89,6 @@ jobs:
             أول مرة تحوّل فويس نوت، البرنامج بينزّل موديل التحويل مرة واحدة (محتاج نت في المرة دي بس).
 
             السورس كود جوه الفولدر في resources/app.
+
+            v1.1.4: اتصلّح سبب الشاشة الفاضية الحقيقي (لوب في الترجمة كان بيوقف الواجهة قبل ما ترسم)، والنافذة بقت بتظهر فوراً ولو حصل خطأ بيظهر على الشاشة مع ملف لوج.
           files: Rakza-Windows.zip
