@@ -346,6 +346,28 @@ ipcMain.handle('app:version', function () {
 });
 
 /* ---------- النافذة ---------- */
+let lastProbe = null;
+
+function probeRenderer() {
+  if (!win || win.isDestroyed()) return;
+  const code = '(function(){try{' +
+    'var m=document.getElementById("main");' +
+    'return {url:String(location.href),ready:String(document.readyState),' +
+    'scripts:Array.prototype.map.call(document.scripts,function(s){return String(s.src).split("/").pop()}).join(","),' +
+    'i18n:(typeof window.I18N!=="undefined"),' +
+    'mainChildren:(m?m.children.length:-1),' +
+    'bodyLen:(document.body?document.body.innerText.length:-1),' +
+    'head:(document.body?document.body.innerText.replace(/\\s+/g," ").slice(0,140):"")};' +
+    '}catch(e){return {probeError:String(e)}}})()';
+  win.webContents.executeJavaScript(code).then(function (r) {
+    lastProbe = r || {};
+    log('renderer probe: ' + JSON.stringify(lastProbe));
+  }).catch(function (e) {
+    lastProbe = { probeError: (e && e.message) || String(e) };
+    log('renderer probe failed: ' + lastProbe.probeError);
+  });
+}
+
 function showFailurePage(title, detail, url) {
   try {
     const list = uiProblems.length
@@ -376,7 +398,7 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: '#f4f6f9',
     title: 'راكزا — التشخيص',
-    show: false,
+    show: true,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -415,29 +437,26 @@ function createWindow() {
     log('preload-error ' + p + ' ' + (err && err.message || err));
   });
   win.webContents.on('console-message', function (evt, level, message, line, source) {
-    if (level >= 2) log('renderer console[' + level + '] ' + source + ':' + line + ' ' + message);
+    log('renderer console[' + level + '] ' + source + ':' + line + ' ' + message);
   });
   win.webContents.on('dom-ready', function () { log('dom-ready'); });
-  win.webContents.on('did-finish-load', function () { log('did-finish-load'); });
-  win.once('ready-to-show', function () { painted = true; log('ready-to-show: first paint'); win.show(); });
+  win.webContents.on('did-finish-load', function () { log('did-finish-load url=' + win.webContents.getURL()); });
+  win.once('ready-to-show', function () { painted = true; log('ready-to-show: first paint'); });
+  win.show();
+  setTimeout(probeRenderer, 2500);
+  setTimeout(probeRenderer, 5000);
   setTimeout(function () {
     try {
-      if (win && !win.isVisible()) {
-        log('no paint after 4s (ready-to-show silent): showing the window anyway, visible=' + win.isVisible());
-        win.show();
-      }
-    } catch (e) { log('fallback show failed: ' + (e && e.message || e)); }
-  }, 4000);
-  setTimeout(function () {
-    try {
-      if (!painted && win) {
-        log('still nothing painted after 9s: replacing the blank window with a diagnostic page');
-        showFailurePage('The window opened but nothing drew',
-          'The page loaded but the window never painted. Hardware acceleration is switched off in this build, so this is not a graphics driver problem in the usual sense.',
-          win.webContents.getURL());
+      if (!win) return;
+      if (lastProbe && lastProbe.mainChildren === 0) {
+        log('interface still empty after 7s: showing the diagnostic page');
+        showFailurePage('The window opened but the interface stayed empty', JSON.stringify(lastProbe), win.webContents.getURL());
+      } else if (!lastProbe) {
+        log('no probe answer after 7s: the renderer is not responding');
+        showFailurePage('The renderer did not answer', 'The page never replied to a script call, so it is stuck or blocked.', win.webContents.getURL());
       }
     } catch (e) { log('paint check failed: ' + (e && e.message || e)); }
-  }, 9000);
+  }, 7000);
   win.webContents.setWindowOpenHandler(function () { return { action: 'deny' }; });
 }
 
