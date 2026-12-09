@@ -107,7 +107,7 @@ window.RakzaRules = (function () {
     /* ---------- الأرقام ---------- */
     { id: 'أرقام ١', dim: 'money', sev: 1, signal: 'حجم صغير',
       why: 'الحجم الصغير مش محتاج جهاز تدريب كبير؛ محتاج خطوتين بسيطتين. ده اختيار تصميم مش من مصدر.',
-      when: [{ q: 'q_money_revenue', in: ['أقل من ٥٠ ألف جنيه'] }], source: null },
+      when: [{ q: 'q_money_revenue', bandLow: true, in: ['أقل من ٥٠ ألف جنيه'] }], source: null },
     { id: 'أرقام ٢', dim: 'money', sev: 3, signal: 'الهامش مش معروف',
       why: 'اللي مش عارف هامشه بيبقى الخصم عنده أسهل من اللازم، لأن مفيش رقم بيقوله قف.',
       when: [{ q: 'q_money_margin', in: ['مش عارف'] }], source: 'jordan2012' },
@@ -152,7 +152,7 @@ window.RakzaRules = (function () {
       text: 'الخصم بياكل من ربح رفيع أصلاً. تحذير على السعر قبل أي نصيحة تانية.' },
     { id: 'تناقض ٤', kind: 'conflict', a: [{ q: 'q_buyer_who', in: ['صاحب الشركة'] }], b: [{ q: 'q_buyer_delay', in: ['إجراءات جوه الشركة'] }],
       text: 'لو الإجراءات هي اللي بتأخر، يبقى اللي بيتكلم معاه مش صاحب القرار فعلاً. محتاج يتأكد مين بيوقّع.' },
-    { id: 'تناقض ٥', kind: 'conflict', a: [{ q: 'q_money_revenue', in: ['أكثر من ٢ مليون'] }], b: [{ q: 'q_money_cac', in: ['لأ'] }],
+    { id: 'تناقض ٥', kind: 'conflict', a: [{ q: 'q_money_revenue', bandHigh: true, in: ['أكثر من ٢ مليون'] }], b: [{ q: 'q_money_cac', in: ['لأ'] }],
       text: 'رقم مبيعات كبير مع تكلفة عميل مش معروفة: الاحتمال الأكبر إن الرقم تقدير مش رقم متابَع. محتاج تأكيد قبل ما يتبني عليه حكم.' },
     { id: 'تناقض ٦', kind: 'conflict', a: [{ q: 'q_money_target', in: ['الضعف'] }], b: [{ q: 'q_prob_impact', scaleLow: true }],
       text: 'الهدف ضعف الرقم، وأثر المشكلة عنده بسيط. مش تناقض صريح، بس محتاج سؤال: الهدف ده جاي منين؟' },
@@ -172,9 +172,26 @@ window.RakzaRules = (function () {
 
   function val(answers, id) { return answers ? answers[id] : undefined; }
 
+  /* المدى بيتظبط على نوع العميل، فالقاعدة مابتمسكش نص ثابت — بتمسك «أول مدى» أو «آخر مدى».
+     وبنقبل النص القديم كمان عشان إجابات العملاء القدام تفضل شغالة. */
+  function bandOf(qid, label) {
+    try {
+      if (window.RakzaEngine && RakzaEngine.bandIndex) return RakzaEngine.bandIndex(qid, label);
+    } catch (e) {}
+    return -1;
+  }
+
   function condOk(c, answers) {
     var v = val(answers, c.q);
     if (v === undefined || v === null || v === '') return false;
+    if (c.bandLow) return bandOf(c.q, v) === 0 || (c.in ? c.in.indexOf(v) !== -1 : false);
+    if (c.bandHigh) {
+      var labs = [];
+      try { labs = (window.RakzaEngine && window.RakzaEngine.bandLabels) ? window.RakzaEngine.bandLabels(c.q) : []; } catch (e) {}
+      if (labs.length && bandOf(c.q, v) === labs.length - 1) return true;
+      return c.in ? c.in.indexOf(v) !== -1 : false;
+    }
+    if (c.band) return c.band.indexOf(bandOf(c.q, v)) !== -1;
     if (c.in) return c.in.indexOf(v) !== -1;
     if (c.notIn) return c.notIn.indexOf(v) === -1;
     if (c.scaleLow) return typeof v === 'number' && v <= 2;
