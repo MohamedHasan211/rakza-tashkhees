@@ -30,7 +30,7 @@ jobs:
           Remove-Item Rakza/resources/default_app.asar -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
-          Copy-Item app/main.js,app/preload.js,app/package.json Rakza/resources/app/
+          Copy-Item app/main.js,app/preload.js,app/package.json,app/google.js Rakza/resources/app/
           Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js Rakza/resources/app/ui/
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
@@ -47,7 +47,7 @@ jobs:
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
           }
-          foreach ($f in @('main.js','preload.js','package.json')) {
+          foreach ($f in @('main.js','preload.js','package.json','google.js')) {
             $p = "Rakza/resources/app/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
@@ -80,8 +80,8 @@ jobs:
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.4
-          name: Rakza 1.1.4 — Windows app
+          tag_name: v1.1.5
+          name: Rakza 1.1.5 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
@@ -91,4 +91,6 @@ jobs:
             السورس كود جوه الفولدر في resources/app.
 
             v1.1.4: اتصلّح سبب الشاشة الفاضية الحقيقي (لوب في الترجمة كان بيوقف الواجهة قبل ما ترسم)، والنافذة بقت بتظهر فوراً ولو حصل خطأ بيظهر على الشاشة مع ملف لوج.
+
+            v1.1.5: زرار "حوّله لجوجل فورم" جوه البرنامج. بعد ما تعتمد أسئلة العميل، الزرار بيعمل فورم جاهز على جوجل بنفس الأسئلة والمصادر. البرنامج بيكلّم جوجل في اللحظة دي بس، ومحتاج Client ID مرة واحدة من الإعدادات.
           files: Rakza-Windows.zip
