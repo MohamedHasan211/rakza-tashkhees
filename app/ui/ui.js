@@ -980,7 +980,6 @@
           ctx.raw && ctx.raw.hours ? 'وقت: ' + ctx.raw.hours : 'الوقت مش محدد',
           'جلسة: ' + (ctx.raw && ctx.raw.session ? ctx.raw.session : RakzaTraining.arN(plan.split.minutes) + ' دقيقة'),
           ctx.raw && ctx.raw.deadline ? 'موعد: ' + ctx.raw.deadline : 'مفيش موعد محدد',
-          ctx.people ? 'معاه: ' + ctx.people : '',
           ctx.timeOfDay ? 'وقت اليوم: ' + ctx.timeOfDay : '',
           ctx.mode ? 'الحضور: ' + ctx.mode : ''
         ].filter(Boolean).join(' · ');
