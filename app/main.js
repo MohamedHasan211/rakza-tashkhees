@@ -356,6 +356,7 @@ let lastProbe = null;
    التصريح بيتخزن مشفّر على الجهاز (Windows DPAPI عن طريق safeStorage). */
 const GOOGLE_FILE = path.join(USER_DIR, 'google.json');
 let googleMemoryToken = '';
+let googleMemorySecret = '';
 
 function googleStorage() {
   return {
@@ -369,11 +370,34 @@ function googleStorage() {
           log('google: cannot decrypt stored token: ' + (e && e.message));
         }
       }
-      return { clientId: raw.clientId || '', refreshToken: token || googleMemoryToken, email: raw.email || '' };
+      let secret = '';
+      if (raw.clientSecretEnc) {
+        try {
+          secret = safeStorage.decryptString(Buffer.from(raw.clientSecretEnc, 'base64'));
+        } catch (e) {
+          log('google: cannot decrypt stored client secret: ' + (e && e.message));
+        }
+      }
+      return {
+        clientId: raw.clientId || '',
+        clientSecret: secret || googleMemorySecret,
+        refreshToken: token || googleMemoryToken,
+        email: raw.email || ''
+      };
     },
     write: function (obj) {
       const out = { clientId: obj.clientId || '', email: obj.email || '' };
       googleMemoryToken = '';
+      googleMemorySecret = '';
+      if (obj.clientSecret) {
+        try {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption unavailable');
+          out.clientSecretEnc = safeStorage.encryptString(obj.clientSecret).toString('base64');
+        } catch (e) {
+          googleMemorySecret = obj.clientSecret;
+          log('google: client secret kept in memory for this session only: ' + (e && e.message));
+        }
+      }
       if (obj.refreshToken) {
         try {
           if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption unavailable');
@@ -412,6 +436,10 @@ ipcMain.handle('google:status', function () { return google.status(); });
 
 ipcMain.handle('google:client-id', function (evt, id) {
   return google.setClientId(id);
+});
+
+ipcMain.handle('google:secret', function (evt, secret) {
+  return google.setSecret(secret);
 });
 
 ipcMain.handle('google:signin', async function () {
