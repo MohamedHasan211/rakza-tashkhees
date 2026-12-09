@@ -1141,9 +1141,10 @@
         } else {
           var msg = tr((res && res.error) || 'حصل خطأ');
           if (res && res.formId) {
-            msg += '\n' + tr('اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.');
+            if (!/[.!?]\s*$/.test(msg)) msg += '.';
+            msg += ' ' + tr('اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.');
           }
-          modalOpen({ title: 'ماحصلش', text: msg, bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+          modalOpen({ title: tr('ماحصلش'), text: msg, bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
         }
         return;
       }
