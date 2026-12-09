@@ -327,7 +327,7 @@ window.RakzaLib = (function () {
       measures: [
         { id: 'm_rate', name: 'سعر الساعة الفعلي', how: 'الإيراد الشهري ÷ عدد ساعات الشغل الفعلية', source: null },
         { id: 'm_concentration', name: 'تركيز العميل', how: 'دخل أكبر عميل ÷ إجمالي الدخل', source: null },
-        { id: 'm_referral', name: 'نسبة الإحالات', how: 'شغل جه بترشيح ÷ كل الشغل', source: null },
+        { id: 'm_referral', name: 'نسبة الترشيحات', how: 'شغل جه بترشيح ÷ كل الشغل', source: null },
         { id: 'm_win', name: 'نسبة قبول العروض', how: 'عروض اتعملت ÷ عروض اتحولت لشغل', source: 'jordan2012' },
         { id: 'm_collection', name: 'أيام التحصيل', how: 'متوسط المدة من التسليم للفلوس', source: null },
         { id: 'm_utilization', name: 'نسبة الشغل المدفوع', how: 'ساعات مدفوعة ÷ كل الساعات', source: null }
