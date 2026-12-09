@@ -7,8 +7,10 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const os = require('os');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const createGoogle = require('./google');
+const updater = require('./updater');
 
 app.setName('Rakza');
 app.disableHardwareAcceleration();
@@ -27,7 +29,7 @@ const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
 
 const UI_DIR = path.join(__dirname, 'ui');
-const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'i18n.js', 'engine.js', 'library.js'];
+const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'pack.json'];
 let uiProblems = [];
 
 function esc(t) {
@@ -196,7 +198,9 @@ ipcMain.handle('settings:get', function () {
     pageSize: Number(s.pageSize) > 0 ? Number(s.pageSize) : 5,
     formPaging: s.formPaging === 'single' ? 'single' : 'parts',
     bands: s.bands || null,
-    lastRate: s.lastRate || null
+    lastRate: s.lastRate || null,
+    updateToken: !!s.updateTokenEnc,
+    appVersion: app.getVersion()
   };
 });
 
@@ -206,6 +210,64 @@ ipcMain.handle('settings:set', function (evt, patch) {
   if (!MODELS[s.model]) s.model = 'medium';
   writeJson(SETTINGS_FILE, s);
   return { ok: true, model: s.model };
+});
+
+/* ---------- التحديث الذاتي ----------
+   بيقرا آخر إصدار من جيت هب، بينزّل ملف التطبيق، بيتأكد منه، وبعدين مساعد صغير بيبدّل الفولدر والبرنامج مقفول. */
+function updateToken() {
+  const s = settings();
+  if (!s.updateTokenEnc) return '';
+  try {
+    return safeStorage.decryptString(Buffer.from(s.updateTokenEnc, 'base64'));
+  } catch (e) {
+    log('update: cannot decrypt token');
+    return '';
+  }
+}
+function appResourcesDir() { return path.dirname(app.getAppPath()); }
+let pendingUpdate = null;
+
+ipcMain.handle('update:check', async function () {
+  try {
+    return await updater.check({ current: app.getVersion(), token: updateToken() });
+  } catch (e) {
+    return { ok: false, code: 'ERROR', error: String(e && e.message || e) };
+  }
+});
+
+ipcMain.handle('update:token', function (evt, token) {
+  const s = settings();
+  const t = String(token || '').trim();
+  if (!t) { delete s.updateTokenEnc; writeJson(SETTINGS_FILE, s); return { ok: true, has: false }; }
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'التشفير مش متاح على الجهاز ده.' };
+  s.updateTokenEnc = safeStorage.encryptString(t).toString('base64');
+  writeJson(SETTINGS_FILE, s);
+  log('update: token saved');
+  return { ok: true, has: true };
+});
+
+ipcMain.handle('update:fetch', async function (evt, info) {
+  const dl = await updater.download(info, { token: updateToken() });
+  if (!dl.ok) return dl;
+  const ex = await updater.extract(dl.file);
+  if (!ex.ok) return ex;
+  const appDir = updater.findAppDir(ex.dir);
+  const v = updater.verifyTree(appDir, info && info.version);
+  if (!v.ok) return v;
+  pendingUpdate = { version: v.version, appDir: appDir, file: dl.file };
+  log('update: ready ' + v.version);
+  return { ok: true, version: v.version, bytes: dl.bytes };
+});
+
+ipcMain.handle('update:apply', function () {
+  if (!pendingUpdate) return { ok: false, error: 'مفيش تحديث جاهز.' };
+  const r = updater.apply({ resourcesDir: appResourcesDir(), exePath: process.execPath, newAppDir: pendingUpdate.appDir });
+  if (r.ok) setTimeout(function () { app.quit(); }, 400);
+  return r;
+});
+
+ipcMain.handle('update:status', function () {
+  return { status: updater.readStatus(appResourcesDir()), version: app.getVersion() };
 });
 
 ipcMain.handle('audio:pick', async function () {
@@ -395,6 +457,118 @@ ipcMain.handle('app:print', function () {
   return { ok: true };
 });
 
+/* ---------- حزمة القواعد الموقّعة ----------
+   المكتبة (ui/rules.js) معاها ui/pack.json فيه الإصدار والبصمة والتوقيع.
+   البرنامج بيتأكد من التوقيع بالمفتاح العام قبل أي تحليل، وبيحفظ نسخة من كل حزمة
+   في مجلد البيانات عشان تقدر ترجع للنسخة اللي قبلها في أي وقت. */
+const PACK_PUB_B64 = 'MCowBQYDK2VwAyEAxpSg/+FCmwPAne3I/kaD/SOAWlcvwIlqGaiWM1yIyGE=';
+const PACK_PUB = crypto.createPublicKey({ key: Buffer.from(PACK_PUB_B64, 'base64'), format: 'der', type: 'spki' });
+const PACKS_DIR = path.join(USER_DIR, 'packs');
+
+function readPackFrom(dir) {
+  const rulesPath = path.join(dir, 'rules.js');
+  const manPath = path.join(dir, 'pack.json');
+  let src = null;
+  let man = null;
+  try { src = fs.readFileSync(rulesPath); } catch (e) {}
+  try { man = JSON.parse(fs.readFileSync(manPath, 'utf8')); } catch (e) {}
+  if (!src || !man) {
+    return { ok: false, reason: 'missing', version: null, hashOk: false, sigOk: false };
+  }
+  const sha = crypto.createHash('sha256').update(src).digest('hex');
+  const hashOk = man.sha256 === sha;
+  let sigOk = false;
+  try {
+    sigOk = crypto.verify(null, Buffer.from(sha, 'hex'), PACK_PUB, Buffer.from(String(man.signature || ''), 'base64'));
+  } catch (e) { sigOk = false; }
+  return {
+    ok: hashOk && sigOk,
+    hashOk: hashOk,
+    sigOk: sigOk,
+    sha: sha,
+    version: man.version || null,
+    date: man.date || null,
+    rulesTotal: man.rulesTotal || null,
+    keyId: man.keyId || null,
+    changelog: Array.isArray(man.changelog) ? man.changelog : [],
+    dir: dir
+  };
+}
+
+function packVersionCmp(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
+/* كل حزمة بتشتغل على الجهاز بتتحفظ، فتقدر ترجع لها. بنحفظ آخر ٦ بس. */
+function packKeepCurrent() {
+  try {
+    const cur = readPackFrom(UI_DIR);
+    if (!cur.ok || !cur.version) return;
+    fs.mkdirSync(PACKS_DIR, { recursive: true });
+    const dest = path.join(PACKS_DIR, cur.version);
+    if (!fs.existsSync(path.join(dest, 'rules.js'))) {
+      fs.mkdirSync(dest, { recursive: true });
+      fs.copyFileSync(path.join(UI_DIR, 'rules.js'), path.join(dest, 'rules.js'));
+      fs.copyFileSync(path.join(UI_DIR, 'pack.json'), path.join(dest, 'pack.json'));
+      log('pack saved: ' + cur.version);
+    }
+    const all = fs.readdirSync(PACKS_DIR).filter(function (v) {
+      return fs.existsSync(path.join(PACKS_DIR, v, 'rules.js'));
+    }).sort(packVersionCmp);
+    while (all.length > 6) {
+      const drop = all.shift();
+      try { fs.rmSync(path.join(PACKS_DIR, drop), { recursive: true, force: true }); } catch (e) {}
+    }
+  } catch (e) {
+    log('pack save failed: ' + (e && e.message ? e.message : e));
+  }
+}
+
+function packList() {
+  const out = [];
+  try {
+    fs.readdirSync(PACKS_DIR).forEach(function (v) {
+      const p = readPackFrom(path.join(PACKS_DIR, v));
+      if (p.version) {
+        out.push({ version: p.version, date: p.date, rulesTotal: p.rulesTotal, ok: p.ok });
+      }
+    });
+  } catch (e) {}
+  out.sort(function (a, b) { return packVersionCmp(b.version, a.version); });
+  return out;
+}
+
+ipcMain.handle('pack:info', function () {
+  const cur = readPackFrom(UI_DIR);
+  return { ok: true, current: cur, packs: packList(), appVersion: app.getVersion() };
+});
+
+ipcMain.handle('pack:rollback', function (evt, version) {
+  const src = path.join(PACKS_DIR, String(version || ''));
+  const p = readPackFrom(src);
+  if (!p.version) return { ok: false, error: 'النسخة دي مش محفوظة على الجهاز' };
+  try {
+    fs.copyFileSync(path.join(src, 'rules.js'), path.join(UI_DIR, 'rules.js'));
+    fs.copyFileSync(path.join(src, 'pack.json'), path.join(UI_DIR, 'pack.json'));
+    log('pack rolled back to ' + p.version);
+    return { ok: true, version: p.version };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('app:relaunch', function () {
+  setTimeout(function () { app.relaunch(); app.exit(0); }, 150);
+  return { ok: true };
+});
+
 ipcMain.handle('app:version', function () {
   return { app: app.getVersion(), electron: process.versions.electron, platform: process.platform };
 });
@@ -499,7 +673,7 @@ ipcMain.handle('google:signin', async function () {
     return { ok: true, status: st };
   } catch (e) {
     log('google: sign-in error ' + (e && e.code || '') + ' ' + (e && e.message));
-    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ' };
+    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ', status: (e && e.status) || 0 };
   }
 });
 
@@ -672,6 +846,9 @@ if (!gotLock) {
   app.whenReady().then(function () {
     log('app ready');
     ensureDirs();
+    packKeepCurrent();
+    const packNow = readPackFrom(UI_DIR);
+    log('pack ' + (packNow.version || 'missing') + ' · ' + (packNow.rulesTotal || 0) + ' rules · signature ' + (packNow.sigOk ? 'ok' : 'FAILED') + ' · hash ' + (packNow.hashOk ? 'ok' : 'MISMATCH'));
     createWindow();
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
