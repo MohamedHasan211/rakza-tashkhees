@@ -1,0 +1,318 @@
+/* reports.js — تقريرين من نفس التحليل: داخلي لصاحب الشغل، وتقرير للعميل.
+   القاعدة اللي بتحمي الشغل: تقرير العميل بيتبني من قائمة مسموح بها (allowlist)،
+   مش بفلترة تقرير داخلي. أي حاجة مش في القائمة مش بتوصل للعميل، حتى لو اتحسبت.
+   وكل تقرير للعميل بيعدّي على فحص تسريب قبل ما يطلع. */
+window.RakzaReports = (function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+
+  /* اللي مسموح يظهر في تقرير العميل — بالاسم، مش بالنفي */
+  var CLIENT_ALLOW = {
+    /* غلاف داخلي: بيتبني في الكود وبس، ومش بيترسم في التقرير */
+    kind: true,
+    version: true,
+    brand: true,
+    clientName: true,
+    date: true,
+    goal: true,          /* الهدف اللي هو نفسه كتبه في الفورم */
+    competencies: ['name', 'level', 'quote'],   /* اسم الكفاءة، مستواه، وجملة من كلامه */
+    plan: ['sessions', 'minutes', 'weeks', 'startNote', 'practiceShare'],
+    homework: true,
+    signature: true
+  };
+
+  /* كلمات وأرقام داخلية ممنوعة في أي تقرير للعميل */
+  var FORBIDDEN_WORDS = ['قاعدة', 'القواعد', 'قواعد', 'المصدر', 'مصدر', 'تناقض', 'تناقضات', 'إشارة', 'إشارات',
+    'خطورة', 'ثقة', 'هامش', 'خصم', 'متوسط السوق', 'مكتبة القواعد', 'rule', 'source', 'confidence', 'severity'];
+  var FORBIDDEN_PATTERNS = [/\bsev[-_ ]?\d/i, /rackham|jordan|dixon|kahneman|cialdini|locke|kalyuga|cepeda|baldwin|hattie|flanagan|reynolds/i];
+
+  var LEVEL_NAMES = ['مبتدئ', 'متوسط', 'متقدم'];
+
+  function fmt(kind, n) {
+    var T = window.RakzaTraining;
+    if (T) {
+      if (kind === 'weeks' && T.weeksTxt) return T.weeksTxt(n);
+      if (kind === 'sess' && T.sessTxt) return T.sessTxt(n);
+      if (kind === 'n' && T.arN) return T.arN(n);
+    }
+    return String(n);
+  }
+
+  function levelWord(score) {
+    var n = Number(score);
+    if (isNaN(n)) return 'مفيش دليل';
+    return LEVEL_NAMES[Math.max(0, Math.min(2, Math.round(n)))] || 'مفيش دليل';
+  }
+
+  /* ---------- التقرير الداخلي: كل حاجة، لحد اللي مكتوب ليه ---------- */
+  function buildInternal(rec, R, plan, opts) {
+    opts = opts || {};
+    var ctx = (plan && plan.ctx) || {};
+    return {
+      kind: 'internal',
+      version: VERSION,
+      brand: 'راكزا — التشخيص',
+      clientName: rec.name || 'بدون اسم',
+      date: (opts.at || new Date().toISOString()).slice(0, 10),
+      pack: { version: (R && R.version) || '', date: (R && R.packDate) || '', rules: (R && R.rulesTotal) || 0 },
+      goal: (rec.answers && rec.answers.q_goal) || '',
+      verdicts: (R && R.verdicts || []).map(function (v) {
+        return {
+          dim: v.name, headline: v.headline, why: v.why, source: v.source, confidence: v.confidence,
+          evidence: (v.evidence || []).map(function (e) { return { q: e.q, a: String(e.value) }; })
+        };
+      }),
+      conflicts: (R && R.conflicts || []).map(function (c) { return { id: c.id, text: c.text }; }),
+      confirms: (R && R.confirms || []).map(function (c) { return { id: c.id, text: c.text }; }),
+      gaps: (R && R.gaps) || { answeredWithoutRule: [], dimsWithoutEvidence: [] },
+      signals: (R && R.fired || []).map(function (f) { return { id: f.id, signal: f.signal, sev: f.sev }; }),
+      plan: plan ? { split: plan.split, sessions: plan.sessions, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs } : null,
+      ctx: ctx
+    };
+  }
+
+  /* ---------- تقرير العميل: من القائمة المسموح بها بس ---------- */
+  function buildClient(rec, R, plan, opts) {
+    opts = opts || {};
+    var answers = rec.answers || {};
+    /* في تقرير العميل بنقول اللي اتقاس والجملة اللي بنى عليها، ومش بندّي مستوى
+       قبل ما الاختبار المخصص يتحسب: الثقة في الدليل مش مستوى العميل. */
+    var comps = [];
+    var seen = {};
+    (R && R.verdicts || []).forEach(function (v) {
+      if (seen[v.dim]) return;
+      seen[v.dim] = true;
+      var ev = (v.evidence || [])[0];
+      comps.push({
+        name: v.name,
+        quote: ev ? String(ev.value) : ''
+      });
+    });
+    return {
+      kind: 'client',
+      version: VERSION,
+      brand: 'راكزا — التشخيص',
+      clientName: rec.name || '',
+      date: (opts.at || new Date().toISOString()).slice(0, 10),
+      goal: answers.q_goal || '',
+      competencies: comps,
+      plan: plan ? {
+        sessions: plan.sessions.length,
+        minutes: plan.split.minutes,
+        weeks: plan.weeksNeeded,
+        practiceShare: plan.split.practiceShare,
+        startNote: opts.startNote || 'المواعيد بتتحدد معاك'
+      } : null,
+      homework: plan ? plan.sessions.slice(0, -1).map(function (s) { return { competency: s.competency, task: s.homework, from: s.fromBook ? s.source : '' }; }) : [],
+      signature: opts.signature || ''
+    };
+  }
+
+  /* ---------- فحص التسريب ---------- */
+  function allText(obj) {
+    var out = [];
+    (function walk(v, path) {
+      if (v === null || v === undefined) return;
+      if (typeof v === 'string' || typeof v === 'number') { out.push(path + ': ' + v); return; }
+      if (Array.isArray(v)) { v.forEach(function (x, i) { walk(x, path + '[' + i + ']'); }); return; }
+      if (typeof v === 'object') { Object.keys(v).forEach(function (k) { walk(v[k], path + '.' + k); }); }
+    })(obj, '');
+    return out;
+  }
+
+  function leakTest(clientReport, opts) {
+    opts = opts || {};
+    var hits = [];
+    var lines = allText(clientReport);
+    lines.forEach(function (line) {
+      FORBIDDEN_WORDS.forEach(function (w) {
+        if (line.indexOf(w) >= 0) hits.push({ why: 'كلمة داخلية: ' + w, at: line.slice(0, 120) });
+      });
+      FORBIDDEN_PATTERNS.forEach(function (re) {
+        if (re.test(line)) hits.push({ why: 'اسم مصدر أو خطورة', at: line.slice(0, 120) });
+      });
+      (opts.otherNames || []).forEach(function (n) {
+        if (n && n !== clientReport.clientName && line.indexOf(n) >= 0) hits.push({ why: 'اسم عميل تاني: ' + n, at: line.slice(0, 120) });
+      });
+    });
+    /* أي مفتاح مش في القائمة المسموح بها */
+    Object.keys(clientReport).forEach(function (k) {
+      if (!(k in CLIENT_ALLOW)) hits.push({ why: 'حقل مش في القائمة المسموح بها: ' + k, at: k });
+    });
+    return { ok: hits.length === 0, hits: hits };
+  }
+
+  /* ---------- نص عادي للطباعة أو الحفظ ---------- */
+  function internalText(rep) {
+    var out = [];
+    out.push(rep.brand + ' — تقرير داخلي');
+    out.push(rep.clientName + ' · ' + rep.date);
+    out.push('مكتبة القواعد ' + rep.pack.version + ' · ' + rep.pack.date + ' · ' + rep.pack.rules + ' قاعدة');
+    out.push('');
+    out.push('الأحكام:');
+    rep.verdicts.forEach(function (v, i) {
+      out.push((i + 1) + '. ' + v.dim + ' — ' + v.headline);
+      out.push('   ليه: ' + v.why);
+      (v.evidence || []).forEach(function (e) { out.push('   دليل: ' + e.q + ' ← ' + e.a); });
+      if (v.source) out.push('   المصدر: ' + v.source);
+      out.push('   الثقة: ' + v.confidence + ' من ٣');
+    });
+    if (rep.conflicts.length) {
+      out.push('');
+      out.push('تناقضات بتوقف الحكم:');
+      rep.conflicts.forEach(function (c) { out.push('• ' + c.id + ' — ' + c.text); });
+    }
+    if (rep.confirms.length) {
+      out.push('');
+      out.push('تأكيدات: ' + rep.confirms.map(function (c) { return c.id; }).join('، '));
+    }
+    out.push('');
+    out.push('مفيش قاعدة لهذا:');
+    if (rep.gaps.dimsWithoutEvidence && rep.gaps.dimsWithoutEvidence.length) {
+      out.push('• محاور من غير دليل: ' + rep.gaps.dimsWithoutEvidence.join('، '));
+    }
+    if (rep.gaps.answeredWithoutRule && rep.gaps.answeredWithoutRule.length) {
+      out.push('• أسئلة اتجاوبت ومفيش لها قاعدة: ' + rep.gaps.answeredWithoutRule.length + ' سؤال');
+    }
+    return out.join('\n');
+  }
+
+  function clientText(rep) {
+    var out = [];
+    out.push(rep.brand);
+    out.push(rep.clientName + ' · ' + rep.date);
+    out.push('');
+    if (rep.goal) out.push('الهدف اللي كتبته: ' + rep.goal);
+    out.push('');
+    out.push('اللي اتقاس (من إجاباتك):');
+    rep.competencies.forEach(function (c) {
+      out.push('• ' + c.name + (c.quote ? ': ' + c.quote : ''));
+    });
+    if (rep.plan) {
+      out.push('');
+      out.push('الخطة: ' + fmt('sess', rep.plan.sessions) + ' × ' + fmt('n', rep.plan.minutes) + ' دقيقة' +
+        (rep.plan.weeks ? ' على ' + fmt('weeks', rep.plan.weeks) : '') + '.');
+      out.push('التمرين على شغلك الحقيقي ' + fmt('n', rep.plan.practiceShare) + '٪ من كل جلسة.');
+      out.push(rep.plan.startNote + '.');
+    }
+    if (rep.homework && rep.homework.length) {
+      out.push('');
+      out.push('الواجب بعد كل جلسة:');
+      rep.homework.forEach(function (h) { out.push('• ' + h.competency + ': ' + h.task + (h.from ? ' (' + h.from + ')' : '')); });
+    }
+    out.push('');
+    if (rep.signature) out.push(rep.signature);
+    return out.join('\n');
+  }
+
+
+  /* ---------- صفحة PDF: A4، من اليمين للشمال، بترويسة وتذييل وتوقيع ---------- */
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function toHtml(rep, opts) {
+    opts = opts || {};
+    var isClient = rep.kind === 'client';
+    var title = isClient ? 'تقرير تدريب' : 'تقرير داخلي';
+    var body = [];
+
+    body.push('<header class="brand">');
+    body.push('<div class="mark">ر</div>');
+    body.push('<div><div class="bn">' + esc(rep.brand) + '</div><div class="bs">' + esc(title) + '</div></div>');
+    body.push('</header>');
+
+    body.push('<section class="meta">');
+    body.push('<div><b>العميل:</b> ' + esc(rep.clientName || '') + '</div>');
+    body.push('<div><b>التاريخ:</b> ' + esc(rep.date || '') + '</div>');
+    if (!isClient) body.push('<div><b>مكتبة القواعد:</b> ' + esc(rep.pack.version) + ' · ' + esc(rep.pack.date) + ' · ' + esc(fmt('n', rep.pack.rules)) + ' قاعدة</div>');
+    body.push('</section>');
+
+    if (rep.goal) body.push('<section><h2>الهدف</h2><p>' + esc(rep.goal) + '</p></section>');
+
+    if (isClient) {
+      body.push('<section><h2>اللي اتقاس (من إجاباتك)</h2><ul>');
+      (rep.competencies || []).forEach(function (c) {
+        body.push('<li><b>' + esc(c.name) + '</b>' + (c.quote ? ': ' + esc(c.quote) : '') + '</li>');
+      });
+      body.push('</ul></section>');
+      if (rep.plan) {
+        body.push('<section><h2>الخطة</h2><p>' + esc(fmt('sess', rep.plan.sessions)) + ' × ' + esc(fmt('n', rep.plan.minutes)) + ' دقيقة' +
+          (rep.plan.weeks ? ' على ' + esc(fmt('weeks', rep.plan.weeks)) : '') + '. التمرين على شغلك الحقيقي ' +
+          esc(fmt('n', rep.plan.practiceShare)) + '٪ من كل جلسة. ' + esc(rep.plan.startNote) + '.</p></section>');
+      }
+      if (rep.homework && rep.homework.length) {
+        body.push('<section><h2>الواجب بعد كل جلسة</h2><ul>');
+        rep.homework.forEach(function (h) {
+          body.push('<li><b>' + esc(h.competency) + '</b>: ' + esc(h.task) + (h.from ? ' <span class="cite">(' + esc(h.from) + ')</span>' : '') + '</li>');
+        });
+        body.push('</ul></section>');
+      }
+    } else {
+      body.push('<section><h2>الأحكام</h2>');
+      (rep.verdicts || []).forEach(function (v, i) {
+        body.push('<div class="verdict"><h3>' + (i + 1) + '. ' + esc(v.dim) + ' — ' + esc(v.headline) + '</h3>');
+        body.push('<p class="why">' + esc(v.why) + '</p>');
+        (v.evidence || []).forEach(function (e) { body.push('<p class="ev">دليل: ' + esc(e.q) + ' ← ' + esc(e.a) + '</p>'); });
+        if (v.source) body.push('<p class="src">المصدر: ' + esc(v.source) + '</p>');
+        body.push('<p class="src">الثقة: ' + esc(fmt('n', v.confidence)) + ' من ٣</p></div>');
+      });
+      body.push('</section>');
+      if (rep.conflicts && rep.conflicts.length) {
+        body.push('<section><h2>تناقضات بتوقف الحكم</h2><ul>');
+        rep.conflicts.forEach(function (c) { body.push('<li>' + esc(c.id) + ' — ' + esc(c.text) + '</li>'); });
+        body.push('</ul></section>');
+      }
+      if (rep.gaps && ((rep.gaps.dimsWithoutEvidence || []).length || (rep.gaps.answeredWithoutRule || []).length)) {
+        body.push('<section><h2>مفيش قاعدة لهذا</h2><ul>');
+        if ((rep.gaps.dimsWithoutEvidence || []).length) body.push('<li>محاور من غير دليل: ' + esc(rep.gaps.dimsWithoutEvidence.join('، ')) + '</li>');
+        if ((rep.gaps.answeredWithoutRule || []).length) body.push('<li>أسئلة اتجاوبت ومفيش لها قاعدة: ' + esc(rep.gaps.answeredWithoutRule.length) + '</li>');
+        body.push('</ul></section>');
+      }
+    }
+
+    body.push('<section class="sign">');
+    body.push('<div class="line">التوقيع: ______________________</div>');
+    body.push('<div class="line">التاريخ: ______________________</div>');
+    body.push('</section>');
+
+    var css = [
+      '@page { size: A4; margin: 14mm 12mm 16mm 12mm; }',
+      'body { font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; direction: rtl; color: #1b1b1b; font-size: 11.5pt; line-height: 1.7; }',
+      '.brand { display: flex; gap: 10px; align-items: center; border-bottom: 2px solid #0f6b4f; padding-bottom: 8px; margin-bottom: 12px; }',
+      '.mark { width: 34px; height: 34px; border-radius: 8px; background: #0f6b4f; color: #fff; text-align: center; line-height: 34px; font-weight: 700; font-size: 18px; }',
+      '.bn { font-weight: 700; font-size: 14pt; } .bs { font-size: 10pt; color: #555; }',
+      '.meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 10.5pt; color: #333; border-bottom: 1px solid #ddd; padding-bottom: 8px; margin-bottom: 14px; }',
+      'h2 { font-size: 12.5pt; margin: 16px 0 6px; color: #0f6b4f; }',
+      'h3 { font-size: 11.5pt; margin: 12px 0 4px; }',
+      'ul { padding-inline-start: 18px; margin: 4px 0; }',
+      '.why { margin: 2px 0; } .ev { margin: 2px 0; color: #333; }',
+      '.src { margin: 2px 0; color: #666; font-size: 9.5pt; }',
+      '.cite { color: #666; font-size: 9.5pt; }',
+      '.verdict { border-bottom: 1px dotted #ccc; padding-bottom: 8px; }',
+      '.sign { margin-top: 26px; display: flex; gap: 24px; font-size: 10.5pt; }',
+      '.sign .line { flex: 1; }',
+      'footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9pt; color: #777; border-top: 1px solid #ddd; padding-top: 4px; display: flex; justify-content: space-between; }'
+    ].join('\n');
+
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' +
+      body.join('') +
+      '<footer><span>' + esc(rep.brand) + ' · ' + esc(rep.clientName || '') + '</span><span>' + esc(rep.date || '') + '</span></footer>' +
+      '</body></html>';
+  }
+
+  return {
+    VERSION: VERSION,
+    CLIENT_ALLOW: CLIENT_ALLOW,
+    FORBIDDEN_WORDS: FORBIDDEN_WORDS,
+    buildInternal: buildInternal,
+    buildClient: buildClient,
+    leakTest: leakTest,
+    internalText: internalText,
+    clientText: clientText,
+    levelWord: levelWord,
+    toHtml: toHtml
+  };
+})();
