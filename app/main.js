@@ -519,6 +519,16 @@ ipcMain.handle('google:create-form', async function (evt, spec, options) {
   }
 });
 
+ipcMain.handle('google:responses', async function (evt, formId) {
+  try {
+    const res = await google.listResponses(String(formId || ''));
+    return Object.assign({ ok: true }, res);
+  } catch (e) {
+    log('google: responses error ' + (e && e.code || '') + ' ' + (e && e.message));
+    return { ok: false, code: (e && e.code) || 'ERROR', error: (e && e.message) || 'حصل خطأ' };
+  }
+});
+
 ipcMain.handle('google:open-link', function (evt, url) {
   const u = String(url || '');
   if (!/^https:\/\/(docs|forms)\.google\.com\//.test(u) && !/^https:\/\/forms\.gle\//.test(u)) {
