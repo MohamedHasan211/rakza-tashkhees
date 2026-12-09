@@ -134,6 +134,7 @@
   var saveTimer = null;
   var appSettings = { model: 'medium', models: [], dataDir: '' };
   var pendingAudio = null;
+  var recorder = null, recChunks = [], recT0 = 0, recTimer = null;
 
   function save() {
     clearTimeout(saveTimer);
@@ -333,6 +334,23 @@
       ]));
     }
     s.appendChild(card);
+    var LR = (window.I18N && window.I18N.lang) || 'en';
+    var recRow = el('div', { class: 'card' }, [
+      el('h2', { text: LR === 'en' ? 'Or record it now' : 'أو سجّله دلوقتي' }),
+      el('p', { class: 'hint', text: LR === 'en'
+        ? 'Record from the microphone, then it goes straight to transcription.'
+        : 'سجّل من المايك، وبعدها بيتحوّل لمكتوب على طول.' }),
+      el('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px' }, [
+        el('button', {
+          class: 'btn ' + (recorder ? 'btn-primary' : 'btn-soft'), type: 'button',
+          onclick: function () { if (recorder) stopRecording(); else startRecording(); }
+        }, [document.createTextNode(recorder
+          ? (LR === 'en' ? 'Stop and transcribe' : 'اقفل وحوّل لمكتوب')
+          : (LR === 'en' ? 'Record from mic' : 'سجّل من المايك'))]),
+        el('span', { class: 'file-chip', id: 'rec-time', text: recorder ? recElapsed() + 's' : '' })
+      ])
+    ]);
+    s.appendChild(recRow);
     if (window.I18N && window.I18N.telegramHint) s.appendChild(window.I18N.telegramHint(el));
 
     var ta = el('textarea', { class: 'transcript', placeholder: 'نص الفويس نوت: العميل عنده ٦ مندوبين، بيبيع مضخات، المشكلة إن المندوب بيسيب العميل بعد عرض السعر…' });
@@ -361,6 +379,54 @@
     s.appendChild(bar);
 
     mainEl.appendChild(s);
+  }
+
+  /* ---------- تسجيل من المايك / record from the microphone ---------- */
+  function recElapsed() { return Math.round((Date.now() - recT0) / 1000); }
+  function stopRecording() {
+    if (!recorder) return;
+    try { recorder.stop(); } catch (e) {}
+  }
+  function startRecording() {
+    var L = (window.I18N && window.I18N.lang) || 'en';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast(L === 'en' ? 'No microphone access in this app' : 'مفيش وصول للمايك');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mime = '';
+      ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].forEach(function (m) {
+        if (!mime && window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
+      });
+      recChunks = [];
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recT0 = Date.now();
+      recorder.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
+      recorder.onstop = function () {
+        clearInterval(recTimer); recTimer = null;
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var type = recorder.mimeType || 'audio/webm';
+        var blob = new Blob(recChunks, { type: type });
+        recorder = null;
+        if (!blob.size) { render(); return; }
+        var ext = type.indexOf('ogg') >= 0 ? '.ogg' : '.webm';
+        pendingAudio = {
+          name: 'record-' + new Date().toISOString().slice(11, 19).replace(/:/g, '') + ext,
+          size: blob.size,
+          file: new File([blob], 'record' + ext, { type: type })
+        };
+        render();
+        transcribe();
+      };
+      recorder.start();
+      render();
+      recTimer = setInterval(function () {
+        var box = document.getElementById('rec-time');
+        if (box) box.textContent = recElapsed() + 's';
+      }, 500);
+    }).catch(function (e) {
+      toast((L === 'en' ? 'Microphone not available: ' : 'المايك مش متاح: ') + (e && e.message ? e.message : ''));
+    });
   }
 
   function pickAudio() {
