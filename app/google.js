@@ -460,18 +460,34 @@ module.exports = function createGoogle(options) {
     const token = await accessToken();
     const form = await apiJson('GET', endpoints.api + '/v1/forms/' + String(formId), null, token);
     const items = [];
+    let itemsTotal = 0, noTitle = 0, noQuestion = 0;
     ((form && form.items) || []).forEach(function (it) {
+      itemsTotal++;
       const q = it && it.questionItem && it.questionItem.question;
-      if (!q) return;
+      if (!q) { noQuestion++; return; }
+      /* العنوان بيتقرا من العنصر نفسه (it.title)، مش من السؤال.
+         الحقل القديم questionRow مش موجود في Google Forms API، وكان بيرجّع عنوان فاضي لكل سؤال. */
+      const rowTitle = (q.rowQuestion && q.rowQuestion.title) ? String(q.rowQuestion.title) : '';
+      const title = String(it.title || rowTitle || q.title || '').trim();
+      if (!title) noTitle++;
       items.push({
         itemId: it.itemId,
-        questionId: it.questionItem.question.questionId || '',
-        title: String(q.questionRow ? (q.questionRow.title || '') : (q.title || '')),
+        questionId: q.questionId || '',
+        title: title,
         type: (q.choiceQuestion ? 'choice' : q.textQuestion ? 'text' : q.scaleQuestion ? 'scale' : 'other'),
         options: (q.choiceQuestion && q.choiceQuestion.options || []).map(function (o) { return o.value; })
       });
     });
-    return { formId: String(formId), title: (form && form.info && form.info.title) || '', items: items };
+    const diag = {
+      formTitle: (form && form.info && form.info.title) || '',
+      itemsTotal: itemsTotal,
+      itemsQuestions: items.length,
+      itemsNonQuestion: noQuestion,
+      itemsWithTitle: items.length - noTitle,
+      itemsWithoutTitle: noTitle
+    };
+    log('google: form read — items ' + diag.itemsTotal + ', questions ' + diag.itemsQuestions + ', with title ' + diag.itemsWithTitle + ', without title ' + diag.itemsWithoutTitle);
+    return { formId: String(formId), title: diag.formTitle, items: items, diag: diag };
   }
 
   async function listResponses(formId, opts) {
@@ -505,7 +521,7 @@ module.exports = function createGoogle(options) {
       if (!pageToken) break;
     }
     out.sort(function (a, b) { return String(b.submittedAt).localeCompare(String(a.submittedAt)); });
-    return { formId: String(formId), title: meta.title, items: meta.items, responses: out };
+    return { formId: String(formId), title: meta.title, items: meta.items, diag: meta.diag || null, responses: out };
   }
 
   return {
