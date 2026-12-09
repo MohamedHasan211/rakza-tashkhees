@@ -123,6 +123,46 @@
     'العميل': 'Client',
     'النوع': 'Type',
     'البيانات': 'Data',
+    /* ---------- جوجل فورم ---------- */
+    'جوجل فورم': 'Google Form',
+    'بيحوّل الفورم المعتمد لملف جاهز على جوجل، عشان العميل يملاه من اللينك. البرنامج بيكلّم جوجل في اللحظة دي بس.':
+      'Turns the approved form into a ready Google Form so the client can fill it from a link. The app only talks to Google at that moment.',
+    'الفورم مقفول لحد ما تنشره من جوجل.': 'The form stays closed until you publish it in Google.',
+    'افتح الفورم في جوجل': 'Open the form in Google',
+    'انسخ لينك الإرسال': 'Copy the sending link',
+    'اعمل نسخة جديدة': 'Make a new copy',
+    'حوّله لجوجل فورم': 'Turn it into a Google Form',
+    'أول مرة هيفتح جوجل تسجّل دخول مرة واحدة بس.': 'The first time, Google opens and you sign in once.',
+    'اعتمد الفورم الأول': 'Approve the form first',
+    'مفيش أسئلة في الفورم': 'The form has no questions',
+    'بجهّز الفورم على جوجل…': 'Preparing the form on Google…',
+    'لو جوجل طلبت تسجيل دخول، كمّل في المتصفح وارجع للبرنامج.':
+      'If Google asks you to sign in, finish in the browser and come back to the app.',
+    'افتح المتصفح وسجّل دخول جوجل، وبعدها نكمّل لوحدنا.': 'Open the browser and sign in to Google; we continue on our own after that.',
+    'محتاج Client ID': 'Client ID needed',
+    'افتح الإعدادات والصق Client ID من Google Cloud، وبعدها جرّب تاني.':
+      'Open Settings, paste the Client ID from Google Cloud, then try again.',
+    'افتح الإعدادات': 'Open Settings',
+    'الفورم جاهز على جوجل': 'The form is ready on Google',
+    'افتح في جوجل': 'Open in Google',
+    'انسخ اللينك': 'Copy the link',
+    'اتنسخ اللينك': 'Link copied',
+    'مش قادر أنسخ': 'Could not copy',
+    'اتربط جوجل': 'Google connected',
+    'ماحصلش الربط': 'The connection did not complete',
+    'بنربط جوجل…': 'Connecting Google…',
+    'افتح المتصفح وسجّل دخول، وبعدها ارجع للبرنامج.': 'Open the browser and sign in, then come back to the app.',
+    'مش متوصل. الربط مرة واحدة، والبرنامج بيكلّم جوجل بس لما تحوّل فورم.':
+      'Not connected. You connect once, and the app only talks to Google when you turn a form into one.',
+    'حفظ الـ Client ID': 'Save the Client ID',
+    'اتحفظ الـ Client ID': 'Client ID saved',
+    'اتمسح الـ Client ID': 'Client ID cleared',
+    'افصل الربط': 'Disconnect',
+    'اتفصل الربط': 'Disconnected',
+    'اربط جوجل': 'Connect Google',
+    'الإعداد مرة واحدة: مشروع في Google Cloud، تفعيل Forms API، و OAuth client نوعه Desktop app. بعدها الصق الـ Client ID هنا واربط.':
+      'One-time setup: a Google Cloud project, the Forms API enabled, and an OAuth client of type Desktop app. Then paste the Client ID here and connect.',
+    'Client ID من Google Cloud': 'Client ID from Google Cloud',
     'رجوع للفويس نوت': 'Back to the voice note',
     'روح للفويس نوت': 'Go to the voice note',
 
@@ -148,6 +188,8 @@
 
     /* ---------- الإعدادات ---------- */
     'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز.': 'The app is fully local. No data leaves this device.',
+    'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز، إلا لما تحوّل فورم لجوجل بنفسك.':
+      'The app is fully local. Nothing leaves this device except when you turn a form into a Google Form yourself.',
     'المتوسط أسرع على المعالج، والدقيق أبطأ وأدق في العربي. التنزيل مرة واحدة بس.':
       'Medium is faster on the CPU; large is slower and more accurate in Arabic. One download only.',
     'كل العملاء والإجابات محفوظين على الجهاز في الفولدر ده.': 'All clients and answers are stored on this device in this folder.',
