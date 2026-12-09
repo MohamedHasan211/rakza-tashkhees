@@ -9,6 +9,7 @@ const https = require('https');
 const { spawn } = require('child_process');
 
 app.setName('Rakza');
+app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-http-cache');
 
 let win = null;
@@ -18,6 +19,33 @@ const DATA_FILE = path.join(USER_DIR, 'rakza-data.json');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
+
+const UI_DIR = path.join(__dirname, 'ui');
+const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'i18n.js', 'engine.js', 'library.js'];
+let uiProblems = [];
+
+function esc(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function checkUiFiles() {
+  const parts = [];
+  uiProblems = [];
+  UI_FILES.forEach(function (f) {
+    const p = path.join(UI_DIR, f);
+    try {
+      const st = fs.statSync(p);
+      parts.push(f + '=' + st.size + 'B');
+      if (!st.size) uiProblems.push(f + ' (0 bytes)');
+    } catch (e) {
+      parts.push(f + '=MISSING');
+      uiProblems.push(f + ' (missing)');
+    }
+  });
+  log('ui folder: ' + UI_DIR);
+  log('ui files: ' + parts.join(' '));
+  return uiProblems;
+}
 
 const LOG_FILE = path.join(USER_DIR, 'startup.log');
 
@@ -314,6 +342,28 @@ ipcMain.handle('app:version', function () {
 });
 
 /* ---------- النافذة ---------- */
+function showFailurePage(title, detail, url) {
+  try {
+    const list = uiProblems.length
+      ? '<p>These files are missing or empty in the app folder:</p><ul>' +
+        uiProblems.map(function (p) { return '<li><code>' + esc(p) + '</code></li>'; }).join('') + '</ul>'
+      : '';
+    const html = '<!doctype html><meta charset="utf-8"><title>Rakza</title>' +
+      '<style>body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#f4f6f9;color:#111319;margin:0;padding:44px;line-height:1.7}' +
+      'h1{font-size:21px;margin:0 0 14px}p{margin:8px 0;max-width:70ch}code{background:#e9edf4;padding:2px 6px;border-radius:6px;font-size:13px}' +
+      '.box{background:#fff;border:1px solid #e2e6ee;border-radius:16px;padding:26px 28px;max-width:760px}</style>' +
+      '<div class="box"><h1>' + esc(title) + '</h1>' +
+      '<p>The window opened, but the interface could not be loaded.</p>' +
+      '<p><code>' + esc(detail || '') + '</code></p>' +
+      '<p><code>' + esc(url || '') + '</code></p>' + list +
+      '<p>Unzip the download again, keeping the whole Rakza folder together, then open Rakza.exe from inside that folder.</p></div>';
+    win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    win.show();
+  } catch (e) {
+    log('showFailurePage failed: ' + (e && e.message || e));
+  }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -332,14 +382,27 @@ function createWindow() {
     }
   });
   Menu.setApplicationMenu(null);
+  uiProblems = checkUiFiles();
+  if (uiProblems.length) {
+    log('ui problems: ' + uiProblems.join(', '));
+    try {
+      dialog.showErrorBox(
+        'Rakza: interface files are missing',
+        'These files are missing or empty in:\n' + UI_DIR + '\n\n' + uiProblems.join('\n') +
+        '\n\nUnzip the download again, keeping the whole Rakza folder together.'
+      );
+    } catch (e) {}
+  }
   log('window created, loading ui/index.html');
   win.loadFile(path.join(__dirname, 'ui', 'index.html')).then(function () {
     log('loadFile resolved');
   }).catch(function (e) {
     log('loadFile failed: ' + (e && e.message || e));
+    showFailurePage('Rakza could not open its interface', (e && e.message) || String(e), path.join(UI_DIR, 'index.html'));
   });
-  win.webContents.on('did-fail-load', function (evt, code, desc, url) {
-    log('did-fail-load code=' + code + ' desc=' + desc + ' url=' + url);
+  win.webContents.on('did-fail-load', function (evt, code, desc, url, isMainFrame) {
+    log('did-fail-load code=' + code + ' desc=' + desc + ' url=' + url + ' main=' + isMainFrame);
+    if (isMainFrame) showFailurePage('Rakza could not open its interface', desc, url);
   });
   win.webContents.on('render-process-gone', function (evt, details) {
     log('render-process-gone ' + JSON.stringify(details));
