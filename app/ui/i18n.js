@@ -3,7 +3,7 @@
    Speech recognition is always Arabic (whisper -l ar). */
 (function () {
   var KEY = 'rakza.lang';
-  var lang = 'en';
+  var lang = 'ar';   /* البرنامج عربي من أول تشغيل؛ الإنجليزي اختياري من الإعدادات */
   try { var s = localStorage.getItem(KEY); if (s === 'ar' || s === 'en') lang = s; } catch (e) {}
 
   var D = {
