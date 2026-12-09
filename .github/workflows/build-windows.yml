@@ -31,7 +31,7 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
           Copy-Item app/main.js,app/preload.js,app/package.json Rakza/resources/app/
-          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css Rakza/resources/app/ui/
+          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js Rakza/resources/app/ui/
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item build/README.txt Rakza/README.txt
@@ -59,7 +59,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.0
-          name: راكزا ١.٠ — برنامج ويندوز
+          name: Rakza 1.1.0 — Windows app
           body: |
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
