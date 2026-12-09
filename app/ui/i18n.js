@@ -696,11 +696,21 @@
     'مش مع فريق': 'Not with a team'
   };
 
+  function norm(s) { return digits(String(s)).replace(/\u060C/g, ','); }
+
+  var DN = null;
+  function buildDict() {
+    DN = {};
+    var k;
+    for (k in D) DN[norm(k)] = D[k];
+    for (k in Q) DN[norm(k)] = Q[k];
+  }
+
   function dict(s) {
-    var k = s.trim();
-    if (D[k]) return D[k];
-    if (Q[k]) return Q[k];
-    return null;
+    if (!DN) buildDict();
+    var k = norm(s).trim();
+    var hit = DN[k];
+    return hit === undefined ? null : hit;
   }
 
   var DIG = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9' };
@@ -710,12 +720,19 @@
     [/^([\d\u0660-\u0669]+)\s*من\s*([\d\u0660-\u0669]+)\s*سؤال\s*·\s*([\d\u0660-\u0669]+)٪$/, '$1 of $2 questions · $3%'],
     [/^أوزان البعد ده في كلامه:\s*(.*)$/, 'Weight of this dimension in his words: $1'],
     [/^محدد:\s*(.*)$/, 'Set: $1'],
-    [/\s*\(ظهر في كلامه:\s*(.*)\)$/, ' (found in his words: $1)'],
+    [/\s*\(ظهر في كلامه:\s*(.*)\)$/, function (m, words) {
+      var map = { 'هدف': 'target', 'متابعه': 'follow-up', 'اغلي': 'more expensive', 'مندوب': 'rep',
+        'بيبيع': 'sells', 'بيسيب': 'drops', 'عرض': 'quote', 'جنيه': 'EGP', 'الف': 'k', 'متابعة': 'follow-up' };
+      var out = words.split(/[,\u060C]/).map(function (w) {
+        var t = w.trim();
+        return map[t] || t;
+      }).join(', ');
+      return ' (found in his words: ' + out + ')';
+    }],
     [/٪/g, '%'], [/،/g, ','],
     [/ديسمبر/g, 'December'], [/يناير/g, 'January'], [/فبراير/g, 'February'], [/مارس/g, 'March'],
     [/أبريل/g, 'April'], [/مايو/g, 'May'], [/يونيو/g, 'June'], [/يوليو/g, 'July'],
     [/أغسطس/g, 'August'], [/سبتمبر/g, 'September'], [/أكتوبر/g, 'October'], [/نوفمبر/g, 'November'],
-    [/هدف/g, 'target'], [/عرض/g, 'quote'], [/الف/g, 'k'],
     [/[\d\u0660-\u0669]+\s*عميل محفوظ على الجهاز/, '$1 clients stored on this device'],
     [/^([\d\u0660-\u0669]+)\s*من\s*([\d\u0660-\u0669]+)$/, '$1 of $2'],
     [/سؤال\s*(\d+)\s*من\s*(\d+)/, 'Question $1 of $2'],
@@ -742,20 +759,32 @@
   var KEYS = null;
   function sub(s) {
     if (!KEYS) {
-      KEYS = Object.keys(D).filter(function (k) { return k.length >= 4; });
+      if (!DN) buildDict();
+      KEYS = Object.keys(DN).filter(function (k) { return k.length >= 4; });
       KEYS.sort(function (a, b) { return b.length - a.length; });
     }
     var out = s;
     for (var i = 0; i < KEYS.length; i++) {
-      if (out.indexOf(KEYS[i]) >= 0) out = out.split(KEYS[i]).join(D[KEYS[i]]);
+      if (out.indexOf(KEYS[i]) >= 0) out = out.split(KEYS[i]).join(DN[KEYS[i]]);
     }
     return out;
   }
 
   var busy = false;
+  var mo = null;
+  var applyCount = 0;
+  var applyWindowStart = 0;
+
   function apply(root) {
     if (lang !== 'en' || busy) return;
+    var now = Date.now();
+    if (now - applyWindowStart > 1000) { applyWindowStart = now; applyCount = 0; }
+    if (++applyCount > 60) {
+      if (mo) { try { mo.disconnect(); } catch (e) {} mo = null; }
+      return;
+    }
     busy = true;
+    if (mo) { try { mo.disconnect(); } catch (e) {} }
     try {
       var w = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
       var n, list = [];
@@ -763,22 +792,23 @@
       list.forEach(function (node) {
         var v = node.nodeValue;
         if (!v || !v.trim()) return;
-        var hit = dict(v);
-        if (hit) node.nodeValue = v.replace(v.trim(), hit);
-        else {
-          var p = patt(v) || v;
-          p = sub(p);
-          node.nodeValue = p;
-          if (/[٠-٩]/.test(node.nodeValue)) node.nodeValue = digits(node.nodeValue);
-        }
+        var base = norm(v);
+        var hit = dict(base);
+        var out = hit ? base.replace(base.trim(), hit) : (patt(base) || base);
+        out = sub(out);
+        if (/[٠-٩]/.test(out)) out = digits(out);
+        if (out !== v) node.nodeValue = out;
       });
       var nodes = (root || document.body).querySelectorAll('[placeholder]');
       for (var i = 0; i < nodes.length; i++) {
-        var p = nodes[i].getAttribute('placeholder');
-        var t = dict(p);
-        if (t) nodes[i].setAttribute('placeholder', t);
+        var ph = nodes[i].getAttribute('placeholder');
+        var t = dict(ph);
+        if (t && t !== ph) nodes[i].setAttribute('placeholder', t);
       }
-    } catch (e) {} finally { busy = false; }
+    } catch (e) {} finally {
+      busy = false;
+      if (mo) { try { mo.observe(document.body, { childList: true, subtree: true }); } catch (e) {} }
+    }
   }
 
   function setLang(l) {
@@ -816,8 +846,9 @@
     tr: function (s) { return (lang === 'en' && dict(s)) || s; },
     telegramHint: telegramHint,
     _loc: function (s) {
-      var hit = dict(s);
-      var out = hit ? s.replace(s.trim(), hit) : (patt(s) || s);
+      var base = norm(s);
+      var hit = dict(base);
+      var out = hit ? base.replace(base.trim(), hit) : (patt(base) || base);
       out = sub(out);
       return digits(out);
     }
@@ -829,10 +860,10 @@
     h.setAttribute('dir', lang === 'en' ? 'ltr' : 'rtl');
     if (lang !== 'en') return;
     apply(document.body);
-    var mo = new MutationObserver(function (muts) {
+    mo = new MutationObserver(function () {
       if (busy) return;
       apply(document.body);
     });
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    mo.observe(document.body, { childList: true, subtree: true });
   });
 })();
