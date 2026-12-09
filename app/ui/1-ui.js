@@ -1260,13 +1260,11 @@
 
     /* حزمة القواعد: الإصدار والتوقيع والتغييرات والرجوع لنسخة قديمة */
     var pk = (packInfo && packInfo.current && packInfo.current.version) ? packInfo.current : null;
-    var packCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
-      el('h2', { text: 'حزمة القواعد الموقّعة' }),
-      el('p', { class: 'hint', text: 'المكتبة اللي التحليل بيشتغل بيها معاها بصمة وتوقيع. لو أي حد عدّل فيها، البرنامج بيمنع التحليل ويقول السبب.' })
-    ]);
-    if (!pk) {
-      packCard.appendChild(el('p', { class: 'hint', text: 'مفيش حزمة مقروءة: ملف ui/pack.json مش موجود أو مش مقروء.' }));
-    } else {
+    if (pk) {
+      var packCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'حزمة القواعد الموقّعة' }),
+        el('p', { class: 'hint', text: 'المكتبة اللي التحليل بيشتغل بيها معاها بصمة وتوقيع. لو أي حد عدّل فيها، البرنامج بيمنع التحليل ويقول السبب.' })
+      ]);
       var packState = pk.ok ? 'موقّعة وسليمة' : (pk.hashOk ? 'التوقيع مش مطابق' : 'الملف اتعدّل بعد التوقيع');
       packCard.appendChild(el('div', { class: 'qhelp' }, [
         el('div', { class: 'qhelp-head', text: 'الحالة: ' + packState }),
@@ -1281,28 +1279,28 @@
           }))
         ]));
       }
+      var savedPacks = (packInfo && packInfo.packs) || [];
+      var savedBox = el('div', { style: 'margin-top:12px' }, [
+        el('div', { class: 'name', text: 'النسخ المحفوظة على الجهاز' })
+      ]);
+      if (savedPacks.length) {
+        var chipsBox = el('div', { class: 'chips', style: 'margin-top:8px' });
+        savedPacks.forEach(function (sp) {
+          var isCur = sp.version === pk.version;
+          var attrs = { class: 'btn', type: 'button' };
+          if (isCur) attrs.disabled = 'disabled';
+          chipsBox.appendChild(el('button', attrs, [document.createTextNode(isCur ? ('شغّالة دلوقتي: ' + sp.version) : ('ارجع لـ ' + sp.version))]));
+          if (!isCur) {
+            chipsBox.lastChild.addEventListener('click', function () { rollbackPack(sp.version); });
+          }
+        });
+        savedBox.appendChild(chipsBox);
+      } else {
+        savedBox.appendChild(el('p', { class: 'hint', text: 'مفيش نسخ محفوظة لسه. أي نسخة بتشتغل على الجهاز بتتحفظ هنا لوحدها.' }));
+      }
+      packCard.appendChild(savedBox);
+      s.appendChild(packCard);
     }
-    var savedPacks = (packInfo && packInfo.packs) || [];
-    var savedBox = el('div', { style: 'margin-top:12px' }, [
-      el('div', { class: 'name', text: 'النسخ المحفوظة على الجهاز' })
-    ]);
-    if (savedPacks.length) {
-      var chipsBox = el('div', { class: 'chips', style: 'margin-top:8px' });
-      savedPacks.forEach(function (sp) {
-        var isCur = !!(pk && sp.version === pk.version);
-        var attrs = { class: 'btn', type: 'button' };
-        if (isCur) attrs.disabled = 'disabled';
-        chipsBox.appendChild(el('button', attrs, [document.createTextNode(isCur ? ('شغّالة دلوقتي: ' + sp.version) : ('ارجع لـ ' + sp.version))]));
-        if (!isCur) {
-          chipsBox.lastChild.addEventListener('click', function () { rollbackPack(sp.version); });
-        }
-      });
-      savedBox.appendChild(chipsBox);
-    } else {
-      savedBox.appendChild(el('p', { class: 'hint', text: 'مفيش نسخ محفوظة لسه. أي نسخة بتشتغل على الجهاز بتتحفظ هنا لوحدها.' }));
-    }
-    packCard.appendChild(savedBox);
-    s.appendChild(packCard);
 
     var modelCard = el('div', { class: 'card' }, [
       el('h2', { text: 'المدى الرقمي لكل نوع عميل' }),
