@@ -87,8 +87,20 @@
     lines.push('');
     lines.push(C.noPrep);
     lines.push(C.send);
-    return lines.join('\n');
+    var out = lines.join('\n');
+    /* نص البداية بيوصل للعميل، فبيعدّي على نقطة العبور زي أي نص تاني.
+       لو البوابة رفضت، بيرجع فاضي + السبب، ومابيتبعتش. */
+    if (window.RakzaCrossing) {
+      var gate = window.RakzaCrossing.cross('begin-message', out);
+      if (!gate.ok) {
+        clientText.lastBlock = gate;
+        return '';
+      }
+      clientText.lastBlock = null;
+    }
+    return out;
   }
+  clientText.lastBlock = null;
 
   /* فحص كل سؤال: غرض + مقارنة + قواعد صياغة المكتبة */
   function audit(questions) {
