@@ -200,6 +200,7 @@ ipcMain.handle('settings:get', function () {
     bands: s.bands || null,
     lastRate: s.lastRate || null,
     updateToken: !!s.updateTokenEnc,
+    modelDir: String(s.modelDir || ''),
     appVersion: app.getVersion()
   };
 });
@@ -712,6 +713,72 @@ ipcMain.handle('google:open-link', function (evt, url) {
     return { ok: false, error: 'bad url' };
   }
   return shell.openExternal(u).then(function () { return { ok: true }; }).catch(function (e) { return { ok: false, error: e.message }; });
+});
+
+/* ---------- الموديل المحلي ----------
+   المفتاح مقفول افتراضيًا. لو ملف الموديل موجود في مكانه وبحجمه الصح، البرنامج بيستخدمه ومش بينزّل حاجة.
+   لو مش موجود، التنزيل بيحصل بس لما هو يدوس، وبعد التحقق من الحجم والبصمة. */
+const localmodel = require('./localmodel.js');
+let llmCache = { dir: null, inst: null };
+function llm() {
+  const s = settings();
+  const dir = String(s.modelDir || '');
+  if (llmCache.inst && llmCache.dir === dir) return llmCache.inst;
+  const inst = localmodel.createLocalModel({
+    dir: path.join(__dirname, 'vendor', 'llm'),
+    dataDir: USER_DIR,
+    modelDir: dir,
+    ramGb: Math.round(os.totalmem() / 1073741824),
+    cpuCount: (os.cpus() || []).length || 4,
+    log: function (m) { log('llm: ' + m); },
+    stub: process.env.RAKZA_LLM_STUB ? function (prompt) {
+      if (process.env.RAKZA_LLM_STUB !== '1') return process.env.RAKZA_LLM_STUB;
+      /* وضع اختبار بس: بياخد آخر رقم في الجملة ويكتب سبب قصير، عشان نتأكد إن المسار شغال من غير موديل حقيقي. */
+      const nums = String(prompt || '').match(/[0-9]+(?:[.,][0-9]+)?/g) || [];
+      const n = nums.length ? Number(String(nums[nums.length - 1]).replace(',', '')) : null;
+      return JSON.stringify({ num: n, why: 'الرقم من الجملة نفسها' });
+    } : null
+  });
+  llmCache = { dir: dir, inst: inst };
+  return inst;
+}
+
+ipcMain.handle('llm:status', function () { return llm().status(); });
+ipcMain.handle('llm:set', function (evt, on) {
+  const st = llm().setEnabled(!!on);
+  if (st.enabled && st.phase === 'ready') llm().start().catch(function () {});
+  return st;
+});
+ipcMain.handle('llm:plan', function () { return llm().plan(); });
+ipcMain.handle('llm:verify', async function () { return llm().verifyDeep(); });
+ipcMain.handle('llm:download', async function () {
+  const r = await llm().download(function (pr) {
+    if (win && !win.isDestroyed()) { try { win.webContents.send('llm:progress', pr); } catch (e) {} }
+  });
+  return r;
+});
+ipcMain.handle('llm:pick-dir', async function () {
+  const r = await dialog.showOpenDialog(win, { title: 'فولدر الموديل', properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false };
+  const dir = r.filePaths[0];
+  const s = settings();
+  s.modelDir = dir;
+  writeJson(SETTINGS_FILE, s);
+  llmCache = { dir: null, inst: null };
+  return { ok: true, dir: dir, status: llm().status() };
+});
+ipcMain.handle('llm:phrase', async function (evt, req) {
+  req = req || {};
+  const prompt = 'الجملة من ورقة علمية: "' + String(req.quote || '') + '".\n' +
+    'السؤال اللي بنستخدمه: "' + String(req.question || '') + '".\n' +
+    'لو الجملة فيها رقم نتيجة واضح، رد بسطر JSON واحد بالشكل ده: {"num": الرقم, "why": "سبب قصير بالمصري في ١٢ كلمة بالكتير"}.\n' +
+    'لو مفيش رقم نتيجة واضح، رد: {"num": null, "why": ""}. ممنوع تكتب أي رقم مش موجود في الجملة.';
+  try {
+    const r = await llm().complete(prompt);
+    return { ok: true, text: r.text };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
 });
 
 /* ---------- الحاصد: البحث التلقائي في المكتبات العلمية ----------
