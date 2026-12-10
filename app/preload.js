@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('rakza', {
     return () => ipcRenderer.removeListener('whisper:progress', fn);
   },
 
-  saveBackup: (content, ext) => ipcRenderer.invoke('backup:save', { content: content, ext: ext || '.json' }),
+  saveBackup: (content, ext, name) => ipcRenderer.invoke('backup:save', { content: content, ext: ext || '.json', name: name || '' }),
   reportPdf: (html, name) => ipcRenderer.invoke('report:pdf', { html: html, name: name }),
   openBackup: () => ipcRenderer.invoke('backup:open'),
 
