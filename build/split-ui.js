@@ -7,9 +7,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const root = path.join(__dirname, '..');
-const src = path.join(root, 'ui', 'ui.js');
-const dir = path.join(root, 'ui', '_parts');
+const P = require('./paths');
+const root = P.root;
+const src = path.join(P.uiDir, 'ui.js');
+const dir = P.partsDir;
 const COUNT = 4;
 const LIMIT = 120 * 1024;
 
