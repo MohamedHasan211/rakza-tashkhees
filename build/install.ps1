@@ -44,7 +44,7 @@ if (-not [string]::IsNullOrWhiteSpace($ShaPath) -and (Test-Path $ShaPath)) {
 # ٣) نسخة احتياطية قبل أي تبديل
 $exe = Join-Path $target 'Rakza\Rakza.exe'
 if (Test-Path (Join-Path $target 'Rakza')) {
-  $backup = Join-Path $target ('نسخة-قديمة-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  $backup = Join-Path $target ('backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
   Write-Host 'فيه نسخة قديمة — بنعمل نسخة احتياطية قبل ما نحدّث.' -ForegroundColor Yellow
   try { Move-Item -Path (Join-Path $target 'Rakza') -Destination $backup }
   catch { Fail 'مش قادر أعمل نسخة احتياطية من النسخة القديمة. قفل البرنامج الأول وجرب تاني.' }
@@ -62,58 +62,32 @@ if (-not (Test-Path $exe)) {
   if ($found) { $exe = $found.FullName } else { Fail 'بعد فك الضغط مفيش Rakza.exe جوه الملف. النسخة نفسها فيها مشكلة.' }
 }
 
-# ٥) الاختصار: الديسكتوب الأول، ولو مش متاح (سيرفر أو بروفايل خاص) قايمة ابدأ
+# ٥) الاختصار: محاولة واحدة على الديسكتوب، باسم إنجليزي (Rakza.lnk).
+# مفيش أي اسم عربي على القرص: العربي مكانه الرسائل وعنوان النافذة، مش اسم ملف أو مجلد.
 function New-RakzaShortcut([string]$folder) {
   if ([string]::IsNullOrWhiteSpace($folder)) { throw 'المجلد مش متاح على الجهاز ده' }
   if (-not (Test-Path $folder)) { throw "المجلد مش موجود: $folder" }
-  Write-Host ("مجلد الاختصار: " + $folder + " | موجود: " + (Test-Path $folder))
-  $tmp = Join-Path $folder 'Rakza.lnk'
+  $lnk = Join-Path $folder 'Rakza.lnk'
   $ws = New-Object -ComObject WScript.Shell
-  $sc = $ws.CreateShortcut($tmp)
+  $sc = $ws.CreateShortcut($lnk)
   $sc.TargetPath = $exe
   $sc.WorkingDirectory = Split-Path $exe
   $sc.IconLocation = $exe
+  $sc.Description = 'راكزا — التشخيص'
   $sc.Save()
-  $final = Join-Path $folder 'راكزا.lnk'
-  try {
-    if (Test-Path $final) { Remove-Item $final -Force }
-    Rename-Item -Path $tmp -NewName 'راكزا.lnk' -ErrorAction Stop
-    return $final
-  } catch {
-    Write-Host "الاختصار اتعمل باسم Rakza.lnk — تغيير الاسم للعربي مكمّلش: $($_.Exception.Message)" -ForegroundColor Yellow
-    return $tmp
-  }
+  if (-not (Test-Path $lnk)) { throw 'الملف ما اتكتبش على القرص' }
+  return $lnk
 }
 
-$shortcutErrors = @()
 $shortcutMade = $null
-
 $desktop = [Environment]::GetFolderPath('Desktop')
-try {
-  $shortcutMade = New-RakzaShortcut $desktop
+try { $shortcutMade = New-RakzaShortcut $desktop } catch { $shortcutMade = $null }
+
+if ($shortcutMade) {
   Write-Host "الاختصار اتعمل على الديسكتوب: $shortcutMade" -ForegroundColor Green
-} catch {
-  $shortcutErrors += "الديسكتوب: $($_.Exception.Message)"
-  Write-Host "اختصار الديسكتوب ما اتعملش — السبب: $($_.Exception.Message)" -ForegroundColor Yellow
-}
-
-if (-not $shortcutMade) {
-  $programs = [Environment]::GetFolderPath('Programs')
-  $startDir = if ([string]::IsNullOrWhiteSpace($programs)) { '' } else { Join-Path $programs 'راكزا' }
-  try {
-    if ($startDir) { New-Item -ItemType Directory -Force -Path $startDir | Out-Null }
-    $shortcutMade = New-RakzaShortcut $startDir
-    Write-Host "الاختصار اتعمل في قايمة ابدأ: $shortcutMade" -ForegroundColor Green
-  } catch {
-    $shortcutErrors += "قايمة ابدأ: $($_.Exception.Message)"
-    Write-Host "اختصار قايمة ابدأ ما اتعملش — السبب: $($_.Exception.Message)" -ForegroundColor Yellow
-  }
-}
-
-if (-not $shortcutMade) {
-  Write-Host 'الاختصار ما اتعملش في أي مكان، بس البرنامج متثبت وشغال. أسباب المحاولتين:' -ForegroundColor Yellow
-  foreach ($e in $shortcutErrors) { Write-Host "  - $e" -ForegroundColor Yellow }
-  Write-Host "افتح البرنامج من المسار ده: $exe" -ForegroundColor Yellow
+} else {
+  Write-Host 'الاختصار ما اتعملش، بس البرنامج متثبت وشغال. افتحه من المسار ده:' -ForegroundColor Yellow
+  Write-Host "  $exe" -ForegroundColor Yellow
 }
 
 Write-Host 'بنفتح البرنامج…' -ForegroundColor Cyan
