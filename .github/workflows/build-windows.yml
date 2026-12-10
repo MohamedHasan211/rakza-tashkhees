@@ -77,12 +77,15 @@ jobs:
           node build/assemble-ui.js
           node build/assemble-ui.js --check
       - name: Run the test suite
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
         run: node app/test/run.js
       - name: Verify the pack signature matches rules.js
-        run: |
-          New-Item -ItemType Directory -Force ui | Out-Null
-          Copy-Item app/ui/rules.js,app/ui/pack.json ui/ -Force
-          node signing/verify-pack.js
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: node signing/verify-pack.js
       - name: Download ffmpeg (LGPL static Windows build)
         shell: pwsh
         run: |
