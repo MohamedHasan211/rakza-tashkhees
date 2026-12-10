@@ -263,7 +263,7 @@
     if (view === 'test') return screenTest();
     if (view === 'map') return screenMap();
     if (view === 'report') return screenReport();
-    if (view === 'library') return screenLibrary();
+    if (view === 'library') { llmRefresh(); return screenLibrary(); }
     if (view === 'settings') return screenSettings();
     return screenHome();
   }
@@ -2000,6 +2000,15 @@
     if (msg) toast(msg);
     render();
   }
+  /* وسم المصدر: مين كتب الصياغة، ومن أنهي جملة، وبنهي نسخة موديل. */
+  function originLine(x) {
+    if (!x) return '';
+    if (x.origin === 'model' || (x.model && x.model.used)) {
+      return 'صياغة موديل: ' + (x.model.name || 'موديل محلي') + (x.model.version ? (' ' + x.model.version) : '') +
+        (x.model.at ? (' · ' + fmtDate(x.model.at)) : '') + ' · الرقم والجملة من الورقة نفسها';
+    }
+    return 'مصدر مباشر: اقتباس حرفي من الورقة، والموديل مش دخل فيها';
+  }
   function gateLine(item) {
     if (!item || !item.gateId) return (item && (item.gateReason || item.gate)) || '';
     return 'البوابة ' + ar(item.gateId) + ': ' + (Hv.GATES[item.gateId] || '') + ' — ' + (item.gateReason || '');
@@ -2036,6 +2045,8 @@
     box.appendChild(el('div', { class: 'q-label', style: 'margin-top:6px', text: '«' + (item.quote || '') + '»' }));
     box.appendChild(el('div', { class: 'hint', text: gateLine(item) }));
     if (item.condition) box.appendChild(el('div', { class: 'hint', text: 'المحور: ' + dimName(item.dim) + ' · الشرط: ' + item.condition }));
+    box.appendChild(el('div', { class: 'hint', text: originLine(item) }));
+    if (item.why) box.appendChild(el('div', { class: 'q-label', style: 'margin-top:4px', text: 'السبب: ' + item.why }));
     var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
     var picked = item.condition || '';
     var pickedSample = item.sample || '';
@@ -2077,6 +2088,8 @@
     box.appendChild(el('div', { class: 'q-label', style: 'margin-top:6px', text: '«' + (rule.quote || '') + '»' }));
     box.appendChild(el('div', { class: 'hint', text: 'المصدر: ' + (src.title || '') + (src.year ? ' · ' + src.year : '') + (src.doi ? ' · ' + src.doi : '') }));
     box.appendChild(el('div', { class: 'hint', text: (rule.byHand ? 'اعتمدتها بإيدك' : 'قاعدة آلية، عدّت البوابات') + ' · اتضافت: ' + fmtDate(rule.at) }));
+    box.appendChild(el('div', { class: 'hint', text: originLine(rule) }));
+    if (rule.why) box.appendChild(el('div', { class: 'q-label', style: 'margin-top:4px', text: 'السبب: ' + rule.why }));
     var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
     bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
       var r = Hv.removeRule(store, rule.id, { now: nowISO() });
@@ -2176,12 +2189,38 @@
     }).catch(function () { toast('الدورة ماجاتش بنتيجة، المحاولة الجاية بعد نص ساعة'); });
   }
   /* كل ورقة بتوصل من العملية الرئيسية بتتفحص هنا بالبوابات، والمخزن هنا هو المصدر الوحيد. */
-  function hvScreenPapers(payload) {
+  function hvModelReady() {
+    return !!(llmStatus && llmStatus.enabled && llmStatus.phase === 'ready');
+  }
+  function hvParseModel(text) {
+    var m = String(text || '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { var o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
+  }
+  async function hvPhrase(cands, Q, now) {
+    if (!hvModelReady() || !api.llm || !api.llm.phrase) return 0;
+    var used = 0;
+    for (var i = 0; i < cands.length && used < 3; i++) {
+      try {
+        var r = await api.llm.phrase({ quote: cands[i].quote, question: (Q.map[cands[i].qid] || {}).q || '' });
+        if (!r || !r.ok) continue;
+        var j = hvParseModel(r.text);
+        if (!j || j.num === null || j.num === undefined) continue;
+        cands[i].model = { used: true, name: (llmStatus.model || {}).name || '', version: (llmStatus.model || {}).quant || '', at: now, num: Number(j.num) };
+        cands[i].why = String(j.why || '');
+        used++;
+      } catch (e) {}
+    }
+    return used;
+  }
+  function hvScreenPapers(payload) { hvScreenPapersAsync(payload); return null; }
+  async function hvScreenPapersAsync(payload) {
     if (!payload || !Array.isArray(payload.papers)) return null;
     var store = harvestStore();
     var Q = harvestQuestions();
     var now = nowISO();
-    var t = { papers: payload.papers.length, sentences: 0, noQuestion: 0, accept: 0, queue: 0, reject: 0, hold: 0 };
+    var t = { papers: payload.papers.length, sentences: 0, noQuestion: 0, accept: 0, queue: 0, reject: 0, hold: 0, model: 0 };
+    var cands = [];
     payload.papers.forEach(function (p) {
       Hv.quoteCandidates(p.abstract).forEach(function (quote) {
         t.sentences++;
@@ -2198,13 +2237,17 @@
           sourceText: p.abstract, signal: quote.slice(0, 90), why: '',
           source: { title: p.title, publisher: p.publisher, year: p.year, url: p.url, doi: p.doi || '', pmid: p.pmid || '', arxiv: p.arxiv || '' }
         };
-        var res = Hv.accept(store, cand, { questions: Q.map, now: now });
-        store = res.store;
-        if (res.action === 'accept') t.accept++;
-        else if (res.action === 'queue') t.queue++;
-        else if (res.action === 'reject') t.reject++;
-        else t.hold++;
+        cands.push(cand);
       });
+    });
+    t.model = await hvPhrase(cands, Q, now);
+    cands.forEach(function (cand) {
+      var res = Hv.accept(store, cand, { questions: Q.map, now: now });
+      store = res.store;
+      if (res.action === 'accept') t.accept++;
+      else if (res.action === 'queue') t.queue++;
+      else if (res.action === 'reject') t.reject++;
+      else t.hold++;
     });
     var day = Hv.dayKey(now);
     store.log = store.log || {};
@@ -2228,6 +2271,84 @@
     toast(msg);
     if (view === 'library') render();
     return t;
+  }
+
+  /* ---------------- الموديل المحلي: مفتاح، والحالة، والتنزيل بدوسة ---------------- */
+  var llmStatus = null, llmProgress = 0, llmBusy = false;
+  function llmRefresh() {
+    if (!api.llm || !api.llm.status) return;
+    api.llm.status().then(function (st) {
+      var before = llmStatus && llmStatus.phase;
+      llmStatus = st || null;
+      if (view === 'library' && before !== (st && st.phase)) render();
+    }).catch(function () {});
+  }
+  function llmPhaseText(st) {
+    if (!st) return 'بنسأل الموديل…';
+    var map = {
+      'off': 'مقفول. البرنامج شغال بالطريقة العادية (قوالب وطابور مراجعة) زي ما هو.',
+      'no-model-record': 'بيانات الموديل مش متسجلة في النسخة دي.',
+      'no-runner': 'مشغّل الموديل مش متسجل في النسخة دي.',
+      'needs-runner': 'المشغّل محتاج يتنزّل (٢٤.٥ ميجا) قبل الموديل.',
+      'needs-download': 'ملف الموديل مش موجود في الفولدر. تقدر تحطه بنفسك، أو تنزّله من هنا.',
+      'stopped': 'الموديل جاهز على الجهاز، وبيشتغل أول ما تحتاجه.',
+      'ready': 'الموديل شغال على الجهاز.',
+      'error': st.error || 'حصلت مشكلة في الموديل.'
+    };
+    return map[st.phase] || '';
+  }
+  function gb(n) { return (Number(n) / 1073741824).toFixed(1) + ' جيجا'; }
+  function harvestModelCard() {
+    var st = llmStatus;
+    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'الموديل المحلي' }),
+      el('p', { class: 'hint', text: 'موديل عربي على الجهاز بس: بيصيغ سبب القاعدة بالمصري ويأكد الرقم. مش بيصنّف ولا بيعتمد قاعدة، والبوابات ١٠–١٢ هي اللي بتحمي. مفيش أي نت في المسار ده. المفتاح مقفول افتراضيًا، والبرنامج من غيره شغال زي ما هو.' })
+    ]);
+    var on = !!(st && st.enabled);
+    c.appendChild(switchRow('الموديل المحلي', llmPhaseText(st), on, function () {
+      if (!api.llm || !api.llm.set) { toast('الموديل مش متاح في النسخة دي'); return; }
+      api.llm.set(!on).then(function (s2) { llmStatus = s2 || null; render(); }).catch(function () { toast('مش قادر أفتح الموديل'); });
+    }));
+    if (st) {
+      var rows = el('div', { style: 'margin-top:10px' });
+      if (st.model) {
+        rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left', text: (st.model.name || '') + ' ' + (st.model.quant || '') + ' · ' + gb(st.model.bytes) }));
+        rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.7;font-size:11px', text: 'sha256 ' + String(st.model.sha256 || '').slice(0, 24) + '…' }));
+      }
+      if (st.phase === 'needs-download') {
+        var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
+        bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmDownload(); } }, [document.createTextNode('نزّل الموديل (' + gb((st.model || {}).bytes || 0) + ')')]));
+        bar.appendChild(el('span', { class: 'pill', text: 'فاضي على الجهاز: ' + gb(st.free || 0) }));
+        rows.appendChild(bar);
+        rows.appendChild(el('p', { class: 'hint', text: 'مش هينزل حاجة غير لما تدوس. بعد التنزيل بيتحقق من الحجم والبصمة، ولو مش مطابقة بيتمسح ومش بيتحمّل.' }));
+      }
+      if (llmBusy || llmProgress) {
+        rows.appendChild(el('div', { class: 'hint', text: 'بيتنزّل: ' + ar(llmProgress) + '٪' }));
+      }
+      if (st.phase === 'needs-runner' || st.phase === 'stopped' || st.phase === 'ready' || st.phase === 'error') {
+        var b2 = el('div', { class: 'chips', style: 'margin-top:8px' });
+        b2.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+          if (!api.llm || !api.llm.pickDir) return;
+          api.llm.pickDir().then(function (r) {
+            if (r && r.ok) { llmStatus = r.status || null; toast('فولدر الموديل اتغير'); render(); }
+          }).catch(function () {});
+        } }, [document.createTextNode('فولدر الموديل')]));
+        rows.appendChild(b2);
+        if (st.phase === 'error') rows.appendChild(el('p', { class: 'hint', text: 'البرنامج شغال بالطريقة العادية دلوقتي، ومفيش حاجة اتغيرت في المكتبة.' }));
+      }
+      c.appendChild(rows);
+    }
+    return c;
+  }
+  function llmDownload() {
+    if (!api.llm || !api.llm.download) { toast('التنزيل مش متاح في النسخة دي'); return; }
+    llmBusy = true; llmProgress = 0; render();
+    api.llm.download().then(function (r) {
+      llmBusy = false; llmProgress = 0;
+      if (r && r.ok) toast('الموديل اتنزل واتحقق منه');
+      else toast((r && r.message) || 'التنزيل مكملش');
+      llmRefresh(); render();
+    }).catch(function () { llmBusy = false; llmProgress = 0; toast('التنزيل مكملش'); render(); });
   }
 
   function screenLibrary() {
@@ -2281,6 +2402,7 @@
     sw.appendChild(ceilRow);
     s.appendChild(sw);
     s.appendChild(harvestNetCard());
+    s.appendChild(harvestModelCard());
 
     var pc = el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'افحص ملخص ورقة' }),
@@ -3465,6 +3587,11 @@
     document.getElementById('btn-settings').addEventListener('click', function () { view = 'settings'; render(); });
     var lbBtn = document.getElementById('btn-library');
     if (lbBtn) lbBtn.addEventListener('click', function () { view = 'library'; render(); });
+
+    if (api.llm && api.llm.onProgress) {
+      api.llm.onProgress(function (p) { llmProgress = (p && p.pct) || 0; if (view === 'library') render(); });
+    }
+    llmRefresh();
 
     if (api.harvest && api.harvest.onPapers) {
       api.harvest.onPapers(function (payload) { hvScreenPapers(payload); });
