@@ -1,7 +1,9 @@
 /* متابعة الـ٣ شهور: الميعاد، التذكير قبل أسبوعين، وورقة مقارنة من غير سعر. */
+const P = require('./_paths');
+const path = require('path');
 global.window = global.window || {};
-require('../ui/history.js');
-require('../ui/followup.js');
+require(path.join(P.uiDir, 'history.js'));
+require(path.join(P.uiDir, 'followup.js'));
 var F = window.RakzaFollowup;
 var fails = 0;
 function ok(c, n) { if (c) console.log('ok  ' + n); else { console.log('FAIL ' + n); fails++; } }
