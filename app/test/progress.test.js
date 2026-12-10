@@ -1,6 +1,8 @@
 /* سجل تقدم المتدرب: الدليل إجباري، و«التزم» بيتثبت بعدد بنود موثقة. */
+const PATHS = require('./_paths');
+const path = require('path');
 global.window = global.window || {};
-require('../ui/progress.js');
+require(path.join(PATHS.uiDir, 'progress.js'));
 var P = window.RakzaProgress;
 var fails = 0;
 function ok(c, n) { if (c) console.log('ok  ' + n); else { console.log('FAIL ' + n); fails++; } }
