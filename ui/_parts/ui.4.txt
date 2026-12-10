@@ -1,3 +1,13 @@
+  function llmChoose(fileName) {
+    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
+    llmHashPct = 1; render();
+    api.llm.chooseModel(fileName).then(function (r) {
+      llmHashPct = 0;
+      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
+      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
+      render();
+    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
+  }
   function llmCompareRun() {
     if (!api.llm || !api.llm.compare || llmCmpBusy) return;
     var files = ((llmModels && llmModels.models) || []).slice(0, 2).map(function (m) { return m.fileName; });
@@ -539,8 +549,50 @@
     s.appendChild(benchSettingsCard());
     s.appendChild(trainersCard());
     s.appendChild(qlogCard());
+    s.appendChild(marsadCard());
 
     mainEl.appendChild(s);
+  }
+
+  /* ---------------- مرصد ---------------- */
+  var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة' };
+  function marsadCard() {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'مرصد' }),
+      el('p', { class: 'hint', text: 'المرصد بيسجل نبضة وهو شغال في الخلفية. لو مش متاح في النسخة دي، البرنامج بيفتح عادي وبيفضل شغال من غيره.' })
+    ]);
+    var box = el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'الحالة' }),
+      el('div', { text: 'بيتقرا…' })
+    ]);
+    card.appendChild(box);
+    var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+    card.appendChild(bar);
+
+    function paint(st) {
+      if (!st) { box.lastChild.textContent = 'مرصد مش متاح في النسخة دي'; bar.textContent = ''; return; }
+      var hb = st.heartbeat || {};
+      var parts = [];
+      parts.push(MARSAD_STATE_AR[st.state] || 'حالة مش معروفة');
+      if (st.restarts) parts.push('إعادة تشغيل: ' + ar(st.restarts));
+      if (hb.ageMs !== null && hb.ageMs !== undefined) parts.push('آخر نبضة قبل ' + ar(Math.round(hb.ageMs / 1000)) + ' ثانية');
+      if (st.lastError) parts.push('آخر خطأ: ' + String(st.lastError).slice(0, 80));
+      box.lastChild.textContent = parts.join(' · ');
+      bar.textContent = '';
+      bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+        api.marsad.start().then(function () { toast('المرصد بيبدأ'); setTimeout(refresh, 1200); }, function () { toast('مش قادر يبدأ المرصد'); });
+      } }, [document.createTextNode('شغّل المرصد')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.marsad.stop().then(function () { toast('المرصد وقف'); setTimeout(refresh, 600); }, function () { toast('مش قادر يوقف المرصد'); });
+      } }, [document.createTextNode('وقّفه')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { refresh(); } }, [document.createTextNode('حدّث الحالة')]));
+    }
+    function refresh() {
+      if (!api.marsad) { paint(null); return; }
+      api.marsad.status().then(paint, function () { paint(null); });
+    }
+    refresh();
+    return card;
   }
 
   /* ---------------- جوجل فورم ---------------- */
