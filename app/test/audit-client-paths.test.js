@@ -1,9 +1,10 @@
 /* فحص المسارات: أي مكان بيولّد نص للعميل لازم يعدّي على نقطة العبور (cross/clientGate).
    الاختبار بيدوّر في الكود نفسه، فأي مسار جديد يتضاف بعد كده بيتلقط لوحده. */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 const files = fs.readdirSync(UI).filter(f => f.endsWith('.js') && f !== 'crossing.js');
 
 /* الدوال اللي بتطلّع نص للعميل */
