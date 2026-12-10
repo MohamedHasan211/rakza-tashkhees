@@ -61,20 +61,49 @@ if (-not (Test-Path $exe)) {
   if ($found) { $exe = $found.FullName } else { Fail 'بعد فك الضغط مفيش Rakza.exe جوه الملف. النسخة نفسها فيها مشكلة.' }
 }
 
-# ٥) الاختصار
-$desktop = [Environment]::GetFolderPath('Desktop')
-$lnk = Join-Path $desktop 'راكزا.lnk'
-try {
+# ٥) الاختصار: الديسكتوب الأول، ولو مش متاح (سيرفر أو بروفايل خاص) قايمة ابدأ
+function New-RakzaShortcut([string]$folder) {
+  if ([string]::IsNullOrWhiteSpace($folder)) { throw 'المجلد مش متاح على الجهاز ده' }
+  if (-not (Test-Path $folder)) { throw "المجلد مش موجود: $folder" }
+  $lnk = Join-Path $folder 'راكزا.lnk'
   $ws = New-Object -ComObject WScript.Shell
   $sc = $ws.CreateShortcut($lnk)
   $sc.TargetPath = $exe
   $sc.WorkingDirectory = Split-Path $exe
   $sc.IconLocation = $exe
   $sc.Save()
-  Write-Host 'الاختصار اتعمل على الديسكتوب.' -ForegroundColor Green
+  return $lnk
+}
+
+$shortcutErrors = @()
+$shortcutMade = $null
+
+$desktop = [Environment]::GetFolderPath('Desktop')
+try {
+  $shortcutMade = New-RakzaShortcut $desktop
+  Write-Host "الاختصار اتعمل على الديسكتوب: $shortcutMade" -ForegroundColor Green
 } catch {
-  Write-Host 'الاختصار ما اتعملش، بس البرنامج متثبت. افتحه من المسار ده:' -ForegroundColor Yellow
-  Write-Host $exe
+  $shortcutErrors += "الديسكتوب: $($_.Exception.Message)"
+  Write-Host "اختصار الديسكتوب ما اتعملش — السبب: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+if (-not $shortcutMade) {
+  $programs = [Environment]::GetFolderPath('Programs')
+  $startDir = if ([string]::IsNullOrWhiteSpace($programs)) { '' } else { Join-Path $programs 'راكزا' }
+  try {
+    if ($startDir) { New-Item -ItemType Directory -Force -Path $startDir | Out-Null }
+    $shortcutMade = New-RakzaShortcut $startDir
+    Write-Host "الاختصار اتعمل في قايمة ابدأ: $shortcutMade" -ForegroundColor Green
+  } catch {
+    $shortcutErrors += "قايمة ابدأ: $($_.Exception.Message)"
+    Write-Host "اختصار قايمة ابدأ ما اتعملش — السبب: $($_.Exception.Message)" -ForegroundColor Yellow
+  }
+}
+
+if (-not $shortcutMade) {
+  Write-Host 'الاختصار ما اتعملش في أي مكان، بس البرنامج متثبت وشغال. أسباب المحاولتين:' -ForegroundColor Yellow
+  foreach ($e in $shortcutErrors) { Write-Host "  - $e" -ForegroundColor Yellow }
+  Write-Host "افتح البرنامج من المسار ده: $exe" -ForegroundColor Yellow
 }
 
 Write-Host 'بنفتح البرنامج…' -ForegroundColor Cyan
