@@ -3,13 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createSupervisor } = require('../marsad-supervisor.js');
+const P = require('./_paths');
+const { createSupervisor } = require(path.join(P.appDir, 'marsad-supervisor.js'));
 
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'marsad-read-'));
-const sup = createSupervisor({ app: { on: function () {} }, userDir: userDir, appDir: path.join(__dirname, '..'), log: function () {} });
+const sup = createSupervisor({ app: { on: function () {} }, userDir: userDir, appDir: P.root, log: function () {} });
 
 ok(sup.READING_INTERVAL_MS === 60000, 'الفترة مش ٦٠ ثانية: ' + sup.READING_INTERVAL_MS);
 
