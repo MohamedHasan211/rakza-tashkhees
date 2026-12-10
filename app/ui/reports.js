@@ -478,26 +478,28 @@ window.RakzaReports = (function () {
     body.push('<div class="line">التاريخ: ______________________</div>');
     body.push('</section>');
 
+    /* نفس متغيّرات الثيم: مفيش لون مكتوب هنا */
+    var TB = (typeof window !== 'undefined' && window.RakzaTheme && window.RakzaTheme.rootBlock) ? window.RakzaTheme.rootBlock() : '';
     var css = [
       '@page { size: A4; margin: 14mm 12mm 16mm 12mm; }',
-      'body { font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; direction: rtl; color: #1b1b1b; font-size: 11.5pt; line-height: 1.7; }',
-      '.brand { display: flex; gap: 10px; align-items: center; border-bottom: 2px solid #0f6b4f; padding-bottom: 8px; margin-bottom: 12px; }',
-      '.mark { width: 34px; height: 34px; border-radius: 8px; background: #0f6b4f; color: #fff; text-align: center; line-height: 34px; font-weight: 700; font-size: 18px; }',
-      '.bn { font-weight: 700; font-size: 14pt; } .bs { font-size: 10pt; color: #555; }',
-      '.meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 10.5pt; color: #333; border-bottom: 1px solid #ddd; padding-bottom: 8px; margin-bottom: 14px; }',
-      'h2 { font-size: 12.5pt; margin: 16px 0 6px; color: #0f6b4f; }',
+      'body { font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; direction: rtl; color: var(--ink); font-size: 11.5pt; line-height: 1.7; }',
+      '.brand { display: flex; gap: 10px; align-items: center; border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin-bottom: 12px; }',
+      '.mark { width: 34px; height: 34px; border-radius: 8px; background: var(--accent); color: var(--on-accent); text-align: center; line-height: 34px; font-weight: 700; font-size: 18px; }',
+      '.bn { font-weight: 700; font-size: 14pt; } .bs { font-size: 10pt; color: var(--muted); }',
+      '.meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 10.5pt; color: var(--ink-soft); border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 14px; }',
+      'h2 { font-size: 12.5pt; margin: 16px 0 6px; color: var(--accent); }',
       'h3 { font-size: 11.5pt; margin: 12px 0 4px; }',
       'ul { padding-inline-start: 18px; margin: 4px 0; }',
-      '.why { margin: 2px 0; } .ev { margin: 2px 0; color: #333; }',
-      '.src { margin: 2px 0; color: #666; font-size: 9.5pt; }',
-      '.cite { color: #666; font-size: 9.5pt; }',
-      '.verdict { border-bottom: 1px dotted #ccc; padding-bottom: 8px; }',
+      '.why { margin: 2px 0; } .ev { margin: 2px 0; color: var(--ink-soft); }',
+      '.src { margin: 2px 0; color: var(--muted); font-size: 9.5pt; }',
+      '.cite { color: var(--muted); font-size: 9.5pt; }',
+      '.verdict { border-bottom: 1px dotted var(--line); padding-bottom: 8px; }',
       '.sign { margin-top: 26px; display: flex; gap: 24px; font-size: 10.5pt; }',
       '.sign .line { flex: 1; }',
-      'footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9pt; color: #777; border-top: 1px solid #ddd; padding-top: 4px; display: flex; justify-content: space-between; }'
+      'footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; display: flex; justify-content: space-between; }'
     ].join('\n');
 
-    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' +
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + TB + css + '</style></head><body>' +
       body.join('') +
       '<footer><span>' + esc(rep.brand) + ' · ' + esc(rep.clientName || '') + '</span><span>' + esc(dateAr(rep.date)) + '</span></footer>' +
       '</body></html>';
