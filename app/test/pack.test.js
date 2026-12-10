@@ -6,12 +6,13 @@
    ٣) الإصدار في الحزمة مش زي أول سطر في changelog
    ٤) المفتاح الخاص رجع متتبَّع في git أو مش مغطّى بـ .gitignore
    ٥) المفتاح العام في main.js أو verify-pack.js مش زي signing/pack-key.pub.b64 */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = P.root;
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
@@ -26,11 +27,11 @@ try {
 ok(verifyOut.indexOf('الحزمة سليمة وموقّعة') >= 0, 'verify-pack ماطبعش إن الحزمة سليمة');
 
 /* ٢: أرقام الحزمة زي rules.js */
-const rulesSrc = fs.readFileSync(path.join(ROOT, 'ui', 'rules.js'), 'utf8');
+const rulesSrc = fs.readFileSync(path.join(P.uiDir, 'rules.js'), 'utf8');
 const sandbox = { window: {} };
 vm.runInNewContext(rulesSrc, sandbox, { filename: 'rules.js' });
 const R = sandbox.window.RakzaRules;
-const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui', 'pack.json'), 'utf8'));
+const man = JSON.parse(fs.readFileSync(path.join(P.uiDir, 'pack.json'), 'utf8'));
 ok(man.rulesTotal === R.RULES.length, 'rulesTotal في الحزمة ' + man.rulesTotal + ' ومش زي rules.js (' + R.RULES.length + ')');
 ok(man.pairsTotal === (R.PAIRS || []).length, 'pairsTotal مش مطابق');
 ok(man.confirmsTotal === (R.CONFIRMS || []).length, 'confirmsTotal مش مطابق');
@@ -52,7 +53,7 @@ ok(!fs.existsSync(path.join(ROOT, 'signing', 'pack-key.json')), 'ملف المف
 
 /* ٥: المفتاح العام واحد في التلات أماكن */
 const pub = fs.readFileSync(path.join(ROOT, 'signing', 'pack-key.pub.b64'), 'utf8').trim();
-const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const mainSrc = fs.readFileSync(P.mainFile, 'utf8');
 const vpSrc = fs.readFileSync(path.join(ROOT, 'signing', 'verify-pack.js'), 'utf8');
 const mMain = mainSrc.match(/PACK_PUB_B64 = '([^']+)'/);
 const mVp = vpSrc.match(/PUB_B64 = '([^']+)'/);
