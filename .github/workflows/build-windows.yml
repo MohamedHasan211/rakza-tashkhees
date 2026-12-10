@@ -54,6 +54,24 @@ jobs:
           curl.exe -L -o whisper.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
           Expand-Archive -Path whisper.zip -DestinationPath whisper
 
+      - name: Check PowerShell files are UTF-8 with BOM
+        shell: pwsh
+        run: |
+          # ويندوز PowerShell 5.1 بيقرا أي ملف من غير BOM على إنه ANSI، فالعربي بيتبوّظ والسكربت يفشل.
+          $bad = @()
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            $b = [IO.File]::ReadAllBytes($_.FullName)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { $bad += $_.FullName }
+          }
+          if ($bad.Count -gt 0) { throw ("These .ps1 files are not UTF-8 with BOM: " + ($bad -join ', ')) }
+          # النصوص اللي بتتقرا على ويندوز كمان (README وورق الاختبار) لازم BOM
+          foreach ($f in @('build/README.txt','build/اختبر-كذا.md','build/اللي-مستحيل-أختبره.md')) {
+            if (!(Test-Path $f)) { continue }
+            $b = [IO.File]::ReadAllBytes((Resolve-Path $f).Path)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { throw "$f is not UTF-8 with BOM - Windows will show garbled Arabic" }
+          }
+          Write-Host "All .ps1 and text files are UTF-8 with BOM."
+
       - name: Assemble the app folder
         shell: pwsh
         run: |
@@ -242,7 +260,8 @@ jobs:
           $tmp = Join-Path $env:RUNNER_TEMP 'install.ps1'
           gh release download ${{ inputs.version }} --repo ${{ github.repository }} --pattern install.ps1 --dir $env:RUNNER_TEMP --clobber
           if (!(Test-Path $tmp)) { throw "install.ps1 was not downloaded from the release" }
-          powershell -NoProfile -ExecutionPolicy Bypass -File $tmp
+          Write-Host ("Windows PowerShell version: " + $PSVersionTable.PSVersion)
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmp
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
           $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza.exe'
           if (!(Test-Path $exe)) { throw "The installer did not put Rakza.exe in $exe" }
