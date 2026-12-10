@@ -494,6 +494,9 @@
     if (view === 'report') return screenReport();
     if (view === 'library') { llmRefresh(); if (!llmModels) llmModelsRefresh(); return screenLibrary(); }
     if (view === 'settings') return screenSettings();
+    if (view === 'voices') return screenVoices();
+    if (view === 'posts') return screenPosts();
+    if (view === 'video') return screenVideo();
     return screenHome();
   }
 
@@ -628,7 +631,10 @@
       el('div', { class: 'grow' }, [
         el('h1', { text: 'العملاء' }),
         el('div', { class: 'sub', text: state.clients.length ? ar(state.clients.length) + ' عميل محفوظ على الجهاز' : 'لسه مفيش عملاء' })
-      ])
+      ]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'voices'; render(); } }, [document.createTextNode('أرشيف الفويس نوت')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'posts'; render(); } }, [document.createTextNode('مولّد البوستات')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'video'; render(); } }, [document.createTextNode('تقطيع فيديو')])
     ]));
 
     if (!state.clients.length) {
@@ -1685,3 +1691,22 @@
     s.appendChild(stepNav('design'));
     mainEl.appendChild(s);
   }
+  function approveForm() {
+    var d = state.design;
+    if (!d.last || !d.last.template) { toast('مفيش فورم معتمد'); return; }
+    state.template = clone(d.last.template);
+    var rec = {
+      id: uid('client'), name: '', phone: '', type: d.type || '',
+      answers: {}, createdAt: nowISO(), updatedAt: nowISO()
+    };
+    state.clients.push(rec);
+    currentId = rec.id;
+    saveNow();
+    view = 'answers';
+    render();
+    toast('الفورم معتمد، ابدأ الإجابات');
+  }
+
+  /* ---------------- ٥. الاختبار المخصصّ ---------------- */
+  var testDraft = null; /* {clientId, test, answers, score} */
+  var mapDraft = null; /* {recId, formId, items, resp, picks} — شاشة مطابقة أسئلة الفورم */
