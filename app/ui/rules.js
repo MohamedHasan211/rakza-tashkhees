@@ -256,7 +256,7 @@ window.RakzaRules = (function () {
       .map(function (p) { return { id: p.id, text: p.text, evidence: evidence(p.a, answers).concat(evidence(p.b, answers)) }; });
 
     var confirms = CONFIRMS.filter(function (p) { return allOk(p.a, answers) && allOk(p.b, answers); })
-      .map(function (p) { return { id: p.id, text: p.text }; });
+      .map(function (p) { return { id: p.id, text: p.text, evidence: evidence(p.a, answers).concat(evidence(p.b, answers)) }; });
 
     /* الأبعاد: مين عنده إشارات، ومين لأ */
     var dims = DIMS.map(function (d) {
