@@ -37,6 +37,12 @@ contextBridge.exposeInMainWorld('rakza', {
     openLink: (url) => ipcRenderer.invoke('google:open-link', url)
   },
 
+  marsad: {
+    status: () => ipcRenderer.invoke('marsad:status'),
+    start: () => ipcRenderer.invoke('marsad:start'),
+    stop: () => ipcRenderer.invoke('marsad:stop')
+  },
+
   llm: {
     status: () => ipcRenderer.invoke('llm:status'),
     set: (on) => ipcRenderer.invoke('llm:set', !!on),
