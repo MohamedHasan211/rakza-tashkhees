@@ -8,13 +8,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const P = require('./paths');
+let P;
+try { P = require('./paths'); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 const root = P.root;
 const dir = P.partsDir;
 const shaFile = path.join(dir, 'ui.sha256');
-/* الملف الناتج بيتكتب في كل مجلد ui موجود: النسخة اللي الوركفلو بينسخ منها (app/ui)
-   والنسخة اللي بنشتغل عليها (ui). غير كده الملف القديم بيفضل في الباكدج. */
-const outs = (P.uiDirs.length ? P.uiDirs : [P.uiDir]).map(d => path.join(d, 'ui.js'));
+/* ملف واحد بس: المجلد اللي اتحدد بالظبط (RAKZA_UI_DIR أو المجلد الوحيد الموجود).
+   الكتابة في أكتر من مكان هي اللي خلّت البيلد يقيّم ملف متجمّع من أجزاء قديمة. */
+const outs = [path.join(P.uiDir, 'ui.js')];
 const out = outs[0];
 const checkOnly = process.argv.indexOf('--check') >= 0;
 
