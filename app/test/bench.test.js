@@ -1,6 +1,8 @@
 /* الجدول المرجعي: مفيش رقم من غير مصدر أو تعليم «مبدئي»، والمقارنة بتقول الحق في وش القارئ. */
+const P = require('./_paths');
+const path = require('path');
 global.window = global.window || {};
-require('../ui/bench.js');
+require(path.join(P.uiDir, 'bench.js'));
 var B = window.RakzaBench;
 var fails = 0;
 function ok(c, n) { if (c) console.log('ok  ' + n); else { console.log('FAIL ' + n); fails++; } }
