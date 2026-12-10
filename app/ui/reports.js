@@ -85,6 +85,7 @@ window.RakzaReports = (function () {
       clientName: rec.name || 'بدون اسم',
       date: (opts.at || new Date().toISOString()).slice(0, 10),
       pack: { version: (R && R.version) || '', date: (R && R.packDate) || '', rules: (R && R.rulesTotal) || 0 },
+      methods: (R && R.methods) || null,
       goal: (rec.answers && rec.answers.q_goal) || '',
       verdicts: (R && R.verdicts || []).map(function (v) {
         return {
@@ -102,10 +103,15 @@ window.RakzaReports = (function () {
         return { total: total, withVoice: withVoice };
       })(),
       conflicts: (R && R.conflicts || []).map(function (c) { return { id: c.id, text: c.text }; }),
+      inferred: (R && R.verdicts || []).filter(function (v) { return !v.source; }).map(function (v) { return v.name; }),
       confirms: (R && R.confirms || []).map(function (c) { return { id: c.id, text: c.text }; }),
       gaps: (R && R.gaps) || { answeredWithoutRule: [], dimsWithoutEvidence: [] },
       signals: (R && R.fired || []).map(function (f) { return { id: f.id, signal: f.signal, sev: f.sev }; }),
-      plan: plan ? { split: plan.split, sessions: plan.sessions, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs } : null,
+      plan: plan ? { split: plan.split, sessions: plan.sessions, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs,
+        sources: plan.sources || null, measures: plan.measures || [], practiceShare: plan.split ? plan.split.practiceShare : null } : null,
+      analyses: opts.analyses || null,
+      diffs: opts.diffs || null,
+      analysisUsed: opts.analysisUsed || null,
       ctx: ctx
     };
   }
@@ -188,6 +194,43 @@ window.RakzaReports = (function () {
     out.push(rep.brand + ' — تقرير داخلي');
     out.push(rep.clientName + ' · ' + rep.date);
     out.push('مكتبة القواعد ' + rep.pack.version + ' · ' + rep.pack.date + ' · ' + rep.pack.rules + ' قاعدة');
+    if (rep.methods) {
+      var names = Object.keys(rep.methods);
+      var tagged = 0;
+      names.forEach(function (m) { if (m !== 'غير محددة') tagged += rep.methods[m]; });
+      out.push('الوسوم: ' + arNum(tagged) + ' قاعدة من ' + arNum(rep.pack.rules) + ' موسومة بـ ' + arNum(names.filter(function (m) { return m !== 'غير محددة'; }).length) + ' منهجية' +
+        (rep.methods['غير محددة'] ? ' · ' + arNum(rep.methods['غير محددة']) + ' غير محددة' : '') +
+        ' (' + names.map(function (m) { return m + ': ' + arNum(rep.methods[m]); }).join(' · ') + ')');
+    }
+    if (rep.analysisUsed) {
+      var names = { 1: 'الفورم', 2: 'الفورم + المتابعة', 3: 'الفورم + المتابعة + الاختبار' };
+      out.push('');
+      out.push('التدريب مبني على تحليل ' + arNum(rep.analysisUsed.n) + ' (' + (names[rep.analysisUsed.n] || '') + ')' +
+        (rep.analysisUsed.at ? ' · آخر تحديث ' + String(rep.analysisUsed.at).slice(0, 16).replace('T', ' ') : ''));
+      (rep.analyses || []).forEach(function (x) {
+        var parts = ['الفورم'];
+        if (x.inputs && x.inputs.follow) parts.push('المتابعة');
+        if (x.inputs && x.inputs.test) parts.push('الاختبار');
+        out.push('  تحليل ' + arNum(x.n) + ': ' + parts.join(' + ') + ' · ' + arNum(x.verdicts) + ' حكم' +
+          (x.at ? ' · ' + String(x.at).slice(0, 16).replace('T', ' ') : ' · لسه ماتحسبش'));
+      });
+      if (rep.analysisUsed.changed) out.push('  المتابعة غيّرت ' + arNum(rep.analysisUsed.changed) + ' إجابة دخلت التحليل.');
+      if (rep.diffs && rep.diffs.length) {
+        out.push('  فحص الاتساق: ' + arNum(rep.diffs.length) + ' حكم اتغيّر بين التحليلات:');
+        rep.diffs.forEach(function (d) {
+          var line = d.kind === 'changed' ? ('اتغيّر «' + d.dim + '»: ' + d.from + ' ← ' + d.to)
+            : d.kind === 'new' ? ('ظهر حكم في «' + d.dim + '»: ' + d.to)
+            : d.kind === 'gone' ? ('اتشال حكم «' + d.dim + '»: ' + d.from)
+            : ('الاختبار غيّر «' + d.dim + '»: ' + d.from + ' ← ' + d.to);
+          out.push('   • ' + line + (d.why ? ' — ' + d.why : ''));
+        });
+      } else {
+        out.push('  فحص الاتساق: مفيش حكم اتغيّر بين التحليلات.');
+      }
+      if (rep.analysisUsed.conflicts) out.push('  تناقض بين المتابعة والفورم: ' + arNum(rep.analysisUsed.conflicts) + ' نقطة.');
+      if (rep.analysisUsed.test) out.push('  الاختبار: ' + arNum(rep.analysisUsed.test.pct) + '٪ (' + arNum(rep.analysisUsed.test.correct) + ' من ' + arNum(rep.analysisUsed.test.total) + ') — دخل ترتيب الجلسات.');
+      else out.push('  مفيش نتيجة اختبار، فتحليل ٣ زي تحليل ٢.');
+    }
     out.push('');
     out.push('الأحكام:');
     rep.verdicts.forEach(function (v, i) {
@@ -197,7 +240,7 @@ window.RakzaReports = (function () {
         out.push('   دليل: ' + e.q + ' ← ' + e.a);
         if (e.voice) out.push('   من الفويس نوت ' + e.voice.at + ': «' + e.voice.text + '»' + (e.voice.more ? ' (وفي ' + arNum(e.voice.more) + ' مقطع تاني)' : ''));
       });
-      if (v.source) out.push('   المصدر: ' + v.source);
+      out.push('   المصدر: ' + (v.source || 'استنتاج من إجاباته — مفيش مصدر في المكتبة للقاعدة دي'));
       out.push('   الثقة: ' + v.confidence + ' من ٣');
     });
     if (rep.voiceStats && rep.voiceStats.total) {
@@ -215,6 +258,24 @@ window.RakzaReports = (function () {
       out.push('تأكيدات: ' + rep.confirms.map(function (c) { return c.id; }).join('، '));
     }
     out.push('');
+    if (rep.plan && rep.plan.sessions) {
+      out.push('');
+      out.push('الخطة: ' + arNum(rep.plan.sessions.length) + ' جلسة · ' + arNum(rep.plan.split.minutes) + ' دقيقة للجلسة' +
+        (rep.plan.weeks ? ' · ' + arNum(rep.plan.weeks) + ' أسبوع بالوقت المتاح' : ''));
+      if (rep.plan.practiceShare) out.push('التمرين على شغله الحقيقي: ' + arNum(rep.plan.practiceShare) + '٪ من وقت الجلسة.');
+      rep.plan.sessions.forEach(function (x) {
+        out.push('  جلسة ' + arNum(x.n) + ' — ' + x.competency);
+        if (x.basis && x.basis.rules && x.basis.rules.length) out.push('     القواعد: ' + x.basis.rules.join('، '));
+        out.push('     المصدر: ' + (x.source || 'استنتاج — مفيش مصدر في المكتبة للبند ده'));
+        if (x.measure && x.measure.label) out.push('     القياس: ' + x.measure.label);
+        out.push('     التمرين: ' + x.drill);
+        out.push('     الواجب: ' + x.homework);
+      });
+    }
+    if (rep.inferred && rep.inferred.length) {
+      out.push('');
+      out.push('أحكام استنتاج من غير مصدر في المكتبة (مكتوب عليها كده): ' + rep.inferred.join('، '));
+    }
     out.push('مفيش قاعدة لهذا:');
     if (rep.gaps.dimsWithoutEvidence && rep.gaps.dimsWithoutEvidence.length) {
       out.push('• محاور من غير دليل: ' + rep.gaps.dimsWithoutEvidence.join('، '));
