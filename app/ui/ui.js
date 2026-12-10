@@ -409,7 +409,31 @@
     return bar;
   }
 
+  /* إعادة الرسم بتمسح الشاشة كلها، فلو الخانة اللي المستخدم بيكتب فيها اتشالت، الكتابة بتضيع.
+     بنسجّل الخانة اللي عليها الفوكس ومكان المؤشر، ونرجّعهم بعد الرسم. */
+  function captureFocus() {
+    var a = document.activeElement;
+    if (!a || !a.getAttribute) return null;
+    var key = a.getAttribute('data-fkey');
+    if (!key) return null;
+    var out = { key: key, start: null, end: null };
+    try { out.start = a.selectionStart; out.end = a.selectionEnd; } catch (e) {}
+    return out;
+  }
+  function restoreFocus(k) {
+    if (!k) return;
+    var target = document.querySelector('[data-fkey="' + k.key + '"]');
+    if (!target || !target.focus) return;
+    try {
+      target.focus();
+      if (k.start !== null && k.start !== undefined && target.setSelectionRange) target.setSelectionRange(k.start, k.end);
+    } catch (e) {}
+  }
   function render() {
+    var keepFocus = captureFocus();
+    try { renderScreen(); } finally { restoreFocus(keepFocus); }
+  }
+  function renderScreen() {
     if (stepClock.view !== view) { flushStepTime(stepClock.view); markStepEntry(view); }
     mainEl.textContent = '';
     var doneMap = stepDone(current());
@@ -1247,7 +1271,7 @@
 
     var nameCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'العميل' })]);
     nameCard.appendChild(el('input', {
-      type: 'text', value: d.clientName || '', placeholder: 'اسم العميل',
+      type: 'text', value: d.clientName || '', placeholder: 'اسم العميل', 'data-fkey': 'script:clientName',
       oninput: function (e) {
         d.clientName = e.target.value;
         if (window.RakzaScript) d.clientGender = window.RakzaScript.guessGender(d.clientName) || d.clientGender;
@@ -1360,7 +1384,7 @@
     }, [document.createTextNode('ارفع الفويس نوت')]));
     s.appendChild(recBar);
     recCard.appendChild(el('textarea', {
-      rows: 6, style: 'width:100%;font-family:inherit;line-height:1.8',
+      rows: 6, style: 'width:100%;font-family:inherit;line-height:1.8', 'data-fkey': 'voice:text',
       placeholder: 'أو الزق نص التسجيل هنا…',
       value: d.text || '',
       oninput: function (e) {
@@ -3551,9 +3575,9 @@
 
     var form = el('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:8px' });
     var fDate = el('input', { type: 'date', value: nowISO().slice(0, 10) });
-    var fSession = el('input', { type: 'text', placeholder: 'الجلسة (مثال: مكثفة ٢ — اليوم ٣)' });
-    var fDid = el('textarea', { rows: '2', placeholder: 'اللي اتعمل فعلاً' });
-    var fEv = el('textarea', { rows: '2', placeholder: 'الدليل (تسجيل، شات، رقم، ملاحظة مكتوبة)' });
+    var fSession = el('input', { type: 'text', placeholder: 'الجلسة (مثال: مكثفة ٢ — اليوم ٣)', 'data-fkey': 'progress:session' });
+    var fDid = el('textarea', { rows: '2', placeholder: 'اللي اتعمل فعلاً', 'data-fkey': 'progress:did' });
+    var fEv = el('textarea', { rows: '2', placeholder: 'الدليل (تسجيل، شات، رقم، ملاحظة مكتوبة)', 'data-fkey': 'progress:evidence' });
     var fVerdict = el('select');
     [['up', 'في تطور'], ['flat', 'واقف'], ['down', 'اتأخر']].forEach(function (o) {
       var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fVerdict.appendChild(op);
@@ -4601,13 +4625,16 @@
         el('span', { class: 'tag', text: label }),
         el('input', {
           type: 'number', value: (pm[key] === undefined || pm[key] === null ? '' : pm[key]),
-          placeholder: 'مثال: ' + hint, style: 'width:110px',
-          onchange: function (e) {
+          placeholder: 'مثال: ' + hint, style: 'width:110px', 'data-fkey': 'money:' + key,
+          /* مفيش إعادة رسم هنا: إعادة الرسم وسط الكتابة بتشيل الخانة التانية اللي المستخدم رايحلها */
+          oninput: function (e) {
             var v = Number(e.target.value);
             if (!e.target.value || !(v > 0)) { delete pm[key]; } else { pm[key] = v; }
-            api.setSettings({ planMoney: pm });
-            toast(pm.traineeHour ? 'اتحفظ — الحساب شغال بالأرقام دي' : 'اتحفظ — الحساب متوقف لحد ما تكتب سعر الساعة');
-            render();
+            if (moneyCard._t) clearTimeout(moneyCard._t);
+            moneyCard._t = setTimeout(function () {
+              api.setSettings({ planMoney: pm });
+              toast(pm.traineeHour ? 'اتحفظ — الحساب شغال بالأرقام دي' : 'اتحفظ — الحساب متوقف لحد ما تكتب سعر الساعة');
+            }, 400);
           }
         })
       ]));
