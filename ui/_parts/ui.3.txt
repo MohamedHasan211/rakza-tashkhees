@@ -1,5 +1,6 @@
   function screenResult() {
     var rec = current();
+    var baCard = rec ? beforeAfterCard(rec) : null;
     var s = el('div', { class: 'screen' });
     s.appendChild(purposeLine('result'));
     s.appendChild(stepTimeLine('result'));
@@ -24,6 +25,7 @@
     var stage2 = Engine.designStage2(rec, template());
     var all = Engine.analyzeAll(state.clients, template());
 
+    if (baCard) s.appendChild(baCard);
     s.appendChild(el('div', { class: 'title-row' }, [
       el('div', { class: 'grow' }, [
         el('h1', { text: rec.name || 'بدون اسم' }),
@@ -559,6 +561,41 @@
       el: el, api: api, toast: toast, ar: ar, fmtDate: fmtDate, nowISO: nowISO,
       saveNow: saveNow, render: render, state: state
     }).correctionsCard(rec);
+  }
+
+  /* قبل/بعد بالأرقام جنب بعض: من التشخيصين المحفوظين، مش من كلام */
+  function beforeAfterCard(rec) {
+    var H = window.RakzaHistory;
+    if (!H) return el('span');
+    var cmp = H.compare((rec && rec.diagnoses) || []);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'قبل / بعد بالأرقام' }),
+      el('p', { class: 'hint', text: 'الرقمين من تشخيصين محفوظين لنفس العميل. مفيش تقدير ولا رقم من عندنا — اللي مش متقاس مكتوب جنبه «مفيش».' })
+    ]);
+    if (!cmp.ok) {
+      card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'مفيش مقارنة' }),
+        el('div', { text: cmp.why })
+      ]));
+      return card;
+    }
+    var tbl = el('table', { class: 'ba-table', style: 'width:100%;border-collapse:collapse;margin-top:8px;font-size:13px' });
+    var head = el('tr');
+    ['البند', 'قبل', 'بعد', 'الاتجاه'].forEach(function (t) {
+      head.appendChild(el('th', { style: 'text-align:right;padding:6px;border-bottom:1px solid var(--line)', text: t }));
+    });
+    tbl.appendChild(head);
+    (cmp.rows || []).forEach(function (r) {
+      var tr = el('tr');
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line)', text: r.label }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line);font-weight:700', text: (r.before === null || r.before === undefined) ? 'مفيش' : ar(r.before) }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line);font-weight:700', text: (r.after === null || r.after === undefined) ? 'مفيش' : ar(r.after) }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line)', text: (H.TREND_AR && H.TREND_AR[r.trend]) || '—' }));
+      tbl.appendChild(tr);
+    });
+    card.appendChild(tbl);
+    card.appendChild(el('p', { class: 'hint', text: 'اتحسن ' + ar(cmp.better) + ' · نزل ' + ar(cmp.worse) + ' · وقف ' + ar(cmp.flat) + ' · من ' + fmtDate(cmp.from) + ' لـ' + fmtDate(cmp.to) }));
+    return card;
   }
 
   /* ---------------- متابعة الـ٣ شهور ---------------- */
@@ -1477,14 +1514,4 @@
       c.appendChild(el('p', { class: 'hint', text: 'الاختيار بإيدك: البرنامج مش بيبدّل الموديل لوحده بعد المقارنة.' }));
     }
     return c;
-  }
-  function llmChoose(fileName) {
-    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
-    llmHashPct = 1; render();
-    api.llm.chooseModel(fileName).then(function (r) {
-      llmHashPct = 0;
-      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
-      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
-      render();
-    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
   }
