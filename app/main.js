@@ -466,6 +466,13 @@ const PACK_PUB_B64 = 'MCowBQYDK2VwAyEAxpSg/+FCmwPAne3I/kaD/SOAWlcvwIlqGaiWM1yIyG
 const PACK_PUB = crypto.createPublicKey({ key: Buffer.from(PACK_PUB_B64, 'base64'), format: 'der', type: 'spki' });
 const PACKS_DIR = path.join(USER_DIR, 'packs');
 
+/* بصمة النص بعد تطبيع نهايات الأسطر: git على ويندوز بيحوّل الملف لـ CRLF وقت الـcheckout،
+   والبصمة لازم تفضل نفس البصمة اللي اتوقّعت من ملف بنهايات LF. أي ملف نصي بيتحسب عليه بصمة يمرّ من هنا. */
+function sha256Text(buf) {
+  const norm = Buffer.from(Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || '')).toString('utf8').replace(/\r\n/g, '\n');
+  return crypto.createHash('sha256').update(Buffer.from(norm, 'utf8')).digest('hex');
+}
+
 function readPackFrom(dir) {
   const rulesPath = path.join(dir, 'rules.js');
   const manPath = path.join(dir, 'pack.json');
@@ -476,7 +483,7 @@ function readPackFrom(dir) {
   if (!src || !man) {
     return { ok: false, reason: 'missing', version: null, hashOk: false, sigOk: false };
   }
-  const sha = crypto.createHash('sha256').update(src).digest('hex');
+  const sha = sha256Text(src);
   const hashOk = man.sha256 === sha;
   let sigOk = false;
   try {
