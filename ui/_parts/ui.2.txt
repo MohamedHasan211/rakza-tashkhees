@@ -1,22 +1,3 @@
-  function approveForm() {
-    var d = state.design;
-    if (!d.last || !d.last.template) { toast('مفيش فورم معتمد'); return; }
-    state.template = clone(d.last.template);
-    var rec = {
-      id: uid('client'), name: '', phone: '', type: d.type || '',
-      answers: {}, createdAt: nowISO(), updatedAt: nowISO()
-    };
-    state.clients.push(rec);
-    currentId = rec.id;
-    saveNow();
-    view = 'answers';
-    render();
-    toast('الفورم معتمد، ابدأ الإجابات');
-  }
-
-  /* ---------------- ٥. الاختبار المخصصّ ---------------- */
-  var testDraft = null; /* {clientId, test, answers, score} */
-  var mapDraft = null; /* {recId, formId, items, resp, picks} — شاشة مطابقة أسئلة الفورم */
 
   function testsOf(rec) {
     if (!Array.isArray(rec.tests)) rec.tests = [];
@@ -1339,7 +1320,7 @@
       if (sec.id === 'sec-client') return;
       var card = el('div', { class: 'card' }, [el('h2', { text: secTitle(sec.title) })]);
       if (sec.hint) card.appendChild(el('p', { class: 'hint', text: sec.hint }));
-      sec.questions.forEach(function (q) { card.appendChild(questionControl(rec, q, sec.hint)); });
+      sec.questions.forEach(function (q) { card.appendChild(questionControl(rec, q, sec.hint)); card.appendChild(qlogRow(q)); });
       grid.appendChild(card);
     });
     s.appendChild(grid);
@@ -1355,6 +1336,195 @@
     s.appendChild(bar);
 
     s.appendChild(stepNav('answers'));
+    mainEl.appendChild(s);
+  }
+
+  /* نتيجة كل سؤال بتتسجل من هنا على طول — نفس عدّاد qlog.js اللي بيقاعد السؤال بعد ٣ فشل من آخر ٥ */
+  function qlogRow(q) {
+    var Q = window.RakzaQlog;
+    if (!Q || !q || !q.id) return el('span');
+    var st = Q.status(state, q.id);
+    var row = el('div', { class: 'stepbar', style: 'margin:-4px 0 14px' });
+    row.appendChild(el('span', { class: 'tag', text: 'نتيجة السؤال' }));
+    [['answered', 'اتجاوب'], ['unclear', 'مش واضح'], ['skipped', 'اتخطى'], ['complaint', 'شكوى مباشرة']].forEach(function (p) {
+      row.appendChild(el('button', { class: 'pill' + (st.retired ? ' off' : ''), type: 'button', onclick: function () {
+        var r = Q.log(state, q.id, p[0], { at: nowISO() });
+        save(); render();
+        if (!r || !r.ok) { toast('مش قادر يسجل النتيجة'); return; }
+        toast(r.retired ? ('اتسجل — والسؤال اتقاعد: ' + r.reason) : 'اتسجل');
+      } }, [document.createTextNode(p[1])]));
+    });
+    row.appendChild(el('span', { class: 'hint', style: 'margin:0', text: st.line }));
+    return row;
+  }
+
+  /* ---------------- تقطيع الفيديو ---------------- */
+  var videoDraft = { file: null, info: null, busy: false, result: null, why: null, start: '', end: '' };
+  function screenVideo() {
+    var V = window.RakzaVideo;
+    var s = el('div', { class: 'screen' });
+    s.appendChild(el('h1', { text: 'تقطيع الفيديو' }));
+    s.appendChild(el('p', { class: 'hint', text: 'التقطيع بيشتغل على جهازك بـ ffmpeg اللي جوّه البرنامج. مفيش رفع ولا نت، والملف الأصلي ما بيتلمسش — المقطع بيتكتب في ملف جديد جنبه.' }));
+
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' });
+    card.appendChild(el('h2', { text: 'الملف' }));
+    var info = el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'الحالة' }),
+      el('div', { text: videoDraft.info ? (videoDraft.file.name + ' · ' + videoDraft.info.durationText + ' · ' + mbTxt(videoDraft.info.size) + (videoDraft.info.video ? (' · ' + videoDraft.info.video) : '')) : 'مفيش فيديو مختار' })
+    ]);
+    card.appendChild(info);
+    var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      if (!api.video) { toast('تقطيع الفيديو مش متاح في النسخة دي'); return; }
+      api.video.pick().then(function (f) {
+        if (!f) return;
+        videoDraft.file = f; videoDraft.info = null; videoDraft.result = null; videoDraft.why = null;
+        render();
+        api.video.probe(f.path).then(function (r) {
+          if (r && r.ok) { videoDraft.info = r.info; } else { videoDraft.why = (r && r.why) || 'الفحص مكملش'; }
+          render();
+        });
+      });
+    } }, [document.createTextNode('اختار فيديو')]));
+    card.appendChild(bar);
+    if (videoDraft.why) card.appendChild(el('p', { class: 'hint', text: videoDraft.why }));
+
+    if (videoDraft.info) {
+      var fStart = el('input', { class: 'inp', type: 'text', placeholder: 'مثال ١:٠٠', 'data-fkey': 'video:start', style: 'width:120px' });
+      fStart.value = videoDraft.start;
+      fStart.addEventListener('input', function () { videoDraft.start = fStart.value; });
+      var fEnd = el('input', { class: 'inp', type: 'text', placeholder: 'مثال ٢:٣٠', 'data-fkey': 'video:end', style: 'width:120px' });
+      fEnd.value = videoDraft.end;
+      fEnd.addEventListener('input', function () { videoDraft.end = fEnd.value; });
+      card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:10px' }, [
+        el('span', { class: 'tag', text: 'من' }), fStart,
+        el('span', { class: 'tag', text: 'إلى' }), fEnd,
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+          if (videoDraft.busy) return;
+          var chk = V ? V.checkRange({ start: videoDraft.start, end: videoDraft.end, duration: videoDraft.info.duration }) : { ok: true };
+          if (!chk.ok) { toast(chk.why); return; }
+          videoDraft.busy = true; videoDraft.result = null; render();
+          api.video.cut({ input: videoDraft.file.path, start: videoDraft.start, end: videoDraft.end, duration: videoDraft.info.duration })
+            .then(function (r) {
+              videoDraft.busy = false;
+              if (r && r.ok) { videoDraft.result = r; toast('اتقطع'); }
+              else { videoDraft.why = (r && r.why) || 'التقطيع مكملش'; toast('التقطيع مكملش'); }
+              render();
+            }, function () { videoDraft.busy = false; toast('التقطيع مكملش'); render(); });
+        } }, [document.createTextNode(videoDraft.busy ? 'بيقطع…' : 'اقطع')])
+      ]));
+      card.appendChild(el('p', { class: 'hint', text: 'المدة الكاملة ' + videoDraft.info.durationText + '. لو سبت الخانات فاضية مش هيقطع حاجة.' }));
+    }
+    if (videoDraft.result) {
+      var outBox = el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'المقطع' }),
+        el('div', { text: videoDraft.result.output + ' · ' + mbTxt(videoDraft.result.size) + ' · ' + (V ? V.fmtTime(videoDraft.result.length) : '') })
+      ]);
+      card.appendChild(outBox);
+      card.appendChild(el('div', { class: 'chips', style: 'margin-top:8px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () { if (api.video) api.video.reveal(videoDraft.result.output); } }, [document.createTextNode('افتح الفولدر')])
+      ]));
+    }
+    s.appendChild(card);
+    var back = el('div', { class: 'stepbar' });
+    back.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'home'; render(); } }, [document.createTextNode('العملاء')]));
+    s.appendChild(back);
+    mainEl.appendChild(s);
+  }
+
+  /* ---------------- مولّد البوستات ---------------- */
+  function screenPosts() {
+    var s = el('div', { class: 'screen' });
+    s.appendChild(el('h1', { text: 'مولّد البوستات' }));
+    s.appendChild(el('p', { class: 'hint', text: 'البوستات بتتكتب من التشخيصات: المحور اللي اتكرر بيطلع الأول، والأرقام من التشخيص نفسه. مفيش اسم عميل ولا سعر ولا وعد — وكل نص بيعدّي على نقطة العبور قبل ما يظهر.' }));
+    var P = window.RakzaPosts;
+    if (!P) { s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'المولّد مش محمّل' })])); mainEl.appendChild(s); return; }
+    var analyses = (state.clients || []).map(function (rec) {
+      var fresh = analysisOf(rec);
+      var saved = ((rec && rec.diagnoses) || []).slice(-1)[0];
+      var hasSignals = !!(fresh && (fresh.dims || []).some(function (d) { return (d.count || 0) > 0; }));
+      var useR = hasSignals ? fresh : ((saved && saved.R) ? saved.R : fresh);
+      return useR ? { analysis: useR } : null;
+    }).filter(Boolean);
+    var r = P.build({ analyses: analyses, limit: 4 });
+    if (!r.posts.length) {
+      s.appendChild(el('div', { class: 'card' }, [
+        el('h2', { text: 'مفيش بوست لسه' }),
+        el('p', { class: 'hint', text: analyses.length ? 'التشخيصات اللي عندك مفيش فيها إشارات على محور معروف. كمّل تشخيص واحد للإجابات الأول.' : 'محتاج تشخيص واحد على الأقل فيه إجابات عشان البوست يتكتب من أرقامه.' })
+      ]));
+    }
+    r.posts.forEach(function (post) {
+      var card = el('div', { class: 'card', 'data-no-i18n': '1' });
+      card.appendChild(el('h2', { text: post.title }));
+      card.appendChild(el('p', { class: 'hint', text: 'المحور: ' + post.dimName + ' · ظهر في ' + ar(post.clients) + ' تشخيص · ' + ar(post.signals) + ' إشارة' }));
+      if (post.blocked && post.blocked.length) {
+        card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+          el('div', { class: 'qhelp-head', text: 'مش قابل للنشر' }),
+          el('div', { text: 'نقطة العبور رفضت النص: ' + post.blocked.join('، ') })
+        ]));
+        s.appendChild(card);
+        return;
+      }
+      card.appendChild(el('pre', { class: 'report-pre', text: post.body }));
+      card.appendChild(el('div', { class: 'chips', style: 'margin-top:8px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () {
+          var txt = post.title + '\n\n' + post.body;
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { toast('البوست اتنسخ'); }, function () { toast('مش قادر ينسخ'); });
+          else toast('مش قادر ينسخ');
+        } }, [document.createTextNode('انسخ البوست')])
+      ]));
+      s.appendChild(card);
+    });
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'home'; render(); } }, [document.createTextNode('العملاء')]));
+    s.appendChild(bar);
+    mainEl.appendChild(s);
+  }
+
+  /* ---------------- أرشيف الفويس نوت ---------------- */
+  function screenVoices() {
+    var s = el('div', { class: 'screen' });
+    s.appendChild(el('h1', { text: 'أرشيف الفويس نوت' }));
+    s.appendChild(el('p', { class: 'hint', text: 'كل فويس اتسجل على عميل، في مكان واحد. الفويس اللي على السؤال نفسه والنص اللي طلع منه — من غير ما تفتح كل عميل لوحده.' }));
+    var count = 0;
+    (state.clients || []).forEach(function (rec) {
+      var v = rec.voice || {};
+      var items = [];
+      if (v.note && (v.note.text || v.note.audioSec)) items.push({ qid: null, label: 'فويس العميل (ملاحظة عامة)', info: v.note });
+      Object.keys(v.byQuestion || {}).forEach(function (qid) {
+        var info = v.byQuestion[qid];
+        if (!info) return;
+        var q = findQuestion(qid);
+        items.push({ qid: qid, label: q ? qText(q) : ('سؤال محذوف (' + ar(qid) + ')'), info: info });
+      });
+      if (!items.length) return;
+      count += items.length;
+      var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: rec.name || 'عميل من غير اسم' }),
+        el('p', { class: 'hint', text: ar(items.length) + ' فويس · آخر تعديل ' + (rec.updatedAt ? fmtDate(rec.updatedAt) : 'مش معروف') })
+      ]);
+      items.forEach(function (it) {
+        var box = el('div', { style: 'margin-top:10px;padding-top:10px;border-top:1px solid var(--line)' });
+        box.appendChild(el('div', { style: 'font-size:13px;font-weight:700', text: it.label }));
+        if (it.info.text) box.appendChild(el('div', { style: 'font-size:13px;margin-top:4px', text: it.info.text }));
+        var meta = [];
+        if (it.info.audioSec) meta.push('مدة الصوت ' + mmss(it.info.audioSec * 1000));
+        if (it.info.at) meta.push(fmtDate(it.info.at));
+        if (it.info.applied) meta.push('اتطبق على الفورم');
+        if (meta.length) box.appendChild(el('div', { class: 'hint', text: meta.join(' · ') }));
+        if (it.info.audio) {
+          box.appendChild(el('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: function () {
+            try { new Audio(it.info.audio).play(); } catch (e) { toast('مش قادر يشغل الصوت'); }
+          } }, [document.createTextNode('شغّل الصوت')]));
+        }
+        card.appendChild(box);
+      });
+      s.appendChild(card);
+    });
+    if (!count) s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'مفيش فويس محفوظ' }), el('p', { class: 'hint', text: 'أول ما تسجل فويس على عميل، هيظهر هنا.' })]));
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'home'; render(); } }, [document.createTextNode('العملاء')]));
+    s.appendChild(bar);
     mainEl.appendChild(s);
   }
 
