@@ -639,40 +639,36 @@ window.RakzaEngine = (function () {
 
     function a(id) { var v = answers[id]; return Array.isArray(v) ? v.join(' ') : String(v === undefined || v === null ? '' : v); }
 
-    if (a('q_offer_price_vs') === 'أغلى' || a('q_offer_objection') === 'بقلل السعر') {
-      flags.push({ code: 'price_pressure', sev: 3, text: 'السعر داخل في المشكلة، والرد على الاعتراض خصم. التدريب لازم يلمس بناء القيمة قبل أي حاجة.' });
-    }
-    if (a('q_proc_followup_when') === 'مفيش متابعة' || a('q_proc_followup_who') === 'مفيش حد') {
-      flags.push({ code: 'no_followup', sev: 3, text: 'مفيش متابعة بعد عرض السعر. ده أرخص تغيير في المسار كله.' });
-    }
-    if (a('q_proc_win') === '١ – ٢') {
-      flags.push({ code: 'low_win', sev: 3, text: 'نسبة الفوز ١٠–٢٠٪. المشكلة في التأهيل أو في العرض مش في عدد العملاء.' });
-    }
-    if (a('q_team_turnover') === '٣ – ٥' || a('q_team_turnover') === 'أكثر من ٥' || a('t_small_turnover') === '٣ – ٥' || a('t_small_turnover') === 'أكثر من ٥') {
-      flags.push({ code: 'turnover', sev: 2, text: 'دوران عالي في الفريق. أي تدريب محتاج يتوثق قبل ما الناس تمشي.' });
-    }
-    if (a('q_team_training') === 'لا') {
-      flags.push({ code: 'no_training', sev: 1, text: 'مفيش تدريب قبل كده. الأساسيات هتفرق بسرعة.' });
+    /* كل إشارة لازم تكون معاها الإجابة اللي طلّعتها: من غير إجابة، مفيش إشارة */
+    function fire(code, sev, text, triggers) {
+      for (var i = 0; i < triggers.length; i++) {
+        var q = triggers[i][0], want = triggers[i][1];
+        if (a(q) === want) { flags.push({ code: code, sev: sev, text: text, from: { q: q, value: want } }); return true; }
+      }
+      return false;
     }
 
-    if (a('q_team_who') === 'أنا لوحدي') {
-      flags.push({ code: 'owner_sells', sev: 2, text: 'صاحب الشغل هو اللي بيبيع لوحده. التدريب لازم يبني مندوب مش يعلّم المالك بس.' });
-    }
-    if (a('q_buyer_concentration') === 'أكثر من ٥٠٪' || a('q_buyer_concentration') === 'عندي عميل واحد بس' || a('t_free_concentration') === '٥٠ – ٧٥٪' || a('t_free_concentration') === 'أكثر من ٧٥٪') {
-      flags.push({ code: 'concentration', sev: 3, text: 'دخل مركّز في عميل واحد. ده خطر وجودي مش مشكلة بيع.' });
-    }
-    if (a('q_money_target') === 'مش محدد') {
-      flags.push({ code: 'no_target', sev: 2, text: 'مفيش هدف رقمي. مفيش طريقة نقيس بيها نجاح التدريب.' });
-    }
-    if (a('q_prob_shape') === 'مفيش نظام خالص') {
-      flags.push({ code: 'no_system', sev: 2, text: 'مفيش نظام بيع. التدريب لوحده مش هيحل ده، محتاج إجراءات مكتوبة.' });
-    }
-    if (a('learn_motivation_source') === 'مديري' || a('learn_motivation_source') === 'صاحب الشغل') {
-      flags.push({ code: 'external_motivation', sev: 2, text: 'التدريب جاي من فوق. دافع المتدرب نفسه لازم يتظبط قبل المحتوى.' });
-    }
-    if (a('learn_obstacles') === 'مفيش وقت' || a('learn_obstacles') === 'ضغط الشغل اليومي') {
-      flags.push({ code: 'no_time', sev: 2, text: 'الوقت هو العائق الأول. الجلسات لازم تبقى قصيرة ومتقطعة.' });
-    }
+    /* السعر الغالي والخصم حالتين مختلفين: كل واحدة إشارة لوحدها، وكل واحدة سؤالها مختلف */
+    fire('price_higher', 3, 'سعرك أغلى من المنافس. التدريب لازم يبني القيمة قبل ما السعر يتكلم.',
+      [['q_offer_price_vs', 'أغلى']]);
+    fire('discounting', 3, 'الرد على الاعتراض خصم. كل خصم بيدفع العميل يطلب تاني.',
+      [['q_offer_objection', 'بقلل السعر']]);
+    fire('no_followup', 3, 'مفيش متابعة بعد عرض السعر. ده أرخص تغيير في المسار كله.',
+      [['q_proc_followup_when', 'مفيش متابعة'], ['q_proc_followup_who', 'مفيش حد']]);
+    fire('low_win', 3, 'نسبة الفوز ١٠–٢٠٪. المشكلة في التأهيل أو في العرض مش في عدد العملاء.', [['q_proc_win', '١ – ٢']]);
+    fire('turnover', 2, 'دوران عالي في الفريق. أي تدريب محتاج يتوثق قبل ما الناس تمشي.',
+      [['q_team_turnover', '٣ – ٥'], ['q_team_turnover', 'أكثر من ٥'], ['t_small_turnover', '٣ – ٥'], ['t_small_turnover', 'أكثر من ٥']]);
+    fire('no_training', 1, 'مفيش تدريب قبل كده. الأساسيات هتفرق بسرعة.', [['q_team_training', 'لا']]);
+
+    fire('owner_sells', 2, 'صاحب الشغل هو اللي بيبيع لوحده. التدريب لازم يبني مندوب مش يعلّم المالك بس.', [['q_team_who', 'أنا لوحدي']]);
+    fire('concentration', 3, 'دخل مركّز في عميل واحد. ده خطر وجودي مش مشكلة بيع.',
+      [['q_buyer_concentration', 'أكثر من ٥٠٪'], ['q_buyer_concentration', 'عندي عميل واحد بس'], ['t_free_concentration', '٥٠ – ٧٥٪'], ['t_free_concentration', 'أكثر من ٧٥٪']]);
+    fire('no_target', 2, 'مفيش هدف رقمي. مفيش طريقة نقيس بيها نجاح التدريب.', [['q_money_target', 'مش محدد']]);
+    fire('no_system', 2, 'مفيش نظام بيع. التدريب لوحده مش هيحل ده، محتاج إجراءات مكتوبة.', [['q_prob_shape', 'مفيش نظام خالص']]);
+    fire('external_motivation', 2, 'التدريب جاي من فوق. دافع المتدرب نفسه لازم يتظبط قبل المحتوى.',
+      [['learn_motivation_source', 'مديري'], ['learn_motivation_source', 'صاحب الشغل']]);
+    fire('no_time', 2, 'الوقت هو العائق الأول. الجلسات لازم تبقى قصيرة ومتقطعة.',
+      [['learn_obstacles', 'مفيش وقت'], ['learn_obstacles', 'ضغط الشغل اليومي']]);
 
     var dims = {};
     DIMENSIONS.forEach(function (d) {
@@ -709,47 +705,83 @@ window.RakzaEngine = (function () {
     };
   }
 
-  /* ---------------- أسئلة المرحلة التانية: فويس نوت طويل ---------------- */
+  /* ---------------- أسئلة المرحلة التانية: فويس نوت طويل ----------------
+     كل سؤال هنا مابيتنشرش غير لو فيه كلام من العميل نفسه يختاره:
+     - إما إشارة (flag) طلعت من إجابة محددة، والسؤال بياخد الإجابة دي كاقتباس
+     - أو إجابة واحدة على الأقل من أسئلته (from) متسجلة، والسؤال بيقتبسها
+     مفيش كلام = مفيش سؤال. والسؤال بيتبني حوالين كلامه هو، مش حوالين قالب جاهز. */
   var STAGE2 = [
-    { dim: 'process', flag: 'no_followup', q: 'امشي معايا في آخر ٣ صفقات اتأخرت: العميل كان واقف في أنهي خطوة، ومين كان المفروض يتحرك، وإيه اللي حصل فعلاً؟' },
-    { dim: 'process', flag: null, q: 'اتكلم ٣ دقايق عن مسار الصفقة عندكم من أول لمسة لحد الفلوس، بمثال حقيقي.' },
-    { dim: 'offer', flag: 'price_pressure', q: 'احكيلي آخر مرة العميل قال «غالي»: إيه اللي قلته بالحرف، وإيه اللي رد عليه؟' },
-    { dim: 'offer', flag: null, q: 'إيه أقوى حجة عندكم بتبني قيمة المنتج، وليه مش بتتقال كل مرة؟' },
-    { dim: 'team', flag: 'owner_sells', q: 'لما بتسيب الصفقة لمندوب لوحده، إيه أول حاجة بتختلف عن طريقة شغلك إنت؟' },
-    { dim: 'team', flag: 'turnover', q: 'احكيلي عن آخر مندوب مشي: كان شغال إزاي، وإيه اللي اتغير بعد ما مشي؟' },
-    { dim: 'problem', flag: 'no_target', q: 'لو حطينا رقم لنجاح التدريب، إيه الرقم اللي إنت نفسك تشوفه بعد ٣ شهور؟' },
-    { dim: 'problem', flag: null, q: 'أوصفلي المشكلة بمثال واحد حصل الشهر ده: الموقف، كلام العميل، اللي عملتوه، والنتيجة.' },
-    { dim: 'buyer', flag: 'concentration', q: 'أكبر عميل عندك: إزاي بدأ، وإيه اللي ممكن يحصل لو مشي؟' },
-    { dim: 'money', flag: null, q: 'اقرالي الأرقام اللي في دماغك: مبيعات الشهر، عدد الصفقات، ونسبة اللي بيدفعوا. تقريبي مش مشكلة.' },
-    { dim: 'learner', flag: 'external_motivation', q: 'مين طلب التدريب، وإنت شخصياً عايز تطلع منه بإيه؟' },
-    { dim: 'learner', flag: 'no_time', q: 'إزاي أسبوعك بيمشي فعلاً؟ إمتى بتبقى فاضي وقادر تركز؟' }
+    { dim: 'process', flag: 'no_followup', from: ['q_proc_followup_when', 'q_proc_followup_who'],
+      asks: 'امشي معايا في آخر ٣ صفقات اتأخرت: العميل كان واقف في أنهي خطوة، ومين كان المفروض يتحرك، وإيه اللي حصل فعلاً؟' },
+    { dim: 'offer', flag: 'price_higher', from: ['q_offer_price_vs'],
+      asks: 'احكيلي آخر مرة العميل قال «غالي»: إيه اللي قلته بالحرف، وإيه اللي رد عليه؟' },
+    { dim: 'offer', flag: 'discounting', from: ['q_offer_objection'],
+      asks: 'آخر مرة نزّلت السعر: إيه اللي كان في العرض قبل الخصم، وإيه اللي العميل قاله بعد ما نزّلت؟' },
+    { dim: 'team', flag: 'owner_sells', from: ['q_team_who'],
+      asks: 'لما بتسيب الصفقة لمندوب لوحده، إيه أول حاجة بتختلف عن طريقة شغلك إنت؟' },
+    { dim: 'team', flag: 'turnover', from: ['q_team_turnover', 't_small_turnover'],
+      asks: 'احكيلي عن آخر مندوب مشي: كان شغال إزاي، وإيه اللي اتغير بعد ما مشي؟' },
+    { dim: 'problem', flag: 'no_target', from: ['q_money_target'],
+      asks: 'لو حطينا رقم لنجاح التدريب، إيه الرقم اللي إنت نفسك تشوفه بعد ٣ شهور؟' },
+    { dim: 'buyer', flag: 'concentration', from: ['q_buyer_concentration', 't_free_concentration'],
+      asks: 'أكبر عميل عندك: إزاي بدأ، وإيه اللي ممكن يحصل لو مشي؟' },
+    { dim: 'learner', flag: 'external_motivation', from: ['learn_motivation_source'],
+      asks: 'مين طلب التدريب، وإنت شخصياً عايز تطلع منه بإيه؟' },
+    { dim: 'learner', flag: 'no_time', from: ['learn_obstacles'],
+      asks: 'إزاي أسبوعك بيمشي فعلاً؟ إمتى بتبقى فاضي وقادر تركز؟' }
   ];
 
   function designStage2(rec, template) {
     var analysis = analyzeClient(rec, template);
-    var codes = {};
-    analysis.flags.forEach(function (f) { codes[f.code] = true; });
-    var scored = STAGE2.map(function (s) {
-      var score = 0;
-      if (s.flag && codes[s.flag]) score += 3;
-      return { item: s, score: score };
-    }).sort(function (a, b) { return b.score - a.score; });
-    /* مفيش إشارة = مفيش سؤال. السؤال الثابت مايتنشرش من غير حاجة في إجاباته تختاره. */
-    var fired = scored.filter(function (s) { return s.score > 0; });
-    if (!fired.length) {
+    var byCode = {};
+    analysis.flags.forEach(function (f) { if (f.from) byCode[f.code] = f; });
+    var answers = (rec && rec.answers) || {};
+    function val(id) {
+      var v = answers[id];
+      if (v === undefined || v === null) return '';
+      if (Array.isArray(v)) return v.filter(function (x) { return String(x).trim(); }).join('، ');
+      return String(v).trim();
+    }
+
+    var picked = [];
+    STAGE2.forEach(function (s) {
+      /* الشرط: إشارة طلعت من إجابة محددة. مفيش إشارة = مفيش سؤال، حتى لو فيه إجابات */
+      var f = byCode[s.flag];
+      if (!f) return;
+      var src = (f.from && val(f.from.q)) ? { q: f.from.q, value: val(f.from.q) } : null;
+      if (!src) {
+        for (var i = 0; i < (s.from || []).length; i++) {
+          if (val(s.from[i])) { src = { q: s.from[i], value: val(s.from[i]) }; break; }
+        }
+      }
+      if (!src) return;                     /* إشارة من غير كلام محفوظ = مفيش سؤال */
+      picked.push({ item: s, from: src, score: 3 });
+    });
+
+    if (!picked.length) {
       var none = [];
-      none.reason = 'مفيش ولا إشارة طلعت من إجاباته، فمفيش سؤال مرحلة تانية يتكتب. رجع للفورم والإجابات.';
+      none.reason = 'مفيش ولا إجابة من كلامه تختار سؤال مرحلة تانية. املا الإجابات الأول.';
       none.droppedNoPurpose = [];
       return none;
     }
-    var out = fired.slice(0, 8).map(function (s, i) {
-      return { n: i + 1, question: s.item.q, why: 'متولّد من إشارة في إجاباته', flag: s.item.flag || null };
+    picked.sort(function (a, b) { return b.score - a.score; });
+
+    var out = picked.slice(0, 8).map(function (s, i) {
+      return {
+        n: i + 1,
+        asks: s.item.asks,
+        question: 'إنت قلت «' + s.from.value + '» — ' + s.item.asks,
+        why: 'من إجابتك: «' + s.from.value + '»',
+        pickedBy: [s.from.value],
+        from: s.from,
+        flag: s.item.flag || null
+      };
     });
     /* نفس قاعدة الفورم: بند من غير غرض مسجل مايدخلش الاختبار النصفي */
     var dropped = [];
     if (window.RakzaPurpose) {
       out = out.filter(function (x) {
-        var r = window.RakzaPurpose.check(x.question);
+        var r = window.RakzaPurpose.check(x.asks || x.question);
         if (r.ok) { x.purpose = r.purpose; return true; }
         dropped.push({ text: x.question, why: r.why });
         return false;
