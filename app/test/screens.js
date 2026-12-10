@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = P.root;
 const ELECTRON = process.env.RAKZA_ELECTRON || path.join(os.homedir(), 'rk', 'node_modules', '.bin', 'electron');
 if (!fs.existsSync(ELECTRON)) {
   console.log('screens.js: إلكترون مش موجود على الجهاز ده (' + ELECTRON + ') — الاختبار ده بيتشغّل على جهاز التطوير بس.');
