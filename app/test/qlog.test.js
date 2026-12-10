@@ -1,10 +1,11 @@
 /* اختبار سجل الأسئلة والتقاعد التلقائي */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const ctx = { window: {}, console: console };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'qlog.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(P.uiDir, 'qlog.js'), 'utf8'), ctx);
 const Q = ctx.window.RakzaQlog;
 
 let pass = 0, fail = 0;
