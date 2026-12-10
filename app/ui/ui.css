@@ -375,4 +375,6 @@ html[dir="ltr"] .steps { flex-direction: row; }
 select.inp{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;min-width:220px}
 
 /* الشريط اللاصق مبيغطيش آخر سؤال: مساحة تحته بنفس ارتفاعه */
-.screen:has(.stepbar){padding-bottom:132px}
+/* الشريط السفلي ثابت، فلازم مساحة تحته تكفي إن آخر كارت (زي فورم سجل التقدم) يبان كامل */
+.screen:has(.stepbar){padding-bottom:190px}
+.screen:has(.stepbar) > .card:last-of-type{margin-bottom:24px}
