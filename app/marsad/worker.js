@@ -202,13 +202,8 @@ async function processJob(job) {
       res.reasons = ['نسخة منسوخة من مصدر موجود (' + blockedUrls[0] + ') — مصدر واحد مش اتنين'];
     }
     decisionLog.push({ scene: s.id, start: s.start, end: s.end, text: text.slice(0, 200), state: res.state, reasons: res.reasons, independence: res.independence });
-    if (res.state === 'accepted' || res.state === 'escalate') {
-      store.addItem({
-        jobId: job.id, source: url, sceneId: s.id, start: s.start, end: s.end,
-        quote: text.slice(0, 400), transcript: s.transcript, ocr: s.ocr,
-        state: res.state, reasons: res.reasons, corroborators: res.corroborators || []
-      });
-    }
+    /* مكتبة مرصد اتشالت: مفيش حد في التطبيق بيقراها، فكتابتها كانت ديكور.
+       القرار نفسه محفوظ في gate.json (decisionLog) وسجل المصادر. */
     registry.push({ id: cand.id, url: url, author: cand.author, text: text, jobId: job.id, sceneId: s.id, state: res.state });
     if (res.state === 'rejected' && blockedUrls.length) registry.pop();   // النسخة المنسوخة مش بتضيف حاجة للمصادر
   });
