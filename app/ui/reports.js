@@ -61,6 +61,13 @@ window.RakzaReports = (function () {
   /* توقيت الفويس نوت اللي جت منه الإجابة، لو محفوظ مع العميل */
   var AR_D = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   function arNum(n) { return String(n).replace(/[0-9]/g, function (d) { return AR_D[+d]; }); }
+  var AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  /* تاريخ للعميل بالعربي: ١٠ ديسمبر ٢٠٢٦ — مفيش أرقام لاتينية في ورقة بتطلع بره */
+  function dateAr(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').slice(0, 10));
+    if (!m) return String(iso || '');
+    return arNum(+m[3]) + ' ' + AR_MONTHS[+m[2] - 1] + ' ' + arNum(+m[1]);
+  }
   function mmssTxt(ms) {
     var sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
     return arNum(Math.floor(sec / 60)) + ':' + arNum(('0' + (sec % 60)).slice(-2));
@@ -213,7 +220,7 @@ window.RakzaReports = (function () {
   function internalText(rep) {
     var out = [];
     out.push(rep.brand + ' — تقرير داخلي');
-    out.push(rep.clientName + ' · ' + rep.date);
+    out.push(rep.clientName + ' · ' + dateAr(rep.date));
     out.push('مكتبة القواعد ' + rep.pack.version + ' · ' + rep.pack.date + ' · ' + rep.pack.rules + ' قاعدة');
     if (rep.methods) {
       var names = Object.keys(rep.methods);
@@ -337,7 +344,7 @@ window.RakzaReports = (function () {
   function clientText(rep) {
     var out = [];
     out.push(rep.brand);
-    out.push(rep.clientName + ' · ' + rep.date);
+    out.push(rep.clientName + ' · ' + dateAr(rep.date));
     out.push('');
     if (rep.goal) out.push('الهدف اللي كتبته: ' + rep.goal);
     out.push('');
@@ -390,7 +397,7 @@ window.RakzaReports = (function () {
 
     body.push('<section class="meta">');
     body.push('<div><b>العميل:</b> ' + esc(rep.clientName || '') + '</div>');
-    body.push('<div><b>التاريخ:</b> ' + esc(rep.date || '') + '</div>');
+    body.push('<div><b>التاريخ:</b> ' + esc(dateAr(rep.date)) + '</div>');
     if (!isClient) body.push('<div><b>مكتبة القواعد:</b> ' + esc(rep.pack.version) + ' · ' + esc(rep.pack.date) + ' · ' + esc(fmt('n', rep.pack.rules)) + ' قاعدة</div>');
     body.push('</section>');
 
@@ -472,7 +479,7 @@ window.RakzaReports = (function () {
 
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' +
       body.join('') +
-      '<footer><span>' + esc(rep.brand) + ' · ' + esc(rep.clientName || '') + '</span><span>' + esc(rep.date || '') + '</span></footer>' +
+      '<footer><span>' + esc(rep.brand) + ' · ' + esc(rep.clientName || '') + '</span><span>' + esc(dateAr(rep.date)) + '</span></footer>' +
       '</body></html>';
   }
 
