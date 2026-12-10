@@ -29,7 +29,7 @@ const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
 
 const UI_DIR = path.join(__dirname, 'ui');
-const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'theme.css', 'theme.js', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'purpose.js', 'definition.js', 'script.js', 'gender.js', 'pack.json'];
+const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'theme.css', 'theme.js', 'gates.js', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'purpose.js', 'definition.js', 'script.js', 'gender.js', 'pack.json'];
 let uiProblems = [];
 
 function esc(t) {
@@ -1339,4 +1339,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-  }
+}
