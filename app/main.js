@@ -329,6 +329,50 @@ ipcMain.handle('whisper:ensure-model', async function (evt, name) {
   }
 });
 
+/* توقيت "HH:MM:SS,mmm" بالميلي ثانية */
+function tsToMs(v) {
+  const m = String(v || '').match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+  if (!m) return null;
+  return ((+m[1] * 3600) + (+m[2] * 60) + (+m[3])) * 1000 + (+m[4]);
+}
+
+/* مقاطع التحويل من JSON بتاع whisper.cpp: كل مقطع له from/to وتكست.
+   بنقرا أكتر من شكل ممكن، ولو الشكل مش معروف بنرجع فاضي (والواجهة بتقول إن التوقيت مش متاح). */
+function parseJsonSegments(file) {
+  let j = null;
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return []; }
+  const arr = (j && (j.transcription || j.segments || (j.result && (j.result.transcription || j.result.segments)))) || [];
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  arr.forEach(function (seg) {
+    if (!seg) return;
+    let from = null, to = null;
+    if (seg.offsets && seg.offsets.from !== undefined) { from = Number(seg.offsets.from); to = Number(seg.offsets.to); }
+    else if (seg.timestamps) { from = tsToMs(seg.timestamps.from); to = tsToMs(seg.timestamps.to); }
+    const text = String(seg.text || seg.content || '').replace(/\s+/g, ' ').trim();
+    if (text && from !== null && !isNaN(from)) out.push({ from: Math.round(from), to: Math.round(isNaN(to) || to === null ? from : to), text: text });
+  });
+  return out;
+}
+
+/* احتياطي: SRT. بيشتغل مع أي نسخة whisper بترجع ترجمة موقوتة. */
+function parseSrtSegments(file) {
+  let s = '';
+  try { s = fs.readFileSync(file, 'utf8'); } catch (e) { return []; }
+  const out = [];
+  s.split(/\r?\n\r?\n/).forEach(function (block) {
+    const lines = block.split(/\r?\n/).filter(function (l) { return l.trim(); });
+    const ti = lines.findIndex(function (l) { return l.indexOf('-->') > 0; });
+    if (ti < 0) return;
+    const m = lines[ti].match(/(\d+:\d+:\d+[,.]\d+)\s*-->\s*(\d+:\d+:\d+[,.]\d+)/);
+    if (!m) return;
+    const from = tsToMs(m[1]), to = tsToMs(m[2]);
+    const text = lines.slice(ti + 1).join(' ').replace(/\s+/g, ' ').trim();
+    if (text && from !== null) out.push({ from: from, to: to === null ? from : to, text: text });
+  });
+  return out;
+}
+
 ipcMain.handle('whisper:transcribe', function (evt, opts) {
   const key = MODELS[opts && opts.model] ? opts.model : 'medium';
   const wav = opts && opts.wavPath;
@@ -344,7 +388,8 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
      على لابتوب ٤ أنوية / ٨ خيوط ده بيقلل الوقت لحوالي النص. */
   const cores = (os.cpus() || []).length || 4;
   const nThreads = Math.max(1, Math.min(8, cores));
-  const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-t', String(nThreads), '-otxt', '-of', outBase, '-nt', '--no-prints'];
+  /* -otxt للنص الكامل، و -oj و -osrt للمقاطع الموقوتة (كل رقم لازم يبقى جنبه توقيته والجملة اللي اتقالت) */
+  const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-t', String(nThreads), '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
   const startedAt = Date.now();
   /* طول الصوت: الملف WAV ١٦ كيلو هرتز، قناة واحدة، ١٦ بت = ٣٢٠٠٠ بايت في الثانية */
   let audioSec = 0;
@@ -383,9 +428,11 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
         return resolve({ ok: false, error: err });
       }
       const ms = Date.now() - startedAt;
-      log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + ')');
-      resolve({ ok: true, text: text.trim(), ms: ms, audioSec: audioSec, threads: nThreads, model: key });
-      try { fs.unlinkSync(wav); fs.unlinkSync(txt); } catch (e) {}
+      let segs = parseJsonSegments(outBase + '.json');
+      if (!segs.length) segs = parseSrtSegments(outBase + '.srt');
+      log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + '), segments=' + segs.length);
+      resolve({ ok: true, text: text.trim(), segs: segs, ms: ms, audioSec: audioSec, threads: nThreads, model: key });
+      try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
     });
   });
 });
@@ -1032,4 +1079,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+                                                              }
