@@ -73,6 +73,9 @@ jobs:
           Write-Host "All .ps1 and text files are UTF-8 with BOM."
 
       - name: Assemble ui.js from its parts
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
         run: |
           node build/assemble-ui.js
           node build/assemble-ui.js --check
