@@ -1,10 +1,11 @@
 /* اختبار عدّاد تصحيحات محمّد */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const ctx = { window: {}, console: console };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'corrections.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(P.uiDir, 'corrections.js'), 'utf8'), ctx);
 const C = ctx.window.RakzaCorrections;
 
 let pass = 0, fail = 0;
