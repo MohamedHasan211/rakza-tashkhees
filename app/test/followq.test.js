@@ -1,8 +1,10 @@
 /* followq.test.js — كل سؤال متابعة مبني على إجابة العميل ومقتبس منها، وبيسأل حاجة واحدة، و٣ بالكتير. */
+const P = require('./_paths');
+const path = require('path');
 'use strict';
 const assert = require('assert');
 global.window = {};
-require('../ui/followq.js');
+require(path.join(P.uiDir, 'followq.js'));
 const Q = window.RakzaFollowQ;
 let n = 0;
 function ok(c, m) { assert.ok(c, m); n++; }
@@ -33,11 +35,12 @@ ok(labeled[0].text.indexOf('q_proc_channels') < 0, 'مفتاح إنجليزي ظ
 const shapes = r.map(q => q.ask);
 ok(new Set(shapes).size === shapes.length, 'سؤالين بنفس الطلب');
 
-/* الحالات الفاضية */
+/* الحالات الفاضية: مفيش كلام من العميل = مفيش سؤال متابعة (السؤال العام الافتراضي اتشال) */
 const empty = Q.build({});
-ok(empty.length === 1 && empty[0].text.indexOf('آخر موقف') >= 0, 'الحالة الفاضية مش سؤال واحد محدد');
+ok(empty.length === 0, 'الحالة الفاضية طلّعت سؤال من غير كلام العميل: ' + JSON.stringify(empty.map(q => q.text)));
+ok(Q.build(null).length === 0, 'build(null) طلّع سؤال');
 const noValue = Q.build({ verdicts: [{ dim: 'process', evidence: [] }, { dim: 'offer' }] });
-ok(noValue.length === 1 && noValue[0].dim === null, 'إشارة من غير إجابة العميل طلّعت سؤال من غير اقتباس');
+ok(noValue.length === 0, 'إشارة من غير إجابة العميل طلّعت سؤال من غير اقتباس');
 
 /* التكرار: محور واحد مرتين = سؤال واحد */
 const dup = Q.build({ verdicts: [{ dim: 'money', evidence: [{ value: '١٠' }] }, { dim: 'money', evidence: [{ value: '٢٠' }] }] });
