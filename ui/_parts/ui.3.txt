@@ -937,7 +937,7 @@
     ]));
     if (sum.rows.length) {
       sum.rows.forEach(function (r) {
-        card.appendChild(el('div', { class: 'card', style: 'margin-top:8px;background:#fafafa', 'data-no-i18n': '1' }, [
+        card.appendChild(el('div', { class: 'card', style: 'margin-top:8px;background:var(--card-2)', 'data-no-i18n': '1' }, [
           el('div', { style: 'font-weight:600', text: qText(r.id) }),
           el('div', { class: 'hint', text: 'متقاعد: ' + (r.reason || '') + ' · اتسأل ' + ar(r.asked) + ' مرة' }),
           el('button', { class: 'btn', type: 'button', style: 'margin-top:6px', onclick: function () {
@@ -987,7 +987,7 @@
 
     state.trainers.forEach(function (t) {
       var st = T.status(t);
-      var box = el('div', { class: 'card', style: 'margin-top:10px;background:#fafafa', 'data-no-i18n': '1' }, [
+      var box = el('div', { class: 'card', style: 'margin-top:10px;background:var(--card-2)', 'data-no-i18n': '1' }, [
         el('div', { style: 'font-weight:600', text: t.name + (st.excluded ? ' — مش بيترشح' : '') }),
         el('div', { class: 'hint', text: st.line }),
         el('div', { class: 'hint', text: 'التخصصات: ' + (t.specialties.length ? t.specialties.map(function (x) { return (window.RakzaPlanFile ? RakzaPlanFile.dimAr(x) : x); }).join('، ') : 'مش محددة') })
@@ -1041,7 +1041,7 @@
     ]));
 
     pf.tracks.forEach(function (t) {
-      var box = el('div', { class: 'card', style: 'margin-top:10px;background:#fafafa', 'data-no-i18n': '1' }, [
+      var box = el('div', { class: 'card', style: 'margin-top:10px;background:var(--card-2)', 'data-no-i18n': '1' }, [
         el('h2', { text: t.name }),
         el('div', { text: PF.dtxt(t.days) + ' مكثفة × ' + PF.htxt(t.hoursPerDay) + ' في اليوم · البريك ' + PF.arN(t.breakMinutes) + ' دقيقة مش محسوب · إجمالي ' + PF.htxt(t.totalHours) + ' (' + PF.htxt(t.intensiveHours) + ' مكثفة + ' + PF.htxt(t.followUp.hours) + ' متابعة)' }),
         el('div', { text: 'نظري ' + PF.arN(t.theoryPct) + '٪ · عملي ' + PF.arN(t.practicePct) + '٪ · متابعة ' + PF.wtxt(t.followUp.weeks) + '، جلسة ' + PF.arN(t.followUp.minutesPerSession) + ' دقيقة' }),
@@ -1481,7 +1481,7 @@
     }
     if (llmCheck && llmCheck.state === 'changed') {
       var warn = el('div', { class: 'chips', style: 'margin:8px 0;flex-wrap:wrap' });
-      warn.appendChild(el('span', { class: 'pill', style: 'background:#7a1d1d;color:#fff', text: 'البصمة اتغيرت' }));
+      warn.appendChild(el('span', { class: 'pill', style: 'background:var(--danger);color:var(--on-accent)', text: 'البصمة اتغيرت' }));
       warn.appendChild(el('span', { class: 'grow', text: 'الملف اللي في الفولدر اتغير بعد ما اخترته (الحجم أو وقت التعديل مختلف، والبصمة الجديدة مش زي المحفوظة). مش هيشتغل غير لما تدوس «أكد إن ده الملف الصح».' }));
       warn.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmChoose(llmCheck.fileName); } }, [document.createTextNode('أكد إن ده الملف الصح')]));
       c.appendChild(warn);
@@ -1522,7 +1522,7 @@
       c.appendChild(el('h3', { text: 'نتيجة المقارنة' }));
       if (llmCmp.error) c.appendChild(el('p', { class: 'hint', text: llmCmp.error }));
       llmCmp.rows.forEach(function (r) {
-        var box = el('div', { style: 'margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:8px' });
+        var box = el('div', { style: 'margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px' });
         box.appendChild(el('div', { class: 'chips', style: 'flex-wrap:wrap' }, [
           el('span', { class: 'pill', dir: 'ltr', text: r.fileName }),
           el('span', { class: 'pill', text: fileSizeText(r.bytes) }),
