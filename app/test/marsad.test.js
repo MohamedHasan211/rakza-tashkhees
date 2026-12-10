@@ -4,7 +4,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Store } = require('../marsad/store.js');
+const P = require('./_paths');
+const path0 = require('path');
+const { Store } = require(path0.join(P.marsadDir, 'store.js'));
 
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
