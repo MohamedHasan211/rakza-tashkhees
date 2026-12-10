@@ -264,7 +264,10 @@ jobs:
           Start-Sleep -Seconds 25
           $tmp = Join-Path $env:RUNNER_TEMP 'install.ps1'
           gh release download ${{ inputs.version }} --repo ${{ github.repository }} --pattern install.ps1 --dir $env:RUNNER_TEMP --clobber
+          gh release download ${{ inputs.version }} --repo ${{ github.repository }} --pattern Rakza-Windows.zip --dir $env:RUNNER_TEMP --clobber
+          gh release download ${{ inputs.version }} --repo ${{ github.repository }} --pattern Rakza-Windows.zip.sha256 --dir $env:RUNNER_TEMP --clobber
           if (!(Test-Path $tmp)) { throw "install.ps1 was not downloaded from the release" }
+          if (!(Test-Path (Join-Path $env:RUNNER_TEMP 'Rakza-Windows.zip'))) { throw "Rakza-Windows.zip was not downloaded from the release" }
           Write-Host ("Windows PowerShell version: " + $PSVersionTable.PSVersion)
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmp
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
