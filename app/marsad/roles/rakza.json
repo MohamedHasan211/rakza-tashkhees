@@ -1,0 +1,8 @@
+{
+  "name": "rakza",
+  "storage": "../marsad-data/rakza",
+  "browserProfile": "../marsad-browser/rakza",
+  "library": "../marsad-data/rakza/library-rakza.json",
+  "collectors": ["youtube", "web", "books"],
+  "measures": ["captions", "transcript", "scenes", "ocr", "motion"]
+}
