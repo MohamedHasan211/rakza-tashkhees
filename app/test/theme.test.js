@@ -8,11 +8,12 @@
    ٥) مفيش أزرق ولا كحلي ولا أخضر ولا أسود في أي نسخة (بالـhue والـvalue مش بالاسم).
    ٦) التباين: نص أساسي ≥ ٧ · ثانوي ≥ ٦ · خفيف ≥ ٤.٥ · أبيض على اللون الأساسي ≥ ٤.٥ · أكسنت صغير ≥ ٤.٥.
    ٧) المفتاح: theme.js بيغيّر data-theme وبس، و٤ نسخ، والاختيار الغلط مابيغيّرش حاجة. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
@@ -57,6 +58,22 @@ function lines(f) { return fs.readFileSync(path.join(UI, f), 'utf8').split('\n')
     });
   });
   ok(bad.length === 0, 'لون ثابت جوه style: — ' + bad.slice(0, 4).join(' | '));
+}
+
+/* ٣أ: الملف المجمّع اللي بيتبعت فعلاً — ui.js — بيتفحص كمان، مش المصادر بس.
+   اللي بيتشحن هو المجمّع؛ الأجزاء اللي مامرّتش على الفحص هي اللي فضلت بلونها. */
+{
+  const bad = [];
+  P.uiDirs.forEach(function (dir) {
+    const f = path.join(dir, 'ui.js');
+    if (!fs.existsSync(f)) return;
+    fs.readFileSync(f, 'utf8').split('\n').forEach(function (l, i) {
+      const decl = l.replace(/\/\/.*$/, '');
+      if (COLOR.test(decl)) bad.push(path.relative(P.root, f) + ':' + (i + 1) + ' ' + decl.trim().slice(0, 60));
+    });
+  });
+  ok(bad.length === 0, 'لون ثابت في الملف المجمّع ui.js — ' + bad.slice(0, 4).join(' | '));
+  ok(P.uiDirs.some(function (d) { return fs.existsSync(path.join(d, 'ui.js')); }), 'مفيش ui.js مجمّع يتفحص');
 }
 
 /* ٣ب: مولّدات الطبع/الـPDF بتقرا الثيم نفسه */
