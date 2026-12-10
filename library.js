@@ -7,6 +7,7 @@ window.RakzaLib = (function () {
    *  المصادر
    * ------------------------------------------------------------------ */
   var SOURCES = {
+    voice2026: { a: 'محمد حسن', y: 2026, t: 'مراجعة صياغة أسئلة الفورم', p: 'فويس نوت 90787203 و 90790817، ١٠ ديسمبر ٢٠٢٦' },
     rackham1988: { a: 'Neil Rackham', y: 1988, t: 'SPIN Selling', p: 'McGraw-Hill' },
     kahneman2011: { a: 'Daniel Kahneman', y: 2011, t: 'Thinking, Fast and Slow', p: 'Farrar, Straus and Giroux' },
     tk1974: { a: 'Amos Tversky & Daniel Kahneman', y: 1974, t: 'Judgment under Uncertainty: Heuristics and Biases', p: 'Science 185(4157), 1124–1131' },
@@ -64,7 +65,61 @@ window.RakzaLib = (function () {
   /* ------------------------------------------------------------------ *
    *  علم السؤال: قواعد قابلة للاختبار
    * ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ *
+   *  قاعدة «الكلام العادي»: السؤال بصيغة اللي بيقوله حد، مش صيغة استمارة
+   *  المصدر: تصحيح محمد حسن، فويس نوت 90787203 و 90790817 — ١٠ ديسمبر ٢٠٢٦
+   * ------------------------------------------------------------------ */
+  var FORM_MARKS = /يرجى|يُرجى|الرجاء|رجاءً|ارجو|أرجو|قم ب|قم بـ|قم بت|قم بال|إلى أي مدى|الى اي مدى|ما مدى|مدى رضاك|قيّم|قيم نفسك|حدد |اذكر |اختر |من فضلك|استبيان|درجة |مستوى مهارتك|صف لنا|وضّح|بيّن |هل تعتبر|هل ترى/;
+  var SPEECH_FIX = [
+    [/يرجى تحديد|يُرجى تحديد|الرجاء تحديد|قم بتحديد|حدد /g, 'قول لي '],
+    [/يرجى|يُرجى|الرجاء|رجاءً|أرجو|ارجو|من فضلك/g, ''],
+    [/قم بكتابة|قم بذكر|قم بإدخال/g, 'اكتب '],
+    [/إلى أي مدى|الى اي مدى|ما مدى|ما هو مدى/g, 'قد إيه '],
+    [/قيّم نفسك في|قيم نفسك في/g, 'لو حسبتها بنفسك، إيه الرقم في'],
+    [/قيّم|قيم نفسك/g, 'احسب'],
+    [/هل تعتبر أن|هل ترى أن/g, 'في رأيك'],
+    [/درجة رضاك عن/g, 'رضاك عن'],
+    [/استبيان/g, 'كلام'],
+    [/\s+/g, ' ']
+  ];
+  function spokenFix(text) {
+    var t = String(text || '');
+    var before = t;
+    SPEECH_FIX.forEach(function (pair) { t = t.replace(pair[0], pair[1]); });
+    t = t.replace(/^\s+|\s+$/g, '').replace(/\s+([؟?])/g, '$1');
+    return { text: t, changed: t !== before, ok: !FORM_MARKS.test(t) && t.length > 0 };
+  }
+  /* تمرير أي قائمة أسئلة على القاعدة: يتصلح اللي يتصلح، ويترفض اللي مش بيتصلح */
+  function speakPass(list) {
+    var scanned = 0, rephrased = 0, rejected = 0, flagged = 0, log = [], kept = [];
+    (list || []).forEach(function (q) {
+      scanned++;
+      var key = (typeof q === 'string') ? null : (q.q !== undefined ? 'q' : 'label');
+      var text = (typeof q === 'string') ? q : String(q[key] || '');
+      if (!FORM_MARKS.test(text)) { kept.push(q); return; }
+      flagged++;
+      var fix = spokenFix(text);
+      if (fix.ok) {
+        if (key) q[key] = fix.text; else q = fix.text;
+        rephrased++; kept.push(q);
+        log.push({ from: text, to: fix.text, action: 'rephrased' });
+      } else {
+        rejected++;
+        log.push({ from: text, to: '', action: 'rejected', why: 'لسه فيها صيغة استمارة بعد المحاولة' });
+      }
+    });
+    return { list: kept, scanned: scanned, flagged: flagged, rephrased: rephrased, rejected: rejected, log: log,
+      line: 'قاعدة «كلام عادي مش استمارة»: اتفحص ' + scanned + ' — وقع ' + flagged + ' — اتعادت صياغته ' + rephrased + ' — اترفض ' + rejected };
+  }
+
   var CRAFT = [
+    {
+      id: 'spoken', name: 'بصيغة اللي بيقوله حد، مش صيغة استمارة', sev: 3, source: 'voice2026',
+      rule: 'السؤال يتكتب بصيغة حد بيتكلم بيها فعلًا، مش صيغة استمارة. لو الجملة مش حاجة واحد يقولها في كلامه العادي، تترفض أو تتعاد صياغتها.',
+      hint: 'اقراها بصوت عالي. لو مش حاجة تقولها لصاحبك، اكتبها تاني بالكلام اللي بيقوله.',
+      bad: 'يرجى تحديد درجة رضاك عن مستوى المتابعة', good: 'إيه اللي بيحصل بعد ما تبعت عرض السعر؟',
+      test: function (t) { return FORM_MARKS.test(String(t || '')); }
+    },
     {
       id: 'double_barreled', name: 'سؤال واحد في كل مرة', sev: 3, source: 'tourangeau2000',
       rule: 'السؤال اللي فيه سؤالين بيتجاوب على واحد ويسيب التاني، والإجابة بتبقى بلا معنى.',
@@ -146,6 +201,7 @@ window.RakzaLib = (function () {
       hint: 'حدد الوحدة والفترة (جنيه في الشهر، عدد في الأسبوع).',
       bad: 'المبيعات كام؟', good: 'مبيعات الشهر اللي فات كام جنيه؟',
       test: function (t) {
+        if (/رقم كام|كام فيهم|كام واحد فيهم/.test(t)) return false;   // سؤال ترتيب، مقياسه ١–١٠ جوّه السؤال
         if (!/كام|كم /.test(t)) return false;
         return !/جنيه|شهر|سنه|سنة|يوم|اسبوع|أسبوع|ساعه|ساعة|مرة|عميل|صفقه|صفقة|%|٪|في المية/.test(t);
       }
@@ -473,8 +529,7 @@ window.RakzaLib = (function () {
     { id: 'real_level', name: 'المستوى الحقيقي دلوقتي', source: 'kalyuga2003',
       why: 'الشرح اللي بيفيد المبتدئ بيضر الخبير (انعكاس الخبرة). المستوى بيتقاس من شغل حصل مش من تقييم شخصي.',
       items: [
-        { type: 'choice', q: 'آخر مرة عملت الحاجة دي بنفسك، النتيجة كانت إيه؟', options: ['عملتها لوحدي صح', 'عملتها بمساعدة', 'حاولت واتلخبطت', 'ما عملتهاش قبل كده'] },
-        { type: 'scale', q: 'قيّم نفسك في المهارة دي النهارده', low: 'مبتدئ خالص', high: 'بعملها بثقة' }
+        { type: 'choice', q: 'آخر مرة عملت الحاجة دي بنفسك، النتيجة كانت إيه؟', options: ['عملتها لوحدي صح', 'عملتها بمساعدة', 'حاولت واتلخبطت', 'ما عملتهاش قبل كده'] }
       ] },
     { id: 'goal_stakes', name: 'الهدف وحجم التبعة', source: 'locke2002',
       why: 'الهدف المحدد الصعب بيرفع الأداء بشرط الالتزام، والتبعة هي اللي بتحدد الجدية.',
@@ -541,6 +596,7 @@ window.RakzaLib = (function () {
     TYPES: TYPES,
     TYPE_BY_ID: TYPE_BY_ID,
     auditQuestion: auditQuestion,
+    spokenFix: spokenFix, speakPass: speakPass, FORM_MARKS: FORM_MARKS,
     auditForm: auditForm,
     fixQuestion: fixQuestion,
     classifyClient: classifyClient,
