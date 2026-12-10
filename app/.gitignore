@@ -1,0 +1,10 @@
+node_modules/
+dist/
+out/
+build/out/
+*.zip
+*.exe
+*.bin
+.DS_Store
+*.log
+vendor/whisper/whisper-cli
