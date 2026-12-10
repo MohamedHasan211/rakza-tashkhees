@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const REQUIRED = ['name', 'storage', 'browserProfile', 'library'];
+/* «library» مش شرط: مكتبة مرصد اتشالت لأن مفيش حد بيقراها */
+const REQUIRED = ['name', 'storage', 'browserProfile'];
 
 function loadRole(rolePath) {
   const abs = path.resolve(rolePath);
@@ -18,7 +19,7 @@ function loadRole(rolePath) {
     name: raw.name,
     root: root,
     browserProfileDir: path.resolve(baseDir, raw.browserProfile),
-    libraryFile: path.resolve(baseDir, raw.library),
+    libraryFile: raw.library ? path.resolve(baseDir, raw.library) : null,
     collectors: raw.collectors || [],
     measures: raw.measures || [],
     paths: {
@@ -37,7 +38,7 @@ function loadRole(rolePath) {
 
 function ensureRoleDirs(role) {
   [role.root, role.paths.media, role.paths.frames, role.paths.text, role.browserProfileDir,
-   path.dirname(role.libraryFile)].forEach(function (d) { fs.mkdirSync(d, { recursive: true }); });
+   role.libraryFile ? path.dirname(role.libraryFile) : role.root].forEach(function (d) { fs.mkdirSync(d, { recursive: true }); });
   return role;
 }
 
