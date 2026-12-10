@@ -111,7 +111,8 @@
       clients: [],
       template: null,
       formMaps: {},
-      design: { text: '', type: '', learner: true, last: null },
+      design: { text: '', type: '', learner: true, last: null, clientName: '', senderGender: 'm', clientGender: '', beginMsg: '', beginFrom: '' },
+      definition: { field: '', experience: '', daily: '', size: '', buyer: '', evidence: {} },
       harvest: null
     };
   }
@@ -137,6 +138,13 @@
   function normalise(s) {
     var out = freshState();
     if (!s || typeof s !== 'object') return out;
+    if (s.definition && typeof s.definition === 'object') {
+      out.definition = {
+        field: s.definition.field || '', experience: s.definition.experience || '',
+        daily: s.definition.daily || '', size: s.definition.size || '', buyer: s.definition.buyer || '',
+        evidence: s.definition.evidence || {}
+      };
+    }
     if (Array.isArray(s.library) && s.library.length) out.library = s.library;
     if (Array.isArray(s.clients)) {
       out.clients = s.clients.map(function (c) {
@@ -168,7 +176,8 @@
     if (s.design && typeof s.design === 'object') {
       out.design = {
         text: s.design.text || '', type: s.design.type || '',
-        learner: s.design.learner !== false, last: s.design.last || null
+        learner: s.design.learner !== false, last: s.design.last || null,
+        clientName: s.design.clientName || '', senderGender: s.design.senderGender || 'm', clientGender: s.design.clientGender || '', beginMsg: s.design.beginMsg || '', beginFrom: s.design.beginFrom || ''
       };
     }
     return out;
@@ -262,7 +271,9 @@
   };
   /* كل خطوة: اللي بعدها بالعربي + شرطها */
   var STEP_ORDER = [
+    { view: 'script', label: 'البداية' },
     { view: 'voice', label: 'الفويس نوت' },
+    { view: 'definition', label: 'حالة التعريف' },
     { view: 'design', label: 'الفورم' },
     { view: 'answers', label: 'الإجابات' },
     { view: 'result', label: 'التحليل' },
@@ -272,7 +283,8 @@
     { view: 'report', label: 'التقرير' }
   ];
   function stepDone(rec) {
-    var d = { voice: false, design: false, answers: false, result: false, gaps: false, test: false, report: false };
+    var d = { voice: false, definition: false, design: false, answers: false, result: false, gaps: false, test: false, report: false };
+    d.definition = !!(window.RakzaDef && window.RakzaDef.status(state.definition).ok);
     d.design = !!(state.template && (state.template.sections || []).length);
     d.voice = !!(state.design && state.design.last);
     if (rec) {
@@ -290,7 +302,7 @@
   }
   /* شرط الوصول لأي خطوة، وكلمة واحدة تشرح الناقص */
   function stepGate(view, rec) {
-    if (view === 'voice' || view === 'design' || view === 'settings' || view === 'library' || view === 'home') return { ok: true };
+    if (view === 'voice' || view === 'design' || view === 'settings' || view === 'library' || view === 'home' || view === 'definition' || view === 'script') return { ok: true };
     if (!rec) return { ok: false, missing: 'عميل' };
     var pr = progressOf(rec);
     if (view === 'answers') return pr.req ? { ok: true } : { ok: false, missing: 'فورم' };
@@ -391,13 +403,15 @@
     mainEl.textContent = '';
     var doneMap = stepDone(current());
     var steps = [
-      { n: '١', label: 'الفويس نوت', state: view === 'voice' ? 'on' : (doneMap.voice ? 'done' : ''), onClick: function () { view = 'voice'; render(); } },
-      { n: '٢', label: 'الفورم', state: view === 'design' ? 'on' : (doneMap.design ? 'done' : ''), onClick: function () { view = 'design'; render(); } },
-      { n: '٣', label: 'الإجابات', state: view === 'answers' ? 'on' : (doneMap.answers ? 'done' : ''), onClick: function () { goStep('answers'); } },
-      { n: '٤', label: 'التحليل', state: view === 'result' ? 'on' : (doneMap.result ? 'done' : ''), onClick: function () { goStep('result'); } },
-      { n: '٥', label: 'الفجوة', state: view === 'gaps' ? 'on' : (doneMap.gaps ? 'done' : ''), onClick: function () { goStep('gaps'); } },
-      { n: '٦', label: 'المتابعة', state: view === 'follow' ? 'on' : '', onClick: function () { goStep('follow'); } },
-      { n: '٧', label: 'الاختبار', state: view === 'test' ? 'on' : (doneMap.test ? 'done' : ''), onClick: function () { goStep('test'); } }
+      { n: '١', label: 'البداية', state: view === 'script' ? 'on' : '', onClick: function () { view = 'script'; render(); } },
+      { n: '٢', label: 'الفويس نوت', state: view === 'voice' ? 'on' : (doneMap.voice ? 'done' : ''), onClick: function () { view = 'voice'; render(); } },
+      { n: '٣', label: 'حالة التعريف', state: view === 'definition' ? 'on' : (doneMap.definition ? 'done' : ''), onClick: function () { view = 'definition'; render(); } },
+      { n: '٤', label: 'الفورم', state: view === 'design' ? 'on' : (doneMap.design ? 'done' : ''), onClick: function () { view = 'design'; render(); } },
+      { n: '٥', label: 'الإجابات', state: view === 'answers' ? 'on' : (doneMap.answers ? 'done' : ''), onClick: function () { goStep('answers'); } },
+      { n: '٦', label: 'التحليل', state: view === 'result' ? 'on' : (doneMap.result ? 'done' : ''), onClick: function () { goStep('result'); } },
+      { n: '٧', label: 'الفجوة', state: view === 'gaps' ? 'on' : (doneMap.gaps ? 'done' : ''), onClick: function () { goStep('gaps'); } },
+      { n: '٨', label: 'المتابعة', state: view === 'follow' ? 'on' : '', onClick: function () { goStep('follow'); } },
+      { n: '٩', label: 'الاختبار', state: view === 'test' ? 'on' : (doneMap.test ? 'done' : ''), onClick: function () { goStep('test'); } }
     ];
     setSteps(steps);
     document.getElementById('btn-home').className = 'tbtn' + (view === 'home' ? ' on' : '');
@@ -405,7 +419,9 @@
     var lb = document.getElementById('btn-library');
     if (lb) lb.className = 'tbtn' + (view === 'library' ? ' on' : '');
 
+    if (view === 'script') return screenScript();
     if (view === 'voice') return screenVoice();
+    if (view === 'definition') return screenDefinition();
     if (view === 'design') return screenDesign();
     if (view === 'answers') return screenAnswers();
     if (view === 'result') return screenResult();
@@ -1165,15 +1181,301 @@
     var d = state.design;
     var text = (d.text || '').trim();
     if (text.length < 30) { toast('النص قصير، محتاج كلام أكتر عن العميل'); return; }
+    /* فحص السكربت شرط: تسجيل ما جاوبش ولا سؤال من السكربت مايطلعش منه فورم */
+    if (window.RakzaScript) {
+      var chkS = window.RakzaScript.check(text, window.RakzaScript.CLIENT);
+      if (chkS.answered.length === 0) { toast('التسجيل ما جاوبش ولا سؤال من رسالة العميل — ارجع وابعتله الرسالة تاني'); view = 'script'; render(); return; }
+      if (!chkS.ok) toast('التسجيل ناقص ' + chkS.missing.length + ' سؤال من رسالة العميل');
+    }
+    /* حالة التعريف شرط: مفيش فورم قبل ما الحالة تتعرّف */
+    if (window.RakzaDef) {
+      var ds = window.RakzaDef.status(state.definition);
+      if (!ds.ok) { toast(ds.line); view = 'definition'; render(); return; }
+    }
     var typeId = d.type || Lib.classifyClient(text, null).type;
     var out = Engine.designForm(text, {
-      clientType: typeId, learner: d.learner !== false, library: state.library, perDimension: 2
+      clientType: typeId, learner: d.learner !== false, library: state.library, perDimension: 2,
+      definition: state.definition
     });
+    if (out && out.refused) { toast(out.reason || 'الحالة مش معرّفة'); view = 'definition'; render(); return; }
+    /* كل نص في الفورم بيمر على إعداد الجنس قبل ما يتخزن */
+    if (window.RakzaGender && out && out.template) {
+      var gres = window.RakzaGender.applyTemplate(out.template, (window.RakzaGender.settings() || {}).client);
+      out.template = gres.template;
+      out.genderLine = gres.line;
+      out.genderRejected = gres.rejected;
+    }
     d.last = out;
     d.type = typeId;
     save();
     view = 'design';
     render();
+  }
+
+  /* ---------------- ٠. البداية ---------------- */
+  /* أول خطوة: رسالة جاهزة تتبعت للعميل، يرد عليها بفويس نوت، والفويس نوت ده هو
+     اللي بيدخل بيه على حالة التعريف والفورم. أسئلة المشكلة مكانها بعد التعريف. */
+  function screenScript() {
+    var s = el('div', { class: 'screen' });
+    s.appendChild(stepTimeLine('script'));
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: 'البداية' }),
+        el('div', { class: 'sub', text: 'رسالة تبعتها للعميل، يرد بفويس نوت، والتسجيل ده هو اللي بيتبني عليه التعريف والفورم.' })
+      ])
+    ]));
+
+    var d = state.design || (state.design = { text: '', type: '', learner: true, last: null });
+    if (d.clientName === undefined) d.clientName = '';
+    var gset = window.RakzaGender ? window.RakzaGender.settings() : { sender: 'm', client: 'm' };
+    if (!d.senderGender) d.senderGender = gset.sender;
+    if (!d.clientGender) d.clientGender = (window.RakzaScript && d.clientName) ? window.RakzaScript.guessGender(d.clientName) : gset.client;
+    var genInfo = window.RakzaScript ? window.RakzaScript.generate(d.clientGender, d.senderGender) : { questions: [], rejected: [], line: '', library: '' };
+    if (!d.beginMsg || d.beginFrom === 'قالب جاهز') d.beginMsg = window.RakzaScript ? window.RakzaScript.clientText(d.senderGender, d.clientGender) : '';
+    if (!d.beginFrom) d.beginFrom = 'قالب جاهز';
+
+    var nameCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'العميل' })]);
+    nameCard.appendChild(el('input', {
+      type: 'text', value: d.clientName || '', placeholder: 'اسم العميل',
+      oninput: function (e) {
+        d.clientName = e.target.value;
+        if (window.RakzaScript) d.clientGender = window.RakzaScript.guessGender(d.clientName) || d.clientGender;
+        if (d.beginFrom === 'قالب جاهز' && window.RakzaScript) d.beginMsg = window.RakzaScript.clientText(d.senderGender, d.clientGender);
+        save();
+        if (screenScript._t2) clearTimeout(screenScript._t2);
+        screenScript._t2 = setTimeout(function () { if (view === 'script') render(); }, 500);
+      }
+    }));
+    /* جنسين منفصلين: المرسل بيحكم صيغة المتكلم، والعميل بيحكم صيغة المخاطب */
+    function genderRow(label, get, set) {
+      var row = el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('span', { class: 'tag', text: label }),
+        el('button', {
+          class: 'pill' + (get() === 'm' ? ' on' : ''), type: 'button',
+          onclick: function () { set('m'); if (d.beginFrom === 'قالب جاهز' && window.RakzaScript) d.beginMsg = window.RakzaScript.clientText(d.senderGender, d.clientGender); save(); render(); }
+        }, [document.createTextNode('راجل')]),
+        el('button', {
+          class: 'pill' + (get() === 'f' ? ' on' : ''), type: 'button',
+          onclick: function () { set('f'); if (d.beginFrom === 'قالب جاهز' && window.RakzaScript) d.beginMsg = window.RakzaScript.clientText(d.senderGender, d.clientGender); save(); render(); }
+        }, [document.createTextNode('ست')])
+      ]);
+      return row;
+    }
+    nameCard.appendChild(genderRow('المرسل', function () { return d.senderGender; }, function (v) { d.senderGender = v; }));
+    nameCard.appendChild(genderRow('العميل', function () { return d.clientGender; }, function (v) { d.clientGender = v; }));
+    s.appendChild(nameCard);
+
+    /* عدّاد الشفافية: كام سؤال، كام عدّى شرط المقارنة، كام اترفض، والمكتبة شغالة ولا فاضية */
+    var countCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'أسئلة الرسالة' }),
+      el('p', { class: 'hint', text: genInfo.line || 'مفيش أسئلة' }),
+      el('p', { class: 'hint', text: genInfo.library || '' })
+    ]);
+    if (genInfo.rejected && genInfo.rejected.length) {
+      var rl = el('ul', { class: 'why-list' });
+      genInfo.rejected.forEach(function (r) { rl.appendChild(el('li', { text: 'اترفض: ' + r.q + ' — السبب: ' + r.why.join('، ') })); });
+      countCard.appendChild(rl);
+    }
+    s.appendChild(countCard);
+
+    var genBar = el('div', { class: 'stepbar' });
+    genBar.appendChild(el('button', {
+      class: 'btn btn-primary', type: 'button',
+      onclick: function () {
+        var known = [];
+        var def = state.definition || {};
+        ['field', 'experience', 'daily', 'size', 'buyer'].forEach(function (k) { if (def[k]) known.push(def[k]); });
+        var btn = this;
+        btn.disabled = 'disabled';
+        var done = function (txt, from) { d.beginMsg = txt; d.beginFrom = from; save(); render(); };
+        if (api.llm && api.llm.compose) {
+          api.llm.compose({ clientName: d.clientName || '', known: known.join(' — '), gender: d.clientGender || '', senderGender: d.senderGender || 'm' }).then(function (r) {
+            if (r && r.ok && r.text && r.text.length > 40) done(r.text, 'الموديل المحلي');
+            else { btn.disabled = null; done(window.RakzaScript.clientText(d.senderGender, d.clientGender), 'قالب جاهز (الموديل مش متاح)'); }
+          }, function () { btn.disabled = null; done(window.RakzaScript.clientText(d.senderGender, d.clientGender), 'قالب جاهز (الموديل مش متاح)'); });
+        } else {
+          btn.disabled = null;
+          done(window.RakzaScript.clientText(d.senderGender, d.clientGender), 'قالب جاهز (الموديل مش متاح)');
+        }
+      }
+    }, [document.createTextNode('ولّد الرسالة')]));
+    s.appendChild(genBar);
+
+    var msgCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'الرسالة اللي هتبعتها' }),
+      el('p', { class: 'hint', text: 'المصدر: ' + (d.beginFrom || 'قالب جاهز') })
+    ]);
+    msgCard.appendChild(el('pre', { style: 'white-space:pre-wrap;margin:0;font-family:inherit;line-height:1.9;text-align:right', text: d.beginMsg }));
+    s.appendChild(msgCard);
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', {
+      class: 'btn btn-primary', type: 'button',
+      onclick: function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(d.beginMsg).then(function () { toast('الرسالة اتنسخت — الصقها في واتساب'); }, function () { toast('مش قادر ينسخ'); });
+        else toast('النسخ مش متاح');
+      }
+    }, [document.createTextNode('انسخ الرسالة')]));
+    bar.appendChild(el('button', {
+      class: 'btn', type: 'button',
+      onclick: function () { api.saveBackup(d.beginMsg, '.txt').then(function (r) { if (r && r.ok) toast('اتحفظت: ' + r.path); }); }
+    }, [document.createTextNode('احفظ الرسالة (TXT)')]));
+    s.appendChild(bar);
+
+    var recCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'رد العميل (فويس نوت)' })]);
+    recCard.appendChild(el('p', { class: 'hint', text: 'ارفع التسجيل من جهازك، أو الزق النص بتاعه هنا. البرنامج بيفرّغه ويكمّل بيه.' }));
+    var recBar = el('div', { class: 'stepbar' });
+    recBar.appendChild(el('button', {
+      class: 'btn', type: 'button',
+      onclick: function () {
+        var btn = this;
+        btn.disabled = 'disabled';
+        btn.textContent = 'بيفرّغ…';
+        api.pickAudio().then(function (r) {
+          if (!r || r.canceled) { btn.disabled = null; btn.textContent = 'ارفع الفويس نوت'; return null; }
+          if (r.error) { btn.disabled = null; btn.textContent = 'ارفع الفويس نوت'; toast('مش قادر أقرا الملف'); return null; }
+          return api.readAudio(r.path).then(function (a) {
+            if (!a || a.error) { toast('مش قادر أقرا الصوت'); return null; }
+            return api.transcribe({ bytes: a.bytes, name: r.name || 'note.wav' }).then(function (t) {
+              btn.disabled = null; btn.textContent = 'ارفع الفويس نوت';
+              if (!t || t.error || !t.text) { toast('التفريغ مارجعش نص'); return null; }
+              d.text = t.text; save(); render();
+              toast('اتفرّغ — راجع النص تحت');
+              return null;
+            });
+          });
+        }).catch(function () { btn.disabled = null; btn.textContent = 'ارفع الفويس نوت'; toast('حصلت مشكلة في الرفع'); });
+      }
+    }, [document.createTextNode('ارفع الفويس نوت')]));
+    s.appendChild(recBar);
+    recCard.appendChild(el('textarea', {
+      rows: 6, style: 'width:100%;font-family:inherit;line-height:1.8',
+      placeholder: 'أو الزق نص التسجيل هنا…',
+      value: d.text || '',
+      oninput: function (e) {
+        d.text = e.target.value; save();
+        /* الفحص بيعيد الرسم بعد وقفة قصيرة، عشان سطر النتيجة يتحدّث مع الكتابة */
+        if (screenScript._t) clearTimeout(screenScript._t);
+        screenScript._t = setTimeout(function () { if (view === 'script') render(); }, 600);
+      }
+    }));
+    s.appendChild(recCard);
+
+    var transcript = d.text || '';
+    var qs = window.RakzaScript ? window.RakzaScript.CLIENT : [];
+    var chk = window.RakzaScript ? window.RakzaScript.check(transcript, qs) : null;
+    if (chk && chk.total) {
+      var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'فحص التسجيل' }),
+        el('p', { class: 'hint', text: transcript ? chk.line : 'لسه مفيش تسجيل.' })
+      ]);
+      if (transcript) {
+        var ul = el('ul', { class: 'why-list' });
+        chk.answered.forEach(function (a) { ul.appendChild(el('li', { text: 'اتجاوب: ' + a.q + ' — الدليل: ' + a.evidence })); });
+        chk.missing.forEach(function (m) { ul.appendChild(el('li', { text: 'ناقص: ' + m.q })); });
+        c.appendChild(ul);
+        c.appendChild(el('div', { style: 'margin-top:10px' }, [
+          el('button', {
+            class: 'btn' + (chk.ok ? ' btn-primary' : ''), type: 'button',
+            onclick: function () {
+              if (!window.RakzaScript) return;
+              /* النص بيتقري من الحالة نفسها، مش من نسخة وقت الرسم */
+              var live = (state.design && state.design.text) || '';
+              var built = window.RakzaScript.buildDefinition(live);
+              state.definition = Object.assign({}, state.definition || {}, built);
+              save(); view = 'definition'; render();
+              toast(chk.ok ? 'حالة التعريف اتبنت من التسجيل — راجعها' : 'التعريف اتبنى من اللي اتقال — الناقص فاضل');
+            }
+          }, [document.createTextNode(chk.ok ? 'كمّل: حالة التعريف' : 'كمّل باللي اتقال (ناقص ' + ar(chk.missing.length) + ')')])
+        ]));
+      }
+      s.appendChild(c);
+    }
+
+    var bar2 = el('div', { class: 'stepbar' });
+    bar2.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'voice'; render(); } }, [document.createTextNode('التالي: الفويس نوت')]));
+    s.appendChild(bar2);
+
+    mainEl.appendChild(s);
+  }
+
+  /* ---------------- ٢-ب. حالة التعريف ---------------- */
+  /* قبل أي فورم: مين العميل ده بالظبط. الحاجات دي حقائق عن الشخص، مش أسئلة تشخيص.
+     بتتاخد من الفويس نوت لو قالها، أو تتكتب هنا. مفيش افتراض ولا قيمة افتراضية. */
+  function screenDefinition() {
+    if (!state.definition || typeof state.definition !== 'object') state.definition = { field: '', experience: '', daily: '', size: '', buyer: '', evidence: {} };
+    var def = state.definition;
+    var s = el('div', { class: 'screen' });
+    s.appendChild(stepTimeLine('definition'));
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: 'حالة التعريف' }),
+        el('div', { class: 'sub', text: 'قبل الفورم: مين العميل ده بالظبط. الفورم مش بيتولد قبل ما الخمس حاجات تكتمل.' })
+      ]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'voice'; render(); } }, [document.createTextNode('رجوع للفويس نوت')])
+    ]));
+
+    var st = window.RakzaDef ? window.RakzaDef.status(def) : { ok: false, missing: [], line: 'سجل التعريف مش محمّل' };
+    s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'الحالة' }),
+      el('p', { class: 'hint', text: st.line })
+    ]));
+
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'التعريف' })]);
+    (window.RakzaDef ? window.RakzaDef.FIELDS : []).forEach(function (f) {
+      var ev = (def.evidence || {})[f.id];
+      card.appendChild(el('div', { class: 'why' }, [
+        el('span', { class: 'tag', text: f.name }),
+        document.createTextNode(' ' + f.ask),
+        ev ? el('span', { class: 'tag', text: 'دليل من الفويس نوت: ' + ev, style: 'margin-inline-start:6px' }) : null
+      ]));
+      card.appendChild(el('input', {
+        type: 'text', value: def[f.id] || '', placeholder: f.hint,
+        oninput: function (e) { def[f.id] = e.target.value; save(); }
+      }));
+    });
+    s.appendChild(card);
+
+    /* أسئلة المشكلة: خطوة بعد التعريف، مش جزء من رسالة العميل الأولى */
+    if (window.RakzaScript && window.RakzaScript.FLOOR) {
+      var fc = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'بعد كده: أسئلة المشكلة (تسجيل تاني)' }),
+        el('p', { class: 'hint', text: 'التعريف بيقول مين العميل. الأسئلة دي بتقول إيه اللي بيوجعه. تلاتة ثابتة، مابتقلّش.' })
+      ]);
+      window.RakzaScript.FLOOR.forEach(function (q, i) {
+        fc.appendChild(el('div', { class: 'why' }, [el('span', { class: 'tag', text: ar(i + 1) }), document.createTextNode(' ' + q.q)]));
+        fc.appendChild(el('div', { class: 'why', style: 'margin:2px 0 10px' }, [
+          el('span', { class: 'tag', text: 'الغرض' }),
+          document.createTextNode(' ' + q.purpose.measures + ' ← ' + q.purpose.feeds),
+          el('span', { class: 'tag', text: 'الإجابة المتوقعة: ' + q.purpose.expects, style: 'margin-inline-start:6px' })
+        ]));
+      });
+      s.appendChild(fc);
+    }
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', {
+      class: 'btn', type: 'button',
+      onclick: function () {
+        if (!window.RakzaDef) { toast('سجل التعريف مش محمّل'); return; }
+        var text = (state.design && state.design.text) || '';
+        var ex = window.RakzaDef.extract(text);
+        var keys = Object.keys(ex.found);
+        def.evidence = Object.assign({}, def.evidence || {}, ex.evidence);
+        save(); render();
+        toast(keys.length ? ('الفويس نوت فيه دليل على: ' + keys.map(function (k) { var f = window.RakzaDef.FIELDS.filter(function (x) { return x.id === k; })[0]; return f ? f.name : k; }).join('، ') + ' — اكتبهم في الخانات') : 'الفويس نوت مافيهوش تعريف واضح — اكتب الخمس حاجات بنفسك');
+      }
+    }, [document.createTextNode('استخرج من الفويس نوت')]));
+
+    var st2 = window.RakzaDef ? window.RakzaDef.status(def) : { ok: false };
+    bar.appendChild(el('button', {
+      class: 'btn btn-primary', type: 'button',
+      onclick: function () { if (!st2.ok) { toast('الحالة ناقصة: ' + (st2.missing || []).map(function (m) { return m.name; }).join('، ')); return; } view = 'design'; render(); },
+      disabled: st2.ok ? null : 'disabled'
+    }, [document.createTextNode(st2.ok ? 'التالي: الفورم' : 'الفورم مقفول لحد ما التعريف يكتمل')]));
+    s.appendChild(bar);
+
+    mainEl.appendChild(s);
   }
 
   function screenDesign() {
@@ -1247,6 +1549,22 @@
       el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar((d.last.signals.keywords || []).length) }), el('div', { class: 'l', text: 'كلمات مفتاحية من كلامه' })])
     ]));
 
+    if (d.last && d.last.signals && d.last.signals.speechLine) {
+      s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'صياغة الأسئلة' }),
+        el('p', { class: 'hint', text: 'قاعدة المكتبة: السؤال بصيغة اللي بيقوله حد، مش صيغة استمارة.' }),
+        el('p', { text: d.last.signals.speechLine })
+      ]));
+    }
+
+    if (d.last && d.last.genderLine) {
+      s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'الجنس' }),
+        el('p', { class: 'hint', text: 'الإعداد العام: ' + ((window.RakzaGender && window.RakzaGender.settings().sender === 'f') ? 'المرسل ست' : 'المرسل راجل') + ' · ' + ((window.RakzaGender && window.RakzaGender.settings().client === 'f') ? 'العميل ست' : 'العميل راجل') }),
+        el('p', { text: d.last.genderLine })
+      ]));
+    }
+
     if (audit.issues && audit.issues.length) {
       s.appendChild(el('div', { class: 'card' }, [
         el('h2', { text: 'ملاحظات على الصياغة' }),
@@ -1277,7 +1595,14 @@
             el('span', { class: 'tag', text: q.type === 'scale' ? 'مقياس' : q.type === 'multi' ? 'متعدد' : q.type === 'text' ? 'كتابة' : 'اختيار' }),
             document.createTextNode(' ' + (q.why || '')),
             q.source ? el('span', { class: 'tag', text: Lib.src(q.source), style: 'margin-inline-start:6px' }) : null
-          ])
+          ]),
+          (function () {
+            var pur = window.RakzaPurpose ? window.RakzaPurpose.get(q) : null;
+            return el('div', { class: 'why', 'data-no-i18n': '1' }, [
+              el('span', { class: 'tag', text: 'الغرض' }),
+              document.createTextNode(' ' + (pur ? (pur.measures + ' ← ' + pur.feeds) : 'مفيش غرض مسجل — السؤال ده مش هيدخل الفورم'))
+            ]);
+          })()
         ]);
         card.appendChild(row);
       });
@@ -3074,6 +3399,17 @@
       } else {
         repObj = RakzaReports.buildInternal(rec, R, plan, analysisOpts || {});
         text = RakzaReports.internalText(repObj);
+        /* الفجوة بين تقييمه لنفسه وأدائه الفعلي: بتتحسب من رقم التسجيل + نتيجة الاختبار */
+        var gapLine = (function () {
+          var selfTen = (state.definition && state.definition.selfTen !== undefined) ? state.definition.selfTen : null;
+          var tests = testsOf(rec);
+          var last = tests.length ? tests[tests.length - 1] : null;
+          var actual = last && last.score && (last.score.total !== undefined) ? last.score.total : null;
+          if (selfTen === null || actual === null || !window.RakzaScript) return '';
+          var g = window.RakzaScript.selfGap(selfTen, actual);
+          return g ? ('\n\nالفجوة بين تقييمه لنفسه وأدائه: ' + g.line) : '';
+        })();
+        if (gapLine) text += gapLine;
       }
     }
 
@@ -3780,6 +4116,29 @@
         el('div', { class: 'sub', text: 'البرنامج محلي بالكامل. مفيش بيانات بتطلع من الجهاز، إلا لما تحوّل فورم لجوجل بنفسك.' })
       ])
     ]));
+
+    /* إعداد عام للجنس: المرسل بيحكم صيغة المتكلم، والعميل بيحكم صيغة المخاطب */
+    if (window.RakzaGender) {
+      var gg = window.RakzaGender.settings();
+      var gcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'الجنس' }),
+        el('p', { class: 'hint', text: 'المرسل: صيغة المتكلم (عايز / عايزة). العميل: صيغة المخاطب (بتعمل / بتعملي). الإعداد بيمشي على كل نص بيظهر للعميل.' })
+      ]);
+      function grow(label, key) {
+        var cur = gg[key];
+        var row = el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+          el('span', { class: 'tag', text: label }),
+          el('button', { class: 'pill' + (cur === 'm' ? ' on' : ''), type: 'button',
+            onclick: function () { window.RakzaGender.setSettings({ sender: window.RakzaGender.settings().sender, client: window.RakzaGender.settings().client }); window.RakzaGender.setSettings((key === 'sender' ? { sender: 'm' } : { client: 'm' })); render(); } }, [document.createTextNode('راجل')]),
+          el('button', { class: 'pill' + (cur === 'f' ? ' on' : ''), type: 'button',
+            onclick: function () { window.RakzaGender.setSettings((key === 'sender' ? { sender: 'f' } : { client: 'f' })); render(); } }, [document.createTextNode('ست')])
+        ]);
+        return row;
+      }
+      gcard.appendChild(grow('المرسل', 'sender'));
+      gcard.appendChild(grow('العميل', 'client'));
+      s.appendChild(gcard);
+    }
 
     var L = (window.I18N && window.I18N.lang) || 'en';
     var langCard = el('div', { class: 'card' }, [
@@ -4780,7 +5139,7 @@
   /* ---------------- تصدير ونسخ احتياطي ---------------- */
   function doBackup() {
     saveNow().then(function () {
-      var payload = JSON.stringify(state, null, 2);
+      var payload = JSON.stringify(Object.assign({}, state, { purposes: (window.RAKZA_PURPOSES || null) }), null, 2);
       api.saveBackup(payload, '.json').then(function (r) {
         if (r && r.ok) toast('اتحفظت النسخة: ' + r.path);
       });
