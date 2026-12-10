@@ -373,3 +373,6 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .follow-text{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:15px;line-height:1.9;background:#fff;resize:vertical}
 .follow-text:focus{outline:none;border-color:var(--accent);background:#fff}
 select.inp{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;min-width:220px}
+
+/* الشريط اللاصق مبيغطيش آخر سؤال: مساحة تحته بنفس ارتفاعه */
+.screen:has(.stepbar){padding-bottom:132px}
