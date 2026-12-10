@@ -187,11 +187,30 @@ window.RakzaReports = (function () {
     var out = [];
     (function walk(v, path) {
       if (v === null || v === undefined) return;
-      if (typeof v === 'string' || typeof v === 'number') { out.push(path + ': ' + v); return; }
+      if (typeof v === 'string' || typeof v === 'number') { out.push({ path: path, val: String(v) }); return; }
       if (Array.isArray(v)) { v.forEach(function (x, i) { walk(x, path + '[' + i + ']'); }); return; }
       if (typeof v === 'object') { Object.keys(v).forEach(function (k) { walk(v[k], path + '.' + k); }); }
     })(obj, '');
     return out;
+  }
+
+  /* مسار الحقل بالإنجليزي مابيظهرش في الواجهة: بيتحوّل لعربي قبل أي عرض */
+  var FIELD_AR = {
+    kind: 'نوع التقرير', version: 'الإصدار', brand: 'الاسم التجاري', clientName: 'اسم العميل',
+    date: 'التاريخ', goal: 'الهدف', competencies: 'الكفايات', name: 'اسم الكفاءة',
+    level: 'المستوى', quote: 'جملة من كلامه', question: 'السؤال اللي اتسأل',
+    plan: 'الخطة', sessions: 'الجلسات', minutes: 'الدقايق', weeks: 'الأسابيع',
+    startNote: 'ملاحظة البداية', practiceShare: 'نسبة التمرين', homework: 'الواجب',
+    competency: 'الكفاءة', task: 'المهمة', from: 'من الكتاب', signature: 'التوقيع'
+  };
+  function fieldAr(path) {
+    var keys = String(path).split(/[.\[\]]+/).filter(Boolean);
+    var out = [];
+    keys.forEach(function (k) {
+      if (/^\d+$/.test(k)) return;
+      out.push(FIELD_AR[k] || 'حقل');
+    });
+    return out.length ? out.join(' · ') : 'حقل';
   }
 
   function leakTest(clientReport, opts) {
@@ -199,19 +218,20 @@ window.RakzaReports = (function () {
     var hits = [];
     var lines = allText(clientReport);
     lines.forEach(function (line) {
+      var where = fieldAr(line.path) + ': ' + line.val.slice(0, 120);
       FORBIDDEN_WORDS.forEach(function (w) {
-        if (line.indexOf(w) >= 0) hits.push({ why: 'كلمة داخلية: ' + w, at: line.slice(0, 120) });
+        if (line.val.indexOf(w) >= 0) hits.push({ why: 'كلمة داخلية: ' + w, at: where });
       });
       FORBIDDEN_PATTERNS.forEach(function (re) {
-        if (re.test(line)) hits.push({ why: 'اسم مصدر أو خطورة', at: line.slice(0, 120) });
+        if (re.test(line.val)) hits.push({ why: 'اسم مصدر أو خطورة', at: where });
       });
       (opts.otherNames || []).forEach(function (n) {
-        if (n && n !== clientReport.clientName && line.indexOf(n) >= 0) hits.push({ why: 'اسم عميل تاني: ' + n, at: line.slice(0, 120) });
+        if (n && n !== clientReport.clientName && line.val.indexOf(n) >= 0) hits.push({ why: 'اسم عميل تاني: ' + n, at: where });
       });
     });
     /* أي مفتاح مش في القائمة المسموح بها */
     Object.keys(clientReport).forEach(function (k) {
-      if (!(k in CLIENT_ALLOW)) hits.push({ why: 'حقل مش في القائمة المسموح بها: ' + k, at: k });
+      if (!(k in CLIENT_ALLOW)) hits.push({ why: 'حقل مش في القائمة المسموح بها', at: fieldAr(k) });
     });
     return { ok: hits.length === 0, hits: hits };
   }
