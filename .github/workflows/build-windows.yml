@@ -70,6 +70,8 @@ jobs:
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
           Copy-Item build/README.txt Rakza/README.txt
+          Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
+          Copy-Item "build/اللي-مستحيل-أختبره.md" "Rakza/اللي-مستحيل-أختبره.md"
           Rename-Item Rakza/electron.exe Rakza.exe
           Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
           Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
@@ -114,6 +116,11 @@ jobs:
           Write-Host "Files referenced by index.html: $($refs -join ', ')"
           if (!(Test-Path "Rakza/resources/app/vendor/llm/model.json")) { throw "Missing from the package: Rakza/resources/app/vendor/llm/model.json" }
           if (!(Test-Path "Rakza/Rakza.exe")) { throw "Rakza.exe is missing" }
+          foreach ($f in @('اختبر-كذا.md','اللي-مستحيل-أختبره.md')) {
+            $p = "Rakza/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
           Get-ChildItem Rakza/resources/app/ui | Select-Object Name,Length
 
       - name: Set app icon and version info
@@ -137,6 +144,42 @@ jobs:
         run: |
           Compress-Archive -Path Rakza -DestinationPath Rakza-Windows.zip -CompressionLevel Optimal
           Get-Item Rakza-Windows.zip | Select-Object Name,Length
+          # بصمة الملف: المثبّت بيرفض ينزّل من غيرها
+          $hash = (Get-FileHash Rakza-Windows.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  Rakza-Windows.zip" | Out-File -FilePath Rakza-Windows.zip.sha256 -Encoding ascii -NoNewline
+          Get-Content Rakza-Windows.zip.sha256
+
+      - name: Smoke test the packaged app
+        shell: pwsh
+        run: |
+          # الاختبار الحقيقي: نفك الـ zip ونشغّل Rakza.exe على ويندوز ونشوف هل بيعيش ولا بيقع
+          $dest = Join-Path $env:RUNNER_TEMP 'smoke'
+          Expand-Archive -Path Rakza-Windows.zip -DestinationPath $dest -Force
+          $exe = Join-Path $dest 'Rakza\Rakza.exe'
+          if (!(Test-Path $exe)) { throw "Rakza.exe is missing after extracting the zip: $exe" }
+          Write-Host "Starting $exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--disable-gpu' -PassThru
+          Start-Sleep -Seconds 20
+          $p.Refresh()
+          function Show-Logs {
+            $dirs = @((Join-Path $env:APPDATA 'Rakza'), (Join-Path $env:LOCALAPPDATA 'Rakza'))
+            foreach ($d in $dirs) {
+              if (Test-Path $d) {
+                Get-ChildItem $d -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
+                  Write-Host "== $($_.FullName)"
+                  Get-Content $_.FullName -Tail 20
+                }
+              }
+            }
+          }
+          if ($p.HasExited) {
+            Write-Host "The app exited within 20 seconds. Exit code: $($p.ExitCode)"
+            Show-Logs
+            throw "The packaged app crashed on launch - this build is not deliverable"
+          }
+          Write-Host "The app is still running after 20 seconds (pid $($p.Id))."
+          Show-Logs
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
@@ -172,4 +215,29 @@ jobs:
             v1.1.14: التحويل بقى أسرع — البرنامج بقى بيدي whisper كل أنوية الجهاز (٨ خيوط بدل ٤)، وده بيقلل وقت الفويس نوت لحوالي النص من غير أي خسارة في الدقة. وبعد كل تحويل بقى بيوريك الوقت الحقيقي على جهازك تحت اختيار الموديل في الإعدادات (مثال: «٥ دقايق صوت خدوا ١٢ دقيقة»)، فمفيش تخمين. وكمان: التدريب أونلاين دايماً، فسؤال «الجلسة تكون إزاي؟» اتشال من الفورم، وسؤال الميزانية اتشال بالكامل — الفلوس مكانها التقرير والكلام، مش فورم التشخيص. والخطة بقت بتتحسب من الوقت والموعد والفجوة، والتمرين على الشاشة: مشاركة شاشة، تسجيل الجلسة، والواجب بيتبعت ملف.
             v1.1.13: كل سؤال بالنسبة المئوية بقى تحته سطر «إزاي تحسبها» — خطوة في سطر، وبعده مثال بأرقام صغيرة، وجنب أي مدى محيّر معناه بكلام عادي. السطر ده بيظهر في شاشة الإجابات وفي الفورم اللي بيشوفه العميل، ومش بيظهر فيه أي كلام داخلي. والبرنامج بقى بيفتح عربي على طول من أول تشغيل (الإنجليزي اختياري من الإعدادات).
             v1.1.11: الفورم بقى صفحات أقل — الأسئلة كلها زي ما هي، بس بنجمعها في صفحة واحدة كل عدد معيّن (٥ افتراضي، وبيتعدّل من الإعدادات من ٢ لـ ١٠). عميل عنده ٣٢ سؤال بقى ٧ صفحات بدل ٢٢.
-          files: Rakza-Windows.zip
+          files: |
+            Rakza-Windows.zip
+            Rakza-Windows.zip.sha256
+            build/install.ps1
+            build/اختبر-كذا.md
+            build/اللي-مستحيل-أختبره.md
+
+      - name: Test the installer from the new release
+        shell: pwsh
+        run: |
+          # المثبّت بيتجرب من الـ release نفسه: نزّل، شغّل، واتأكد إن الاختصار اتعمل والبرنامج فتح
+          Start-Sleep -Seconds 25
+          $url = "https://github.com/${{ github.repository }}/releases/download/${{ inputs.version }}/install.ps1"
+          $tmp = Join-Path $env:RUNNER_TEMP 'install.ps1'
+          Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing
+          powershell -NoProfile -ExecutionPolicy Bypass -File $tmp
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza.exe'
+          if (!(Test-Path $exe)) { throw "The installer did not put Rakza.exe in $exe" }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'راكزا.lnk'
+          if (!(Test-Path $lnk)) { throw "The installer did not create the desktop shortcut" }
+          Start-Sleep -Seconds 20
+          $proc = Get-Process Rakza -ErrorAction SilentlyContinue
+          if (-not $proc) { throw "The installed app is not running after the installer launched it" }
+          Write-Host "Installer OK: shortcut created and the app is running (pid $($proc.Id))."
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
