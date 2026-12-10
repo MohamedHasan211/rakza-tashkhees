@@ -1,13 +1,3 @@
-  function llmChoose(fileName) {
-    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
-    llmHashPct = 1; render();
-    api.llm.chooseModel(fileName).then(function (r) {
-      llmHashPct = 0;
-      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
-      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
-      render();
-    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
-  }
   function llmCompareRun() {
     if (!api.llm || !api.llm.compare || llmCmpBusy) return;
     var files = ((llmModels && llmModels.models) || []).slice(0, 2).map(function (m) { return m.fileName; });
@@ -546,12 +536,43 @@
       }, [document.createTextNode('٥٠ / ٥٠')])
     ]));
     s.appendChild(moneyCard);
+    s.appendChild(healthCard());
     s.appendChild(benchSettingsCard());
     s.appendChild(trainersCard());
     s.appendChild(qlogCard());
     s.appendChild(marsadCard());
 
     mainEl.appendChild(s);
+  }
+
+
+  /* ---------------- لوحة الحيوية ----------------
+     الأرقام دي مكتوبة من الاختبارات نفسها (ui/health.js)، مش من الإعدادات.
+     اللي بيتقاس: موديولات ليها أثر على الناتج، وقواعد حيّة، وأسئلة بنك بتتختار. */
+  function healthCard() {
+    var H = window.RAKZA_HEALTH || null;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1', 'data-health': '1' }, [
+      el('h2', { text: 'لوحة الحيوية' }),
+      el('p', { class: 'hint', text: 'مفيش موديول ولا قاعدة بتفضل ديكور: كل واحد ليه أثر على الناتج، والاختبار بيفشل لو اتشال.' })
+    ]);
+    if (!H) {
+      card.appendChild(el('p', { class: 'hint', text: 'مفيش قياس مسجل. شغّل الاختبارات (node test/run.js) والأرقام هتتكتب هنا لوحدها.' }));
+      return card;
+    }
+    function row(label, o) {
+      var live = o ? o.live : null, total = o ? o.total : null;
+      var okAll = live !== null && total !== null && live === total;
+      return el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: label }),
+        el('div', { text: (live === null ? 'مش متقاس' : (ar(live) + ' من ' + ar(total))) + (okAll ? '' : ' — فيه ناقص') })
+      ]);
+    }
+    card.appendChild(row('موديولات ليها أثر على الناتج', H.impact));
+    card.appendChild(row('قواعد تحليل حيّة', H.rules));
+    card.appendChild(row('أسئلة بنك بتتختار', H.bank));
+    card.appendChild(row('قواعد تصميم ليها أثر', H.design));
+    card.appendChild(el('p', { class: 'hint', text: 'آخر قياس: ' + (H.at ? fmtDate(H.at) : 'مش معروف') }));
+    return card;
   }
 
   /* ---------------- مرصد ---------------- */
@@ -572,11 +593,21 @@
     function paint(st) {
       if (!st) { box.lastChild.textContent = 'مرصد مش متاح في النسخة دي'; bar.textContent = ''; return; }
       var hb = st.heartbeat || {};
+      var rd = st.readings || {};
       var parts = [];
       parts.push(MARSAD_STATE_AR[st.state] || 'حالة مش معروفة');
       if (st.restarts) parts.push('إعادة تشغيل: ' + ar(st.restarts));
       if (hb.ageMs !== null && hb.ageMs !== undefined) parts.push('آخر نبضة قبل ' + ar(Math.round(hb.ageMs / 1000)) + ' ثانية');
       if (st.lastError) parts.push('آخر خطأ: ' + String(st.lastError).slice(0, 80));
+      /* القراءة المسجلة على القرص: عمرها بالثانية، ومكتوب صريح لو وقفت */
+      if (rd.lastTs) {
+        var ageS = Math.round((rd.ageMs || 0) / 1000);
+        parts.push('آخر قراءة مسجلة قبل ' + ar(ageS) + ' ثانية');
+        if (rd.stalled) parts.push('متوقف من ' + fmtDate(rd.lastTs) + ' — مفيش قراءة جديدة من ساعتها');
+        parts.push('كل ' + ar(Math.round((rd.intervalMs || 60000) / 1000)) + ' ثانية');
+      } else {
+        parts.push('مفيش قراءة مسجلة على القرص لسه');
+      }
       box.lastChild.textContent = parts.join(' · ');
       bar.textContent = '';
       bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
