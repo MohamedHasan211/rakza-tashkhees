@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /* توقيع حزمة القواعد.
    بيقرا ui/rules.js، بيحسب بصمة sha256، وبيكتب ui/pack.json موقّع بمفتاح الإصدار.
-   المفتاح الخاص (signing/pack-key.json) مش بينزل مع البرنامج ولا بيتحط في المستودع.
-   البرنامج معاه المفتاح العام بس، فبيقدر يتأكد إن الحزمة هي اللي خرجت من هنا. */
+   المفتاح الخاص مابيتحطّش في المستودع خالص: مكانه بره الريبو في ~/.rakza-signing/pack-key.json
+   (أو المسار اللي في RAKZA_PACK_KEY). البرنامج معاه المفتاح العام بس، فبيقدر يتأكد
+   إن الحزمة هي اللي خرجت من هنا. */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +13,10 @@ const crypto = require('crypto');
 const root = path.resolve(__dirname, '..');
 const rulesPath = path.join(root, 'ui', 'rules.js');
 const outPath = path.join(root, 'ui', 'pack.json');
-const keyPath = path.join(__dirname, 'pack-key.json');
+const os = require('os');
+/* المفتاح الخاص بره الريبو. لو حطيته جوّه الريبو بالغلط، gitignore بيمنع دفعه،
+   والسكربت ده مش بيدوّر عليه هنا خالص. */
+const keyPath = process.env.RAKZA_PACK_KEY || path.join(os.homedir(), '.rakza-signing', 'pack-key.json');
 const logPath = path.join(__dirname, 'changelog.json');
 
 const src = fs.readFileSync(rulesPath);
@@ -25,6 +29,10 @@ vm.runInNewContext(text, sandbox, { filename: 'rules.js' });
 const R = sandbox.window.RakzaRules;
 if (!R || !Array.isArray(R.RULES)) { console.error('rules.js مابيعرّفش RakzaRules'); process.exit(1); }
 
+if (!fs.existsSync(keyPath)) {
+  console.error('مفيش مفتاح توقيع في ' + keyPath + ' — المفتاح الخاص مابيتحطّش في المستودع. حطّه هناك أو اضبط RAKZA_PACK_KEY.');
+  process.exit(1);
+}
 const key = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
 const priv = crypto.createPrivateKey(key.privateKey);
 const signature = crypto.sign(null, Buffer.from(sha, 'hex'), priv).toString('base64');
