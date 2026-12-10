@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $target = Join-Path $env:LOCALAPPDATA 'Rakza'
 
 function Fail($msg) {
@@ -65,14 +66,23 @@ if (-not (Test-Path $exe)) {
 function New-RakzaShortcut([string]$folder) {
   if ([string]::IsNullOrWhiteSpace($folder)) { throw 'المجلد مش متاح على الجهاز ده' }
   if (-not (Test-Path $folder)) { throw "المجلد مش موجود: $folder" }
-  $lnk = Join-Path $folder 'راكزا.lnk'
+  Write-Host ("مجلد الاختصار: " + $folder + " | موجود: " + (Test-Path $folder))
+  $tmp = Join-Path $folder 'Rakza.lnk'
   $ws = New-Object -ComObject WScript.Shell
-  $sc = $ws.CreateShortcut($lnk)
+  $sc = $ws.CreateShortcut($tmp)
   $sc.TargetPath = $exe
   $sc.WorkingDirectory = Split-Path $exe
   $sc.IconLocation = $exe
   $sc.Save()
-  return $lnk
+  $final = Join-Path $folder 'راكزا.lnk'
+  try {
+    if (Test-Path $final) { Remove-Item $final -Force }
+    Rename-Item -Path $tmp -NewName 'راكزا.lnk' -ErrorAction Stop
+    return $final
+  } catch {
+    Write-Host "الاختصار اتعمل باسم Rakza.lnk — تغيير الاسم للعربي مكمّلش: $($_.Exception.Message)" -ForegroundColor Yellow
+    return $tmp
+  }
 }
 
 $shortcutErrors = @()
