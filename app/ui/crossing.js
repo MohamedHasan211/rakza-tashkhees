@@ -1,0 +1,57 @@
+/* crossing.js — نقطة العبور الواحدة لكل نص بيوصل للعميل.
+   أي ملف أو تقرير بيتسلّم للعميل لازم يعدّي من هنا قبل ما يتكتب.
+   الفحص مبني على قواعد صريحة: ممنوع فلوس، ممنوع هامش، ممنوع وعود استرداد،
+   ممنوع كلام داخلي عن القواعد والمصادر، وممنوع أسماء قواعد إنجليزية.
+   لو حاجة منهم ظهرت، الملف ما يتسلّمش، والسبب بيرجع بالعربي. */
+window.RakzaCrossing = (function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+
+  /* كل قاعدة: اسم بالعربي + اختبار + سبب */
+  var RULES = [
+    { id: 'money', why: 'فيه مبلغ فلوس', test: function (t) { return /جنيه|ريال|دولار|ج\.م|EGP/.test(t); } },
+    { id: 'margin', why: 'فيه هامش', test: function (t) { return /هامش/.test(t); } },
+    { id: 'price-line', why: 'فيه سطر سعر', test: function (t) { return /(^|\n)\s*السعر\s*[:：]/.test(t); } },
+    { id: 'refund', why: 'فيه وعد باسترداد', test: function (t) { return /استرجاع|رد الفلوس|فلوس|تعويض/.test(t); } },
+    { id: 'internal', why: 'فيه كلام داخلي عن القواعد أو المصادر', test: function (t) { return /المصادر|مصدر\s*[:：]|القواعد|قاعدة\s|q_[a-z]|rackham|dixon|kalyuga|jordan|baldwin|sweller|cepada|kornell|ericsson/i.test(t); } },
+    { id: 'margin-note', why: 'فيه كلام داخلي عن التسعير', test: function (t) { return /معاينة داخلية|التسعير النهائي|قيمة مبدئية/.test(t); } }
+  ];
+
+  function scan(text) {
+    var t = String(text || '');
+    var hits = [];
+    RULES.forEach(function (r) {
+      if (r.test(t)) hits.push({ id: r.id, why: r.why });
+    });
+    return hits;
+  }
+
+  /* cross: بياخد نص جاهز للعميل وبيرجّع قرار */
+  function cross(kind, text, opts) {
+    var t = String(text || '');
+    if (!t.trim()) return { ok: false, kind: kind, why: ['مفيش نص'], hits: [] };
+    var hits = scan(t);
+    return {
+      ok: hits.length === 0,
+      kind: kind || 'text',
+      hits: hits,
+      why: hits.map(function (h) { return h.why; }),
+      line: hits.length === 0
+        ? 'عدّى نقطة العبور'
+        : ('مش بيتسلّم: ' + hits.map(function (h) { return h.why; }).join(' · '))
+    };
+  }
+
+  function assert(kind, text) {
+    var r = cross(kind, text);
+    if (!r.ok) {
+      var e = new Error(r.line);
+      e.crossing = r;
+      throw e;
+    }
+    return r;
+  }
+
+  return { VERSION: VERSION, RULES: RULES, scan: scan, cross: cross, assert: assert };
+})();
