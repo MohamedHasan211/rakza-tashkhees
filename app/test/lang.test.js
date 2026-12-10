@@ -1,7 +1,8 @@
 /* فحص لغة النص: لازم يرفض الكلام اللي مش عربي (زي الحادثة: ٤ ثواني عربي طلعت هندي). */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const src = fs.readFileSync(P.mainFile, 'utf8');
 function grab(name) {
   const i = src.indexOf('function ' + name + '(');
   const j = src.indexOf('\n}\n', i) + 3;
