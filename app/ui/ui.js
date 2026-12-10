@@ -3438,6 +3438,10 @@
     ]));
     s.appendChild(page);
     s.appendChild(planFileCard(rec, R, mergedAnswers));
+    if (reportKind !== 'client') {
+      s.appendChild(historyCard(rec, R));
+      s.appendChild(progressCard(rec));
+    }
 
     var bar = el('div', { class: 'stepbar' });
     bar.appendChild(el('button', { class: 'big-btn', type: 'button', onclick: function () {
@@ -3463,6 +3467,115 @@
   function planSettings() {
     var pm = (appSettings && appSettings.planMoney) || {};
     return { money: pm };
+  }
+
+  /* ---------------- تكرار التشخيص: مقارنة بالتشخيص اللي قبله ---------------- */
+  function scorePctOf(rec) {
+    var t = testsOf(rec);
+    if (!t.length) return null;
+    var last = t[t.length - 1];
+    var pct = last && last.score ? last.score.pct : null;
+    return (pct === undefined ? null : pct);
+  }
+
+  function historyCard(rec, R) {
+    var H = window.RakzaHistory;
+    if (!H) return el('div');
+    if (!Array.isArray(rec.diagnoses)) rec.diagnoses = [];
+    var snaps = rec.diagnoses;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'مقارنة بالتشخيص اللي قبله' }),
+      el('p', { class: 'hint', text: 'التشخيص بيتكرر كل ٣ شهور (أو قبل كده لو الحالة اتغيرت). كل تشخيص بيتحفظ بتاريخه، والمقارنة بتقول لكل رقم: كان كام، بقى كام، واتحسن ولا وقف ولا نزل. مفيش أي استنتاج — الأرقام من التشخيصين المحفوظين.' })
+    ]);
+
+    var cmp = H.compare(snaps);
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'المحفوظ: ' + ar(snaps.length) + ' تشخيص' }),
+      el('div', { text: cmp.ok ? cmp.line : cmp.why })
+    ]));
+    if (cmp.ok) {
+      cmp.rows.forEach(function (r) {
+        var b = (r.before === null || r.before === undefined) ? 'مفيش' : ar(r.before);
+        var a = (r.after === null || r.after === undefined) ? 'مفيش' : ar(r.after);
+        card.appendChild(el('div', { text: r.label + ': كان ' + b + ' · بقى ' + a + ' · ' + H.TREND_AR[r.trend] }));
+      });
+    }
+    if (snaps.length) {
+      card.appendChild(el('div', { class: 'hint', text: 'التواريخ: ' + snaps.map(function (x) { return fmtDate(x.at); }).join(' · ') }));
+    }
+
+    var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var at = nowISO();
+      var pct = scorePctOf(rec);
+      var last = snaps.length ? snaps[snaps.length - 1] : null;
+      if (last && fmtDate(last.at) === fmtDate(at) && last.scorePct === pct) { toast('التشخيص ده محفوظ بالفعل'); return; }
+      if (!R) { toast('مفيش تحليل أحفظه'); return; }
+      snaps.push({ at: at, R: R, scorePct: pct });
+      rec.updatedAt = at;
+      saveNow();
+      render();
+      toast('اتحفظ التشخيص رقم ' + ar(snaps.length));
+    } }, [document.createTextNode('احفظ نتيجة التشخيص في تاريخ العميل')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        var txt = H.text(H.compare(snaps));
+        api.saveBackup(txt, 'rakza-history-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ المقارنة TXT')])
+    ]));
+    card.appendChild(bar);
+    return card;
+  }
+
+  /* ---------------- سجل تقدم المتدرب ---------------- */
+  function progressCard(rec) {
+    var P = window.RakzaProgress;
+    if (!P) return el('div');
+    var rows = P.list(rec);
+    var sum = P.summary(rec);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'سجل تقدم المتدرب' }),
+      el('p', { class: 'hint', text: 'كل متابعة بتتسجل بالدليل. الحكم من غير دليل مابيتقبلش، و«التزم» مش بيتقال غير لما يبقى فيه ' + ar(3) + ' بنود موثقة على الأقل.' }),
+      el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'الملخص' }),
+        el('div', { text: sum.line })
+      ])
+    ]);
+    if (rows.length) {
+      var listBox = el('div', { style: 'margin-top:8px' });
+      rows.slice(-5).forEach(function (r) {
+        listBox.appendChild(el('div', { class: 'hint', text: fmtDate(r.at) + ' · ' + r.session + ' · ' + r.did + ' · الدليل: ' + r.evidence + ' · ' + (P.summary({ progress: [r] }).lastVerdict || '') }));
+      });
+      card.appendChild(listBox);
+    }
+
+    var form = el('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:8px' });
+    var fDate = el('input', { type: 'date', value: nowISO().slice(0, 10) });
+    var fSession = el('input', { type: 'text', placeholder: 'الجلسة (مثال: مكثفة ٢ — اليوم ٣)' });
+    var fDid = el('textarea', { rows: '2', placeholder: 'اللي اتعمل فعلاً' });
+    var fEv = el('textarea', { rows: '2', placeholder: 'الدليل (تسجيل، شات، رقم، ملاحظة مكتوبة)' });
+    var fVerdict = el('select');
+    [['up', 'في تطور'], ['flat', 'واقف'], ['down', 'اتأخر']].forEach(function (o) {
+      var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fVerdict.appendChild(op);
+    });
+    [fDate, fSession, fDid, fEv, fVerdict].forEach(function (x) { form.appendChild(x); });
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var res = P.add(rec, { at: fDate.value, session: fSession.value, did: fDid.value, evidence: fEv.value, verdict: fVerdict.value });
+      if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+      rec.updatedAt = nowISO();
+      saveNow();
+      render();
+      toast('اتسجل بند ' + ar(res.count));
+    } }, [document.createTextNode('أضف متابعة للسجل')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(P.text(rec), 'rakza-progress-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ السجل TXT')])
+    ]));
+    form.appendChild(bar);
+    card.appendChild(form);
+    return card;
   }
 
   function planFileCard(rec, R, answers) {
@@ -3491,7 +3604,10 @@
       ]);
       var moneyLine = (t.price === null)
         ? 'السعر متوقف — سعر الساعة مش متحدد (التسعير محمّد هيقرره)'
-        : ('السعر ' + PF.money(t.price) + ' جنيه · سقف ساعة المدرب ' + (t.trainerMaxRate === null ? 'مش متحدد' : PF.money(t.trainerMaxRate)) + ' · هامش إجمالي ' + PF.money(t.margin) + ' جنيه (' + PF.arN(t.marginPct) + '٪)');
+        : ('السعر ' + PF.money(t.price) + ' جنيه · سقف ساعة المدرب ' + (t.trainerMaxRate === null ? 'مش متحدد' : PF.money(t.trainerMaxRate)) +
+           ' · ' + (t.margin === null || t.marginPct === null
+             ? 'الهامش مش متحدد — سقف ساعة المدرب مش متحدد'
+             : 'هامش إجمالي ' + PF.money(t.margin) + ' جنيه (' + PF.arN(t.marginPct) + '٪)'));
       box.appendChild(el('div', { style: 'margin-top:6px;font-weight:600', text: moneyLine }));
       box.appendChild(el('div', { class: 'hint', text: pf.money.note }));
       var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
@@ -3503,7 +3619,10 @@
       } }, [document.createTextNode('احفظ المسار PDF')]));
       bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
         api.saveBackup(PF.trackText(t, pf), '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
-      } }, [document.createTextNode('احفظ TXT')]));
+      } }, [document.createTextNode('احفظ TXT للعميل')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(PF.trackText(t, pf, { mode: 'internal' }), '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ TXT داخلي')]));
       box.appendChild(bar);
       card.appendChild(box);
     });
