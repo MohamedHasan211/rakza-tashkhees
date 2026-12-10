@@ -680,7 +680,7 @@ ipcMain.handle('app:print', function () {
    المكتبة (ui/rules.js) معاها ui/pack.json فيه الإصدار والبصمة والتوقيع.
    البرنامج بيتأكد من التوقيع بالمفتاح العام قبل أي تحليل، وبيحفظ نسخة من كل حزمة
    في مجلد البيانات عشان تقدر ترجع للنسخة اللي قبلها في أي وقت. */
-const PACK_PUB_B64 = 'MCowBQYDK2VwAyEAxpSg/+FCmwPAne3I/kaD/SOAWlcvwIlqGaiWM1yIyGE=';
+const PACK_PUB_B64 = 'MCowBQYDK2VwAyEARO+NzCcvPTS+LcDPGfJclCmUcOP6RE5Mu6yhnpFdBXc=';
 const PACK_PUB = crypto.createPublicKey({ key: Buffer.from(PACK_PUB_B64, 'base64'), format: 'der', type: 'spki' });
 const PACKS_DIR = path.join(USER_DIR, 'packs');
 
@@ -1339,4 +1339,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-     }
+       }
