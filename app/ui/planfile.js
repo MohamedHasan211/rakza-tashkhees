@@ -403,7 +403,9 @@ window.RakzaPlanFile = (function () {
       out.push(trackText(t, pf, { mode: 'internal' }));
       out.push(t.price === null
         ? 'الحساب: ' + arN(t.totalHours) + ' ساعة تدريب، والسعر متوقف لحد ما سعر الساعة يتحدد.'
-        : 'الحساب: ' + arN(t.totalHours) + ' ساعة × ' + money(pf.money.traineeHour) + ' = ' + money(t.price) + ' جنيه. تكلفة المدرب ' + arN(t.totalHours) + ' × ' + money(t.trainerMaxRate) + ' = ' + money(t.trainerCost) + ' جنيه. هامش إجمالي ' + money(t.margin) + ' جنيه (' + arN(t.marginPct) + '٪) — قبل وقتك والتسويق والضمانة، مش مكسب.');
+        : (t.margin === null || t.marginPct === null
+          ? 'الحساب: ' + arN(t.totalHours) + ' ساعة × ' + money(pf.money.traineeHour) + ' = ' + money(t.price) + ' جنيه. الهامش مش متحدد — سقف ساعة المدرب مش متحدد.'
+          : 'الحساب: ' + arN(t.totalHours) + ' ساعة × ' + money(pf.money.traineeHour) + ' = ' + money(t.price) + ' جنيه. تكلفة المدرب ' + arN(t.totalHours) + ' × ' + money(t.trainerMaxRate) + ' = ' + money(t.trainerCost) + ' جنيه. هامش إجمالي ' + money(t.margin) + ' جنيه (' + arN(t.marginPct) + '٪) — قبل وقتك والتسويق والضمانة، مش مكسب.'));
       if (t.weeksForIntensive && t.weeksForIntensive > 1) out.push('الأيام المكثفة محتاجة ' + wtxt(t.weeksForIntensive) + ' على الساعات الفاضية اللي قالها.');
       out.push('');
     });
