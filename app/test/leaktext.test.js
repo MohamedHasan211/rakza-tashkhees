@@ -2,11 +2,12 @@
    الواجهة بتعرض «why — at» لكل ملاحظة. المسار الداخلي للحقل بالإنجليزي كان بيوصل
    للشاشة زي ما هو (clientName.). الاختبار ده بيفشل لو أي حرف لاتيني رجع يظهر
    في why أو at لأي ملاحظة، ولا لو حقل مش مسموح طلع من غير وصف عربي. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
