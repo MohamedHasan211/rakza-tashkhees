@@ -1,0 +1,8 @@
+{
+  "name": "montage",
+  "storage": "../marsad-data/montage",
+  "browserProfile": "../marsad-browser/montage",
+  "library": "../marsad-data/montage/library-montage.json",
+  "collectors": ["youtube", "web"],
+  "measures": ["captions", "transcript", "scenes", "motion"]
+}
