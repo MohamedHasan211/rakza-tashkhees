@@ -511,9 +511,12 @@ window.RakzaEngine = (function () {
     });
     var dimOrder = DIMENSIONS.slice().sort(function (a, b) { return dimTotals[b.id] - dimTotals[a.id]; });
 
+    /* كل سؤال لازم يشاور على الكلمات اللي جابته. سؤال مالوش كلمة = مايدخلش الفورم. */
+    var pickedTotal = 0;
     dimOrder.forEach(function (d, idx) {
-      var picks = byDim[d.id].slice(0, perDim);
+      var picks = byDim[d.id].filter(function (x) { return x.score > 0 && (x.why || []).length; }).slice(0, perDim);
       if (!picks.length) return;
+      pickedTotal += picks.length;
       sections.push({
         id: 'sec-' + d.id,
         title: (5 + idx) + '. ' + d.name,
@@ -525,7 +528,9 @@ window.RakzaEngine = (function () {
           return {
             id: it.id, type: it.type, q: it.q, options: opts2, low: it.low, high: it.high,
             required: true, why: it.why, source: it.source,
-            help: it.why + (p.why.length ? ' (ظهر في كلامه: ' + p.why.join('، ') + ')' : ''),
+            /* الرابط المنظم: الكلمات من كلام العميل اللي اختارت السؤال، ووزنه */
+            pickedBy: p.why.slice(), pickedScore: p.score,
+            help: it.why + ' (ظهر في كلامه: ' + p.why.join('، ') + ')',
             howto: howtoOf(it)
           };
         }))
@@ -592,6 +597,15 @@ window.RakzaEngine = (function () {
 
     var qcount = 0;
     sections.forEach(function (s) { qcount += s.questions.length; });
+
+    /* مفيش ولا كلمة من كلام العميل اختارت سؤال → مفيش فورم. مفيش اختيار افتراضي من البنك. */
+    if (!pickedTotal) {
+      return {
+        refused: true,
+        reason: 'كلام العميل مافيهوش كلمة واحدة تختار سؤال من المكتبة. مفيش فورم هيتعمل من غير دليل من كلامه — ارجع للتسجيل وزوّد الكلام.',
+        signals: { dimensions: dimTotals, keywords: topKeywords(transcript || '', 12), words: tokens(transcript || '').length, questions: 0 }
+      };
+    }
 
     return {
       template: { version: 2, title: 'فورم تشخيص — متولّد من الفويس نوت', sections: sections },
@@ -720,8 +734,16 @@ window.RakzaEngine = (function () {
       if (s.flag && codes[s.flag]) score += 3;
       return { item: s, score: score };
     }).sort(function (a, b) { return b.score - a.score; });
-    var out = scored.slice(0, 8).map(function (s, i) {
-      return { n: i + 1, question: s.item.q, why: s.item.flag && codes[s.item.flag] ? 'متولّد من إشارة في إجاباته' : 'بيكمّل بعد ناقص في الفورم' };
+    /* مفيش إشارة = مفيش سؤال. السؤال الثابت مايتنشرش من غير حاجة في إجاباته تختاره. */
+    var fired = scored.filter(function (s) { return s.score > 0; });
+    if (!fired.length) {
+      var none = [];
+      none.reason = 'مفيش ولا إشارة طلعت من إجاباته، فمفيش سؤال مرحلة تانية يتكتب. رجع للفورم والإجابات.';
+      none.droppedNoPurpose = [];
+      return none;
+    }
+    var out = fired.slice(0, 8).map(function (s, i) {
+      return { n: i + 1, question: s.item.q, why: 'متولّد من إشارة في إجاباته', flag: s.item.flag || null };
     });
     /* نفس قاعدة الفورم: بند من غير غرض مسجل مايدخلش الاختبار النصفي */
     var dropped = [];
