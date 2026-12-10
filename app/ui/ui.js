@@ -145,6 +145,17 @@
           type: c.type || '', answers: c.answers || {}, google: c.google || null,
           voice: (c.voice && typeof c.voice === 'object') ? { note: c.voice.note || null, byQuestion: c.voice.byQuestion || {} } : { note: null, byQuestion: {} },
           tests: Array.isArray(c.tests) ? c.tests : [],
+          /* المتابعة وأوقات الخطوات لازم تفضل مع العميل: من غيرها الفويس نوتس والأسئلة بتضيع أول ما البرنامج يفتح */
+          follow: {
+            questions: Array.isArray((c.follow || {}).questions) ? c.follow.questions : [],
+            notes: Array.isArray((c.follow || {}).notes) ? c.follow.notes : [],
+            review: Array.isArray((c.follow || {}).review) ? c.follow.review : [],
+            text: (c.follow && c.follow.text) || '',
+            pulledAt: (c.follow && c.follow.pulledAt) || null
+          },
+          followAt: c.followAt || null,
+          stepTimes: (c.stepTimes && typeof c.stepTimes === 'object') ? c.stepTimes : {},
+          stepTimesUpdatedAt: c.stepTimesUpdatedAt || null,
           createdAt: c.createdAt || nowISO(), updatedAt: c.updatedAt || nowISO()
         };
       });
@@ -352,7 +363,7 @@
     var parts = [];
     parts.push(mine ? ('الوقت الفعلي للخطوة دي عندك: ' + durText(mine)) : 'الوقت الفعلي: لسه ماتقاسش — بيتسجل لما تخرج من الخطوة');
     parts.push(avg ? ('متوسط آخر ' + ar(avg.n) + ' عملاء على نفس الخطوة: ' + durText(avg.avgMs)) : 'أول مرة — مفيش متوسط لسه');
-    return el('p', { class: 'hint step-time', 'data-no-i18n': '1', text: parts.join(' · ') });
+    return el('p', { class: 'hint step-time', 'data-no-i18n': '1', text: ar(parts.join(' · ')) });
   }
 
   function purposeLine(v) {
@@ -403,7 +414,7 @@
     if (view === 'test') return screenTest();
     if (view === 'map') return screenMap();
     if (view === 'report') return screenReport();
-    if (view === 'library') { llmRefresh(); return screenLibrary(); }
+    if (view === 'library') { llmRefresh(); if (!llmModels) llmModelsRefresh(); return screenLibrary(); }
     if (view === 'settings') return screenSettings();
     return screenHome();
   }
@@ -1182,11 +1193,11 @@
     if (!d.last) {
       s.appendChild(el('div', { class: 'card' }, [
         el('h2', { text: 'محتاج فويس نوت الأول' }),
-        el('p', { class: 'hint', text: 'ارجع للخطوة ١ وحط نص كلامك عن العميل.' })
+        el('p', { class: 'hint', text: 'ارجع للخطوة ١ وحط نص كلامك عن العميل، وبعدها الفورم بيتصمّم لوحده.' }),
+        el('div', { style: 'margin-top:10px' }, [
+          el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'voice'; render(); } }, [document.createTextNode('روح للفويس نوت')])
+        ])
       ]));
-      var b0 = el('div', { class: 'stepbar' });
-      b0.appendChild(el('button', { class: 'big-btn', type: 'button', onclick: function () { view = 'voice'; render(); } }, [document.createTextNode('روح للفويس نوت')]));
-      s.appendChild(b0);
       mainEl.appendChild(s);
       return;
     }
@@ -1371,6 +1382,17 @@
   }
 
   /* بنقرا الأسئلة من النص المعدّل: كل سطر مرقّم = سؤال، والإجابات القديمة بتفضل مربوطة بنفس نص السؤال */
+  /* المحور من نص السؤال: الأسئلة المولّدة بتبدأ باسم المحور، فبنرجّعه من الاسم نفسه */
+  var DIM_NAMES = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
+  function dimFromText(t) {
+    var txt = String(t || '');
+    var keys = Object.keys(DIM_NAMES);
+    for (var i = 0; i < keys.length; i++) {
+      if (txt.indexOf(DIM_NAMES[keys[i]]) >= 0) return keys[i];
+    }
+    return null;
+  }
+
   function followParseText(rec, text) {
     var f = followOf(rec);
     var old = {};
@@ -1378,7 +1400,7 @@
     var out = [];
     String(text || '').split(/\r?\n/).forEach(function (line) {
       var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
-      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], answer: old[m[1]] || null });
+      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
     });
     f.questions = out;
     f.text = String(text || '');
@@ -1396,6 +1418,79 @@
 
   /* توزيع كلام الفويس نوتس على الأسئلة: تطابق بكلمات السؤال.
      أي جملة مش واضحة بتروح قايمة «محتاج تحديد» — ممنوع تخمين سؤال. */
+  /* اختيارين في نفس الجملة، أو نفي قبل الاختيار = مفيش تطبيق. الجملة تروح المراجعة بسبب مكتوب. */
+  /* كلمات الفويس بتربط الجملة بمحور — من غير ما نعتمد على نص سؤال المتابعة */
+  var DIM_WORDS = {
+    offer: ['سعر', 'أسعار', 'اسعار', 'أرخص', 'ارخص', 'أغلى', 'اغلى', 'غالي', 'رخيص', 'منافس', 'منافسين', 'سوق', 'قيمة', 'عرض', 'عروض', 'منتج', 'بضاعة'],
+    team: ['فريق', 'مندوب', 'مندوبين', 'موظف', 'موظفين', 'تدريب', 'مبتدئ', 'خبرة', 'تعيين'],
+    process: ['بيع', 'بيبيع', 'صفقة', 'صفقات', 'طريقة', 'خطوات', 'مكالمة', 'كول', 'واتساب', 'متابعة'],
+    problem: ['مشكلة', 'مشاكل', 'خسارة', 'بنخسر', 'شكوى', 'تأخير', 'غلط', 'تعطل'],
+    money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
+    buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
+  };
+  function dimsInText(t) {
+    var low = segNorm(t);
+    var out = [];
+    Object.keys(DIM_WORDS).forEach(function (d) {
+      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
+      if (hit) out.push(d);
+    });
+    return out;
+  }
+
+  function optionHitsFor(q, text) {
+    var t = segNorm(text);
+    var hits = [];
+    ((q && q.options) || []).forEach(function (o) {
+      var on = segNorm(o);
+      if (on && t.indexOf(on) >= 0) hits.push(o);
+    });
+    return hits;
+  }
+  function negatedBefore(text, option) {
+    var t = segNorm(text), on = segNorm(option);
+    var i = t.indexOf(on);
+    if (i < 0) return false;
+    var before = t.slice(Math.max(0, i - 14), i);
+    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
+  }
+  function rejectReason(text, tokens) {
+    var t = String(text || '').trim();
+    if (t.length < 8 || (tokens || []).length < 2) return 'مش مفهوم — الجملة قصيرة أو مافيهاش كلام كفاية';
+    var dimWords = ['سعر', 'منتج', 'عميل', 'فريق', 'مندوب', 'بيع', 'صفقة', 'عرض', 'هامش', 'ربح', 'إيراد',
+      'ايراد', 'تكلفة', 'مشكلة', 'قرار', 'متابعة', 'تدريب', 'شغل', 'شركة', 'سوق', 'منافس', 'قيمة'];
+    var low = segNorm(t);
+    var hit = dimWords.filter(function (w) { return low.indexOf(w) >= 0; });
+    if (!hit.length) return 'مفيش أي كلمة تدل على محور من محاور التشخيص';
+    return 'الكلام مالوش علاقة بأسئلة المتابعة';
+  }
+
+  /* أسئلة الفورم اللي بتخص محور — عشان نتأكد إن جملة الفويس واضحة قبل ما تتطبق */
+  function formQsOfDim(dim) {
+    var out = [], seen = {};
+    var dimOfQid = {};
+    ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+      (r.when || []).forEach(function (c) { if (c.q && !dimOfQid[c.q]) dimOfQid[c.q] = r.dim; });
+    });
+    var tpl = template();
+    ((tpl && tpl.sections) || []).forEach(function (sec) {
+      (sec.questions || []).forEach(function (q) {
+        var d = q.dim || dimOfQid[q.id];
+        if (d === dim && !seen[q.id]) { seen[q.id] = 1; out.push(q); }
+      });
+    });
+    if (!out.length) {
+      ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+        if (r.dim !== dim) return;
+        (r.when || []).forEach(function (c) {
+          var qq = findQuestion(c.q);
+          if (qq && !seen[qq.id]) { seen[qq.id] = 1; out.push(qq); }
+        });
+      });
+    }
+    return out;
+  }
+
   function followDistribute(rec) {
     var f = followOf(rec);
     f.review = [];
@@ -1415,8 +1510,53 @@
       }).sort(function (a, b) { return b.score - a.score; });
       var best = scored[0], second = scored[1];
       var ok = best && best.score >= 2 && (!second || best.score - second.score >= 1) && !f.questions[best.qi].answer;
-      if (ok) f.questions[best.qi].answer = { text: sg.text, from: sg.from, noteIdx: sg.noteIdx, score: best.score };
-      else f.review.push({ text: sg.text, from: sg.from, noteIdx: sg.noteIdx, questionId: '' });
+      /* لو كلمات السؤال مش كفاية: نربط بالمحور اللي الجملة بتتكلم عنه */
+      if (!ok) {
+        var dims = dimsInText(sg.text);
+        if (dims.length === 1) {
+          for (var di = 0; di < f.questions.length; di++) {
+            var fq2 = f.questions[di];
+            if (fq2.answer) continue;
+            if ((fq2.dim || dimFromText(fq2.text)) === dims[0]) { best = { qi: di, score: 2 }; ok = true; break; }
+          }
+        } else if (dims.length > 1) {
+          f.review.push({ text: sg.text, from: sg.from, noteIdx: sg.noteIdx, questionId: '',
+            reason: 'الكلام يخص أكتر من محور (' + dims.slice(0, 2).map(dimName).join(' و') + ') — محتاج تحديد' });
+          return;
+        }
+      }
+      if (ok) {
+        var q = f.questions[best.qi];
+        var qdim = q.dim || dimFromText(q.text);
+        var hits = [];
+        var negHit = null;
+        formQsOfDim(qdim).forEach(function (fq3) {
+          optionHitsFor(fq3, sg.text).forEach(function (h) {
+            if (hits.indexOf(h) < 0) hits.push(h);
+            if (!negHit && negatedBefore(sg.text, h)) negHit = h;
+          });
+        });
+        if (hits.length >= 2) {
+          f.review.push({ text: sg.text, from: sg.from, noteIdx: sg.noteIdx, questionId: q.id || '',
+            reason: 'الكلام فيه أكتر من اختيار («' + hits.slice(0, 2).join('» و«') + '») — محتاج تحديد' });
+          return;
+        }
+        if (negHit) {
+          f.review.push({ text: sg.text, from: sg.from, noteIdx: sg.noteIdx, questionId: q.id || '',
+            reason: 'الجملة فيها نفي قبل «' + negHit + '» — مينفعش تتطبق على طول' });
+          return;
+        }
+        q.answer = { text: sg.text, from: sg.from, noteIdx: sg.noteIdx, score: best.score };
+      } else {
+        f.review.push({ text: sg.text, from: sg.from, noteIdx: sg.noteIdx, questionId: '', reason: rejectReason(sg.text, st), rejected: true });
+      }
+    });
+    /* لو كل مقاطع فويس نوت اترفضت، غالبًا التحويل نفسه مش دقيق — بنقولها بصراحة مع خطوة عملية */
+    f.notes.forEach(function (n, ni) {
+      var segs = n.segs || [];
+      if (!segs.length) return;
+      var mine = f.review.filter(function (rv) { return rv.noteIdx === ni && rv.rejected; });
+      n.allRejected = mine.length >= segs.length;
     });
     rec.followAt = nowISO();
     save();
@@ -1444,7 +1584,10 @@
     }).then(function (saved) {
       if (!saved || !saved.path) { modalClose(); return null; }
       modalOpen({ title: 'بيحوّل الصوت لمكتوب…', text: 'بيشتغل على المعالج.', pct: 3 });
-      return api.transcribe({ wavPath: saved.path, model: model }).then(function (r) {
+      /* initial prompt: كلمات المجال + نص أسئلة المتابعة — بيرفع دقة اللهجة، ومش بيغيّر كلام العميل */
+      var prompt = 'تشخيص، هامش ربح، مضخات، فريق البيع، السعر، الاعتراض، متابعة، صفقة، عميل، تدريب. ' +
+        String(f.text || followBuildText(rec)).slice(0, 220);
+      return api.transcribe({ wavPath: saved.path, model: model, prompt: prompt }).then(function (r) {
         if (!r || !r.ok) {
           modalClose();
           modalOpen({ title: 'التحويل ماقدرش يكمل', text: (r && r.error) || 'حصلت مشكلة', bar: false, actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }] });
@@ -1455,6 +1598,15 @@
           label: label || ('فويس نوت ' + ar(f.notes.length + 1)),
           text: r.text || '',
           segs: (r.segs || []).map(function (x) { return { from: x.from, to: x.to, text: String(x.text || '') }; }),
+          model: r.model || model,
+          requestedModel: r.requestedModel || model,
+          fellBack: !!r.fellBack,
+          fallbackReason: r.fallbackReason || '',
+          modelFile: r.modelFile || '',
+          modelBytes: Number(r.modelBytes || 0),
+          expectedBytes: Number(r.expectedBytes || 0),
+          sizeMismatch: !!r.sizeMismatch,
+          ms: Number(r.ms || 0),
           at: nowISO()
         });
         rec.followAt = nowISO();
@@ -1462,7 +1614,7 @@
         save();
         modalClose();
         render();
-        toast('اتضاف فويس نوت ' + ar(f.notes.length));
+        toast('اتضاف فويس نوت ' + ar(f.notes.length) + (r.fellBack ? ' — الموديل نزل لـ small' : ''));
         return true;
       });
     }).catch(function (e) {
@@ -1523,12 +1675,18 @@
     var f = rec && rec.follow ? rec.follow : null;
     if (!f || !Array.isArray(f.questions) || !f.questions.length) return out;
     var tpl = template();
+    /* المحور في المكتبة مربوط بالقاعدة مش بالسؤال: بنبني خريطة سؤال ← محور من القواعد */
+    var dimOfQid = {};
+    ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+      (r.when || []).forEach(function (c) { if (c.q && !dimOfQid[c.q]) dimOfQid[c.q] = r.dim; });
+    });
     var byDim = {};
     ((tpl && tpl.sections) || []).forEach(function (sec) {
       (sec.questions || []).forEach(function (q) {
-        if (!q.dim) return;
-        if (!byDim[q.dim]) byDim[q.dim] = [];
-        byDim[q.dim].push(q);
+        var d = q.dim || dimOfQid[q.id];
+        if (!d) return;
+        if (!byDim[d]) byDim[d] = [];
+        byDim[d].push(q);
       });
     });
     f.questions.forEach(function (fq) {
@@ -1536,10 +1694,23 @@
       var dim = fq.dim || null;
       var text = String(fq.answer.text || '');
       if (!dim) { out.extras.push({ dim: null, text: text, from: fq.answer.from, noteIdx: fq.answer.noteIdx, q: fq.text }); return; }
-      var cands = byDim[dim] || [];
+      var cands = (byDim[dim] || []).slice();
+      if (!cands.length) {
+        /* احتياطي: نجيب أسئلة المحور من القواعد نفسها */
+        ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+          if (r.dim !== dim) return;
+          (r.when || []).forEach(function (c) {
+            var qq = findQuestion(c.q);
+            if (qq && cands.indexOf(qq) < 0) cands.push(qq);
+          });
+        });
+      }
       var applied = null;
       for (var i = 0; i < cands.length && !applied; i++) {
         var q = cands[i];
+        var hh = optionHitsFor(q, text);
+        if (hh.length >= 2) { out.blocked = out.blocked || []; out.blocked.push({ qid: q.id, dim: dim, why: 'أكتر من اختيار («' + hh.slice(0, 2).join('» و«') + '»)' }); continue; }
+        if (hh.length === 1 && negatedBefore(text, hh[0])) { out.blocked = out.blocked || []; out.blocked.push({ qid: q.id, dim: dim, why: 'نفي قبل «' + hh[0] + '»' }); continue; }
         var probe = { answers: {}, name: '', phone: '' };
         var res = applyAnswerText(probe, q, text);
         if (res && res.applied) {
@@ -1752,9 +1923,34 @@
     if (f.notes.length) {
       var nlist = el('ul', { class: 'why-list' });
       f.notes.forEach(function (n) {
-        nlist.appendChild(el('li', { text: (n.label || ('فويس نوت ' + ar((n.idx || 0) + 1))) + ' · ' + ar((n.segs || []).length) + ' مقطع · ' + String(n.text || '').slice(0, 120) + '…' }));
+        var li = el('li', {});
+        li.appendChild(el('div', { text: (n.label || ('فويس نوت ' + ar((n.idx || 0) + 1))) + ' · ' + ar((n.segs || []).length) + ' مقطع' }));
+        /* اللي اشتغل الأول، وبعده السبب في سطر قصير. التفاصيل التقنية في التقرير الداخلي بس. */
+        var tline = 'التحويل: ' + String(n.model || '—');
+        if (n.fellBack) tline += ' · المطلوب ' + String(n.requestedModel || 'medium') + ' مش اشتغل فاتحوّل لوحده · السبب: ' + String(n.fallbackReason || 'مش معروف').slice(0, 70);
+        else if (n.sizeMismatch) tline += ' · بس الملف اللي في مكانه مش هو الموديل ده';
+        tline += ' · ' + secsText(n.ms || 0);
+        li.appendChild(el('div', { class: 'hint', text: tline }));
+        var ta2 = el('textarea', { class: 'inp', rows: '3', dir: 'rtl', style: 'width:100%;margin-top:4px' });
+        ta2.value = String(n.text || '');
+        ta2.addEventListener('change', function () {
+          n.text = ta2.value;
+          var segs = String(n.text || '').split(/[.؟!]\s+/).filter(function (x) { return x.trim(); });
+          n.segs = segs.map(function (t, i) { return { from: i * 3, to: i * 3 + 3, text: t.trim() }; });
+          n.edited = true;
+          followDistribute(rec);
+          save(); render();
+          toast('اتعدّل النص واتوزّع من جديد');
+        });
+        li.appendChild(ta2);
+        li.appendChild(el('div', { class: 'hint', text: 'النص قابل للتعديل بإيدك قبل التوزيع — اللي تكتبه إنت هو اللي يدخل التحليل.' }));
+        nlist.appendChild(li);
       });
       ncard.appendChild(nlist);
+      var anyAll = f.notes.some(function (n) { return n.allRejected; });
+      if (anyAll) {
+        ncard.appendChild(el('p', { class: 'hint', text: 'فيه فويس نوت اترفض بكامله: ده غالبًا معناه إن التحويل نفسه مش دقيق على الكلام ده، مش إن الكلام مالوش علاقة. جرّب موديل تحويل أكبر، أو اكتب النص بإيدك في خانة الأسئلة.' }));
+      }
     } else {
       ncard.appendChild(el('p', { class: 'hint', text: 'لسه مفيش فويس نوتس.' }));
     }
@@ -1773,13 +1969,28 @@
       });
       acard.appendChild(qlist);
     }
-    if (f.review.length) {
-      acard.appendChild(el('h3', { text: 'محتاج تحديد (' + ar(f.review.length) + ')' }));
+    var rejectedRows = f.review.filter(function (rv) { return rv.rejected; });
+    var pickRows = f.review.filter(function (rv) { return !rv.rejected; });
+    if (rejectedRows.length) {
+      acard.appendChild(el('h3', { text: 'مرفوض — مش داخل التحليل ولا الخطة (' + ar(rejectedRows.length) + ')' }));
+      acard.appendChild(el('p', { class: 'hint', text: 'جمل اتقالت في الفويس ومش بتخص التشخيص. مش بتتحسب في التحليل ولا في خطة التدريب، والسبب مكتوب جنب كل واحدة.' }));
+      rejectedRows.forEach(function (rv) {
+        var row = el('div', { class: 'chips', style: 'margin:6px 0' });
+        row.appendChild(el('span', { class: 'pill', text: 'مرفوض' }));
+        row.appendChild(el('span', { class: 'pill', text: mmss(rv.from) }));
+        row.appendChild(el('span', { class: 'grow', text: rv.text }));
+        row.appendChild(el('span', { class: 'hint', text: 'السبب: ' + (rv.reason || 'مالهاش علاقة') }));
+        acard.appendChild(row);
+      });
+    }
+    if (pickRows.length) {
+      acard.appendChild(el('h3', { text: 'محتاج تحديد (' + ar(pickRows.length) + ')' }));
       acard.appendChild(el('p', { class: 'hint', text: 'جمل اتقالت ومش واضح تخص أي سؤال. اختار السؤال بنفسك — مش هتحط على سؤال بالتخمين.' }));
-      f.review.forEach(function (rv, ri) {
+      pickRows.forEach(function (rv, ri) {
         var row = el('div', { class: 'chips', style: 'margin:6px 0' });
         row.appendChild(el('span', { class: 'pill', text: mmss(rv.from) }));
         row.appendChild(el('span', { class: 'grow', text: rv.text }));
+        if (rv.reason) row.appendChild(el('span', { class: 'hint', text: 'السبب: ' + rv.reason }));
         var sel = document.createElement('select');
         sel.className = 'inp';
         sel.appendChild(new Option('اختار السؤال…', ''));
@@ -1788,7 +1999,8 @@
           var qi = Number(sel.value);
           if (sel.value === '' || isNaN(qi)) return;
           if (!f.questions[qi].answer) f.questions[qi].answer = { text: rv.text, from: rv.from, noteIdx: rv.noteIdx, score: 0, manual: true };
-          f.review.splice(ri, 1);
+          var at = f.review.indexOf(rv);
+          if (at >= 0) f.review.splice(at, 1);
           save(); render();
         });
         row.appendChild(sel);
@@ -3252,6 +3464,128 @@
     if (v > 0 && v < 1073741824) return ar(Math.round(v / 1048576)) + ' ميجا';
     return gb(v);
   }
+  /* ---------- الموديلات اللي على الجهاز: قايمة، اختيار، وبصمة ---------- */
+  var llmModels = null, llmCheck = null, llmHashPct = 0, llmCmp = null, llmCmpBusy = false, llmCmpSec = 0, llmCmpTimer = null;
+  function llmModelsRefresh() {
+    if (!api.llm || !api.llm.models) return;
+    api.llm.models().then(function (r) {
+      llmModels = r || null;
+      llmCheck = (r && r.check) || null;
+      if (view === 'library') render();
+    }).catch(function () {});
+  }
+  function fileSizeText(n) {
+    var v = Number(n) || 0;
+    if (v >= 1073741824) return ar((v / 1073741824).toFixed(2)) + ' جيجا';
+    return ar(Math.round(v / 1048576)) + ' ميجا';
+  }
+  function secsText(ms) { return ar((Number(ms) || 0) / 1000) + ' ثانية'; }
+  function modelPickCard() {
+    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'الموديلات اللي على الجهاز' })]);
+    var dirLine = (llmModels && llmModels.dir) ? llmModels.dir : '';
+    c.appendChild(el('p', { class: 'hint', text: 'الفولدر: ' + dirLine }));
+    c.appendChild(el('p', { class: 'hint', text: 'البرنامج بيعرض ملفات .gguf اللي في الفولدر ده بس. مفيش تنزيل من هنا، ومفيش تبديل تلقائي لموديل جديد ينزل: اللي تختاره هو اللي بيشتغل، وده بيفضل زي ما هو لحد ما تغيّره بنفسك.' }));
+    var chosen = llmModels && llmModels.chosen;
+    if (chosen) {
+      var box = el('div', { style: 'margin:8px 0' });
+      var crow = el('div', { class: 'chips', style: 'flex-wrap:wrap' });
+      crow.appendChild(el('span', { class: 'pill', text: 'شغال دلوقتي' }));
+      crow.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: chosen.fileName }));
+      box.appendChild(crow);
+      box.appendChild(el('div', { class: 'hint', text: 'الحجم: ' + fileSizeText(chosen.bytes) + ' · اتختار في ' + String(chosen.pickedAt || '').slice(0, 16).replace('T', ' ') }));
+      box.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;font-size:11px;opacity:.75', text: 'sha256 ' + String(chosen.sha256 || '') }));
+      box.appendChild(el('div', { class: 'hint', text: 'البصمة دي البرنامج حسبها بنفسه أول ما اخترت الملف. الموديل ملوش أي رأي في أي حكم ولا أي رقم: الأحكام من مكتبة القواعد، والأرقام من إجابات العميل.' }));
+      c.appendChild(box);
+    } else {
+      c.appendChild(el('p', { class: 'hint', text: 'لسه مفيش موديل مختار. البرنامج شغال عادي من غيره.' }));
+    }
+    if (llmCheck && llmCheck.state === 'changed') {
+      var warn = el('div', { class: 'chips', style: 'margin:8px 0;flex-wrap:wrap' });
+      warn.appendChild(el('span', { class: 'pill', style: 'background:#7a1d1d;color:#fff', text: 'البصمة اتغيرت' }));
+      warn.appendChild(el('span', { class: 'grow', text: 'الملف اللي في الفولدر اتغير بعد ما اخترته (الحجم أو وقت التعديل مختلف، والبصمة الجديدة مش زي المحفوظة). مش هيشتغل غير لما تدوس «أكد إن ده الملف الصح».' }));
+      warn.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmChoose(llmCheck.fileName); } }, [document.createTextNode('أكد إن ده الملف الصح')]));
+      c.appendChild(warn);
+      c.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;font-size:11px', text: 'was ' + String(llmCheck.was || '').slice(0, 24) + '… · now ' + String(llmCheck.now || '').slice(0, 24) + '…' }));
+    }
+    var list = (llmModels && llmModels.models) || [];
+    if (!list.length) {
+      c.appendChild(el('p', { class: 'hint', text: 'مفيش أي ملف .gguf في الفولدر. حطّ الملفات في الفولدر ده وارجع للشاشة، وهتظهر هنا كلها.' }));
+    } else {
+      var rows = el('div', { style: 'margin-top:8px' });
+      list.forEach(function (m) {
+        var row = el('div', { class: 'chips', style: 'margin:6px 0;flex-wrap:wrap' });
+        row.appendChild(el('span', { class: 'pill', text: m.chosen ? 'المختار' : (m.registered ? 'مسجل في النسخة' : 'ملف على الجهاز') }));
+        row.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: m.fileName }));
+        row.appendChild(el('span', { class: 'hint', text: fileSizeText(m.bytes) }));
+        if (!m.chosen) {
+          row.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { llmChoose(m.fileName); } }, [document.createTextNode('اختار الموديل ده')]));
+        }
+        rows.appendChild(row);
+      });
+      c.appendChild(rows);
+    }
+    if (llmHashPct) c.appendChild(el('p', { class: 'hint', text: 'بحسب البصمة: ' + ar(llmHashPct) + '٪ — الملف بيتقرا مرة واحدة بس، بعد كده بنقارن الحجم ووقت التعديل.' }));
+    var chosenBytes = chosen ? Number(chosen.bytes) || 0 : 0;
+    if (chosenBytes > 6 * 1073741824) {
+      c.appendChild(el('p', { class: 'hint', text: 'الموديل ده كبير (' + fileSizeText(chosenBytes) + '): التوليد ممكن ياخد دقيقة أو أكتر على الأجهزة المتوسطة. الشاشة بتوريك عدّاد الثواني وهو شغال، مش بتسكت.' }));
+    }
+    var cmpBar = el('div', { class: 'chips', style: 'margin-top:10px;flex-wrap:wrap' });
+    var canCmp = list.length >= 2 && !llmCmpBusy;
+    cmpBar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', disabled: canCmp ? null : 'disabled', onclick: function () { llmCompareRun(); } }, [document.createTextNode('قارن موديلين على نفس النص')]));
+    cmpBar.appendChild(el('span', { class: 'hint', text: list.length >= 2 ? 'بيشتغلوا واحد ورا التاني، مش مع بعض، عشان الرام.' : 'محتاج موديلين على الأقل في الفولدر.' }));
+    c.appendChild(cmpBar);
+    if (llmCmpBusy) {
+      c.appendChild(el('div', { class: 'hint', id: 'cmpTick', text: 'شغال… عدّى ' + ar(llmCmpSec) + ' ثانية' }));
+      c.appendChild(el('p', { class: 'hint', text: 'الموديل الكبير ممكن ياخد دقيقة أو أكتر. سيب الشاشة مفتوحة، العداد بيتحرك لوحده.' }));
+    }
+    if (llmCmp && llmCmp.rows && llmCmp.rows.length) {
+      c.appendChild(el('h3', { text: 'نتيجة المقارنة' }));
+      if (llmCmp.error) c.appendChild(el('p', { class: 'hint', text: llmCmp.error }));
+      llmCmp.rows.forEach(function (r) {
+        var box = el('div', { style: 'margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:8px' });
+        box.appendChild(el('div', { class: 'chips', style: 'flex-wrap:wrap' }, [
+          el('span', { class: 'pill', dir: 'ltr', text: r.fileName }),
+          el('span', { class: 'pill', text: fileSizeText(r.bytes) }),
+          el('span', { class: 'pill', text: r.error ? 'فشل' : secsText(r.ms) })
+        ]));
+        box.appendChild(el('p', { class: 'hint', text: r.error ? ('السبب: ' + r.error) : ('الناتج: ' + (r.text || '(فاضي)')) }));
+        c.appendChild(box);
+      });
+      c.appendChild(el('p', { class: 'hint', text: 'الاختيار بإيدك: البرنامج مش بيبدّل الموديل لوحده بعد المقارنة.' }));
+    }
+    return c;
+  }
+  function llmChoose(fileName) {
+    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
+    llmHashPct = 1; render();
+    api.llm.chooseModel(fileName).then(function (r) {
+      llmHashPct = 0;
+      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
+      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
+      render();
+    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
+  }
+  function llmCompareRun() {
+    if (!api.llm || !api.llm.compare || llmCmpBusy) return;
+    var files = ((llmModels && llmModels.models) || []).slice(0, 2).map(function (m) { return m.fileName; });
+    llmCmpBusy = true; llmCmpSec = 0; llmCmp = null; render();
+    if (llmCmpTimer) clearInterval(llmCmpTimer);
+    llmCmpTimer = setInterval(function () {
+      llmCmpSec++;
+      var t = document.getElementById('cmpTick');
+      if (t) t.textContent = 'شغال… عدّى ' + ar(llmCmpSec) + ' ثانية';
+    }, 1000);
+    api.llm.compare({ files: files }).then(function (r) {
+      llmCmpBusy = false; clearInterval(llmCmpTimer); llmCmpTimer = null;
+      llmCmp = r || null;
+      render();
+    }).catch(function (e) {
+      llmCmpBusy = false; clearInterval(llmCmpTimer); llmCmpTimer = null;
+      llmCmp = { error: 'المقارنة مكملتش: ' + String(e && e.message || e), rows: [] };
+      render();
+    });
+  }
+
   function harvestModelCard() {
     var st = llmStatus;
     var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
@@ -3266,6 +3600,7 @@
     if (st) {
       var rows = el('div', { style: 'margin-top:10px' });
       if (st.model) {
+        rows.appendChild(el('div', { class: 'hint', text: 'الموديل المسجل في النسخة (مش بالضرورة اللي شغال دلوقتي — اللي شغال مكتوب تحت في «الموديلات اللي على الجهاز»):' }));
         rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left', text: (st.model.name || '') + ' ' + (st.model.quant || '') + ' · ' + gb(st.model.bytes) }));
         rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.7;font-size:11px', text: 'sha256 ' + String(st.model.sha256 || '').slice(0, 24) + '…' }));
       }
@@ -3362,6 +3697,7 @@
     s.appendChild(sw);
     s.appendChild(harvestNetCard());
     s.appendChild(harvestModelCard());
+    s.appendChild(modelPickCard());
 
     var pc = el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'افحص ملخص ورقة' }),
