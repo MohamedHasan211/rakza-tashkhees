@@ -1,10 +1,11 @@
 /* اختبار عدّاد تبديل المدرب */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const ctx = { window: {}, console: console };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'trainers.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(P.uiDir, 'trainers.js'), 'utf8'), ctx);
 const T = ctx.window.RakzaTrainers;
 
 let pass = 0, fail = 0;
