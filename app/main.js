@@ -120,12 +120,20 @@ function writeJson(file, obj) {
 
 function settings() {
   const s = readJson(SETTINGS_FILE, {}) || {};
-  if (!s.model || !MODELS[s.model]) s.model = 'medium';
+  if (!s.model || !MODELS[s.model]) s.model = 'small';
   return s;
 }
 
+/* مكان الموديلات: الافتراضي جوه بيانات البرنامج، ولو المستخدم حدّد مسار بنفسه من الإعدادات
+   البرنامج بيقرا منه (عشان يقدر ينزّل الملف بإيده من أي مكان). */
+function modelsDir() {
+  let d = '';
+  try { d = String(settings().modelDir || '').trim(); } catch (e) { d = ''; }
+  if (d) { try { if (fs.statSync(d).isDirectory()) return d; } catch (e) {} }
+  return MODELS_DIR;
+}
 function modelPath(name) {
-  return path.join(MODELS_DIR, MODELS[name].file);
+  return path.join(modelsDir(), MODELS[name].file);
 }
 
 function whisperBinary() {
@@ -135,50 +143,73 @@ function whisperBinary() {
 }
 
 /* ---------- تنزيل الموديل مرة واحدة ---------- */
-function download(url, dest, onProgress) {
-  return new Promise(function (resolve, reject) {
-    const part = dest + '.part';
-    let out;
-    try { out = fs.createWriteStream(part); } catch (e) { return reject(e); }
-    let received = 0;
-    let lastTick = 0;
+/* تنزيل بيكمّل من حيث وقف: لو النت قطع، الملف الناقص (.part) بيفضل على الجهاز،
+   والمرة الجاية بنطلب باقيه بـ Range بدل ما نبدأ من الصفر. وبيتحقق من المقاس في الآخر. */
+function download(url, dest, onProgress, expectedBytes) {
+  const part = dest + '.part';
+  const MAX_ATTEMPTS = 6;
+  let attempt = 0;
 
-    function get(u, redirects) {
-      if (redirects > 6) return reject(new Error('redirects'));
-      https.get(u, { headers: { 'User-Agent': 'rakza-app' } }, function (res) {
+  function one(startAt, redirects) {
+    return new Promise(function (resolve, reject) {
+      const headers = { 'User-Agent': 'rakza-app' };
+      if (startAt > 0) headers.Range = 'bytes=' + startAt + '-';
+      const req = https.get(url, { headers: headers }, function (res) {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
-          return get(res.headers.location, redirects + 1);
+          if (redirects > 6) return reject(new Error('redirects'));
+          return resolve(one(startAt, redirects + 1));
         }
-        if (res.statusCode !== 200) {
+        const resumed = res.statusCode === 206;
+        if (res.statusCode !== 200 && res.statusCode !== 206) {
           res.resume();
           return reject(new Error('HTTP ' + res.statusCode));
         }
-        const total = Number(res.headers['content-length'] || 0);
+        if (!resumed && startAt > 0) { try { fs.unlinkSync(part); } catch (e) {} }
+        const from = resumed ? startAt : 0;
+        const out = fs.createWriteStream(part, { flags: resumed ? 'a' : 'w' });
+        let received = from;
+        const total = expectedBytes || (Number(res.headers['content-length'] || 0) + from);
+        let lastTick = 0;
         res.on('data', function (chunk) {
           received += chunk.length;
           const now = Date.now();
           if (now - lastTick > 400) {
             lastTick = now;
-            onProgress({ received: received, total: total });
+            try { onProgress({ received: received, total: total, resumedFrom: from }); } catch (e) {}
           }
         });
         res.pipe(out);
-        out.on('finish', function () {
-          out.close(function () {
-            try { fs.renameSync(part, dest); } catch (e) { return reject(e); }
-            onProgress({ received: received, total: total || received });
-            resolve({ bytes: received });
-          });
-        });
+        out.on('finish', function () { out.close(function () { resolve({ bytes: received, total: total, resumedFrom: from }); }); });
+        out.on('error', reject);
         res.on('error', reject);
-      }).on('error', function (err) {
-        try { out.close(); } catch (e) {}
-        reject(err);
       });
+      req.on('error', reject);
+      req.setTimeout(60000, function () { req.destroy(new Error('timeout')); });
+    });
+  }
+
+  return (async function () {
+    let last = null;
+    while (attempt < MAX_ATTEMPTS) {
+      attempt++;
+      let startAt = 0;
+      try { startAt = fs.statSync(part).size; } catch (e) { startAt = 0; }
+      if (expectedBytes && startAt > expectedBytes) { try { fs.unlinkSync(part); } catch (e) {} startAt = 0; }
+      try {
+        const r = await one(startAt, 0);
+        if (expectedBytes && r.bytes !== expectedBytes) throw new Error('المقاس مش مطابق: ' + r.bytes + ' من ' + expectedBytes);
+        fs.renameSync(part, dest);
+        try { onProgress({ received: r.bytes, total: r.total || r.bytes, done: true }); } catch (e) {}
+        return { bytes: r.bytes, attempts: attempt, resumedFrom: r.resumedFrom };
+      } catch (e) {
+        last = e;
+        log('download attempt ' + attempt + ' failed: ' + (e && e.message || e));
+        await new Promise(function (r) { setTimeout(r, Math.min(8000, 800 * attempt)); });
+      }
     }
-    get(url, 0);
-  });
+    throw new Error((last && last.message) || 'التنزيل فشل');
+  })();
 }
 
 /* ---------- IPC ---------- */
@@ -207,6 +238,7 @@ ipcMain.handle('settings:get', function () {
     lastRate: s.lastRate || null,
     updateToken: !!s.updateTokenEnc,
     modelDir: String(s.modelDir || ''),
+    planMoney: s.planMoney || null,
     appVersion: app.getVersion()
   };
 });
@@ -214,7 +246,7 @@ ipcMain.handle('settings:get', function () {
 ipcMain.handle('settings:set', function (evt, patch) {
   const s = settings();
   Object.keys(patch || {}).forEach(function (k) { s[k] = patch[k]; });
-  if (!MODELS[s.model]) s.model = 'medium';
+  if (!MODELS[s.model]) s.model = 'small';
   writeJson(SETTINGS_FILE, s);
   return { ok: true, model: s.model };
 });
@@ -312,26 +344,30 @@ ipcMain.handle('audio:save-wav', function (evt, payload) {
 });
 
 ipcMain.handle('whisper:model-status', function (evt, name) {
-  const key = MODELS[name] ? name : 'medium';
+  const key = MODELS[name] ? name : 'small';
   const p = modelPath(key);
   let size = 0;
   try { size = fs.statSync(p).size; } catch (e) {}
-  return { model: key, exists: size > 0, bytes: size, expected: MODELS[key].bytes, path: p };
+  let part = 0;
+  try { part = fs.statSync(p + '.part').size; } catch (e) {}
+  return { model: key, exists: size > 0, bytes: size, expected: MODELS[key].bytes, path: p, file: MODELS[key].file, part: part };
 });
 
 ipcMain.handle('whisper:ensure-model', async function (evt, name) {
-  const key = MODELS[name] ? name : 'medium';
+  const key = MODELS[name] ? name : 'small';
   ensureDirs();
   const dest = modelPath(key);
   if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return { ok: true, cached: true };
   const sender = evt.sender;
   try {
-    await download(MODELS[key].url, dest, function (p) {
-      try { sender.send('whisper:progress', { phase: 'download', received: p.received, total: p.total || MODELS[key].bytes }); } catch (e) {}
-    });
-    return { ok: true, cached: false };
+    const r = await download(MODELS[key].url, dest, function (p) {
+      try { sender.send('whisper:progress', { phase: 'download', received: p.received, total: p.total || MODELS[key].bytes, resumedFrom: p.resumedFrom || 0 }); } catch (e) {}
+    }, MODELS[key].bytes);
+    return { ok: true, cached: false, bytes: r.bytes, attempts: r.attempts, file: MODELS[key].file };
   } catch (e) {
-    return { ok: false, error: String(e && e.message || e) };
+    let partial = 0;
+    try { partial = fs.statSync(dest + '.part').size; } catch (e2) {}
+    return { ok: false, error: String(e && e.message || e), partial: partial, file: MODELS[key].file, expected: MODELS[key].bytes };
   }
 });
 
@@ -453,7 +489,7 @@ function whisperRun(evt, opts, key) {
 /* الافتراضي medium (جهازه ٣٢ جيجا). لو medium ماقدرش يشتغل، بننزل لـ small تلقائيًا
    وبنكتب في الشاشة إنه نزل والسبب — من غير ما نغيّر كلام العميل. */
 ipcMain.handle('whisper:transcribe', function (evt, opts) {
-  const key = MODELS[opts && opts.model] ? opts.model : 'medium';
+  const key = MODELS[opts && opts.model] ? opts.model : 'small';
   return whisperRun(evt, opts, key).then(function (r) {
     if (r && r.ok) return r;
     if (key === 'small') return r;
@@ -1190,4 +1226,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-                              }
+       }
