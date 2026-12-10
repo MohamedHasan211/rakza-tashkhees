@@ -1,0 +1,45 @@
+{
+  "jobs": [
+    {
+      "id": "job-mxhlkh2v-7usli",
+      "kind": "local-video",
+      "state": "done",
+      "stage": "done",
+      "done": {
+        "probe": "2026-12-10T13:32:59.430Z",
+        "captions": "2026-12-10T13:32:59.431Z",
+        "scenes": "2026-12-10T13:33:00.091Z",
+        "motion": "2026-12-10T13:33:01.456Z",
+        "ocr": "2026-12-10T13:33:02.339Z",
+        "timeline": "2026-12-10T13:33:02.341Z"
+      },
+      "artifacts": {
+        "captions": "/tmp/cap1.srt",
+        "segments": "/downloads/rakza-app/marsad/marsad-data/rakza/text/job-mxhlkh2v-7usli/segments.json",
+        "scenes": "/downloads/rakza-app/marsad/marsad-data/rakza/text/job-mxhlkh2v-7usli/scenes.json",
+        "motion": "/downloads/rakza-app/marsad/marsad-data/rakza/text/job-mxhlkh2v-7usli/motion.json",
+        "ocr": "/downloads/rakza-app/marsad/marsad-data/rakza/text/job-mxhlkh2v-7usli/ocr.json",
+        "frames": "/downloads/rakza-app/marsad/marsad-data/rakza/frames/job-mxhlkh2v-7usli",
+        "timeline": "/downloads/rakza-app/marsad/marsad-data/rakza/text/job-mxhlkh2v-7usli/timeline.json"
+      },
+      "reason": "",
+      "attempts": 1,
+      "createdAt": "2026-12-10T13:32:59.383Z",
+      "updatedAt": "2026-12-10T13:33:02.347Z",
+      "source": "/tmp/cap1.mp4",
+      "sourceUrl": "https://site-one.example/video",
+      "meta": {
+        "duration": 40,
+        "width": 1280,
+        "height": 720,
+        "hasVideo": true,
+        "hasAudio": true,
+        "source": "/tmp/cap1.mp4"
+      },
+      "gate": {
+        "pooled": 3,
+        "rejected": 1
+      }
+    }
+  ]
+}
