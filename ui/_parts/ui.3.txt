@@ -22,6 +22,23 @@
     }
 
     var a = Engine.analyzeClient(rec, template());
+    /* الأحكام بتيجي من مكتبة القواعد (RakzaRules.analyze) مش من analyzeClient.
+       مفيش حكم = مفيش تحليل: الشاشة بتقول الناقص بدل ما ترسم نتيجة فاضية. */
+    var Rg = analysisOf(rec);
+    if (!(Rg && (Rg.verdicts || []).length)) {
+      var noRes = el('div', { class: 'screen' });
+      noRes.appendChild(purposeLine('result'));
+      noRes.appendChild(el('div', { class: 'card', 'data-no-i18n': '1', 'data-guard': 'result' }, [
+        el('h2', { text: 'التحليل مش جاهز — مفيش حكم واحد' }),
+        el('p', { class: 'hint', text: 'مفيش قاعدة واحدة اشتغلت من الإجابات المتسجلة. اتجاوب ' + ar(a.requiredDone) + ' من ' + ar(a.requiredTotal) + ' سؤال مطلوب، و' + ar(a.flags.length) + ' إشارة طلعت من إجاباته.' }),
+        el('p', { class: 'hint', text: a.requiredDone
+          ? 'الإجابات اللي متسجلة مش من الأسئلة اللي عليها قواعد. رجع للإجابات وكمّل الأسئلة اللي مكتبة القواعد بتحكم عليها.'
+          : 'مفيش إجابات متسجلة لسه. املا الفورم الأول.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'answers'; render(); } }, [document.createTextNode('رجوع للإجابات')])
+      ]));
+      mainEl.appendChild(noRes);
+      return;
+    }
     var stage2 = Engine.designStage2(rec, template());
     var all = Engine.analyzeAll(state.clients, template());
 
@@ -220,7 +237,7 @@
       ]));
     }
 
-    s.appendChild(el('div', { class: 'card' }, [
+    s.appendChild(el('div', { class: 'card', 'data-guard': 'stage2' }, stage2.length ? [
       el('h2', { text: 'أسئلة المرحلة التانية' }),
       el('p', { class: 'hint', text: 'أسئلة الفويس نوت الطويلة اللي تسألها للعميل بعد الفورم، وكل سؤال وسببه.' }),
       el('ol', { class: 'qlist' }, stage2.map(function (q) {
@@ -229,6 +246,9 @@
           el('div', { class: 'why', text: q.why })
         ]);
       }))
+    ] : [
+      el('h2', { text: 'مفيش أسئلة مرحلة تانية' }),
+      el('p', { class: 'hint', 'data-no-i18n': '1', text: (stage2.reason || 'مفيش ولا إشارة في إجاباته، فمفيش سؤال اتبنى على حاجة.') })
     ]));
 
     var bar = el('div', { class: 'stepbar' });
@@ -1514,4 +1534,14 @@
       c.appendChild(el('p', { class: 'hint', text: 'الاختيار بإيدك: البرنامج مش بيبدّل الموديل لوحده بعد المقارنة.' }));
     }
     return c;
+  }
+  function llmChoose(fileName) {
+    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
+    llmHashPct = 1; render();
+    api.llm.chooseModel(fileName).then(function (r) {
+      llmHashPct = 0;
+      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
+      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
+      render();
+    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
   }
