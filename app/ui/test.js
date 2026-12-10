@@ -79,27 +79,37 @@ window.RakzaTest = (function () {
 
   function arN(n) { return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; }); }
 
-  /* الاختبار بيتولد من محاور الفجوات: كل محور فيه حكم = فجوة، وبناخد من كل محور سؤالين */
+  /* الاختبار بيتولد من محاور الفجوات: كل محور فيه حكم = فجوة، وبناخد من كل محور سؤالين.
+     وكل سؤال اختبار لازم يشيل الإجابة اللي جابته: محور من غير دليل = مفيش سؤال فيه. */
   function build(analysis, opts) {
     opts = opts || {};
     var perDim = opts.perDim || 2;
-    var R = analysis || { verdicts: [], dims: [] };
-    var dims = [];
-    (R.verdicts || []).forEach(function (v) { if (dims.indexOf(v.dim) === -1) dims.push(v.dim); });
-    if (!dims.length) {
-      (R.dims || []).forEach(function (d) { if (d.count > 0 && dims.indexOf(d.id) === -1) dims.push(d.id); });
-    }
-    /* مفيش أحكام = مفيش أسئلة اختبار. مفيش محور افتراضي. */
-    if (!dims.length) {
+    var R = analysis || { verdicts: [] };
+
+    /* محور + الإجابة اللي طلّعته. حكم من غير دليل مابيدخلش */
+    var picks = [], seen = {};
+    (R.verdicts || []).forEach(function (v) {
+      if (!v || seen[v.dim]) return;
+      var ev = (v.evidence || []).filter(function (e) {
+        return e && e.value !== undefined && e.value !== null && String(e.value).trim();
+      })[0];
+      if (!ev) return;
+      seen[v.dim] = true;
+      picks.push({ dim: v.dim, from: { q: ev.q, value: String(ev.value), headline: v.headline || '' } });
+    });
+
+    if (!picks.length) {
       var none = { id: opts.id || ('test-' + Date.now().toString(36)), at: opts.at || new Date().toISOString(), version: VERSION, dims: [], items: [] };
-      none.reason = 'مفيش حكم واحد في التحليل، فمفيش سؤال اختبار يتكتب. اعمل التحليل الأول.';
+      none.reason = 'مفيش حكم واحد في التحليل معاه الإجابة اللي طلّعته، فمفيش سؤال اختبار يتكتب. اعمل التحليل الأول.';
       return none;
     }
+
     var items = [];
-    dims.forEach(function (dim) {
-      var pool = BANK[dim] || [];
+    picks.forEach(function (p) {
+      var pool = BANK[p.dim] || [];
       pool.slice(0, perDim).forEach(function (it) {
-        items.push({ id: it.id, dim: dim, q: it.q, options: it.options.slice(), correct: it.correct, why: it.why, source: it.source });
+        items.push({ id: it.id, dim: p.dim, q: it.q, options: it.options.slice(), correct: it.correct,
+          why: it.why, source: it.source, from: p.from });
       });
     });
     /* المعرّف والوقت بيتحددوا من بره لو اتبعتوا (الاختبارات بتستخدم ده)، وإلا من الساعة */
@@ -107,7 +117,7 @@ window.RakzaTest = (function () {
       id: opts.id || ('test-' + Date.now().toString(36)),
       at: opts.at || new Date().toISOString(),
       version: VERSION,
-      dims: dims,
+      dims: picks.map(function (p) { return p.dim; }),
       items: items
     };
   }
