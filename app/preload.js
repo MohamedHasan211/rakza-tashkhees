@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('rakza', {
     set: (on) => ipcRenderer.invoke('llm:set', !!on),
     plan: () => ipcRenderer.invoke('llm:plan'),
     verify: () => ipcRenderer.invoke('llm:verify'),
-    download: () => ipcRenderer.invoke('llm:download'),
+    download: (what) => ipcRenderer.invoke('llm:download', what || 'auto'),
     pickDir: () => ipcRenderer.invoke('llm:pick-dir'),
     phrase: (req) => ipcRenderer.invoke('llm:phrase', req || {}),
     onProgress: (cb) => {
