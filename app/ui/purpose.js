@@ -797,6 +797,21 @@ window.RAKZA_PURPOSES = {
    "expects": "اختيار واحد من ٣",
    "feeds": "موعد الجلسات المكتوب في الخطة"
   },
+  "c_trainer_temper": {
+   "measures": "طبع المدرب اللي يريحه",
+   "expects": "اختيار واحد من ٣",
+   "feeds": "طبع المدرب في ملف التدريب (trainerSpec.temperament) — كلامه هو بيمشي على الاستنتاج"
+  },
+  "c_trainer_style": {
+   "measures": "أسلوب شغل المدرب اللي عايزه",
+   "expects": "اختيار واحد من ٣",
+   "feeds": "أسلوب الشغل في trainerSpec — بيمشي على استنتاج البرنامج"
+  },
+  "c_trainer_gender": {
+   "measures": "جنس المدرب المطلوب",
+   "expects": "اختيار واحد من ٣",
+   "feeds": "جنس المدرب في trainerSpec — طلبه هو، ومابيتستنتجش من الاسم"
+  },
   "c_deadline": {
    "measures": "الموعد اللي محتاج النتيجة فيه",
    "expects": "اختيار واحد من ٥",
