@@ -1,7 +1,9 @@
 /* video.test.js — منطق تقطيع الفيديو: الوقت، المدى، أوامر ffmpeg، واسم الملف. */
+const P = require('./_paths');
+const path = require('path');
 'use strict';
 const assert = require('assert');
-const V = require('../ui/video.js');
+const V = require(path.join(P.uiDir, 'video.js'));
 let n = 0;
 function ok(c, m) { assert.ok(c, m); n++; }
 
