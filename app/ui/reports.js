@@ -359,8 +359,16 @@ window.RakzaReports = (function () {
     }
     out.push('');
     if (rep.signature) out.push(rep.signature);
-    return out.join('\n');
+    var txt = out.join('\n');
+    /* نص بيروح للعميل: بيعدّي على نقطة العبور قبل ما يرجع */
+    if (window.RakzaCrossing) {
+      var gate = window.RakzaCrossing.cross('client-report-text', txt);
+      if (!gate.ok) { clientText.lastBlock = gate; return ''; }
+      clientText.lastBlock = null;
+    }
+    return txt;
   }
+  clientText.lastBlock = null;
 
 
   /* ---------- صفحة PDF: A4، من اليمين للشمال، بترويسة وتذييل وتوقيع ---------- */
