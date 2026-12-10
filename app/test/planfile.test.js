@@ -1,10 +1,12 @@
 /* اختبار وحدة ملف التدريب: أرقام، وترتيب المسارات، ومنع التسريب في نص العميل. */
+const P = require('./_paths');
+const path = require('path');
 global.window = global.window || {};
-try { require('../ui/engine.js'); } catch (e) { console.log('engine not loaded:', e.message); }
-require('../ui/rules.js');
-require('../ui/training.js');
-require('../ui/design.js');
-require('../ui/planfile.js');
+try { require(path.join(P.uiDir, 'engine.js')); } catch (e) { console.log('engine not loaded:', e.message); }
+require(path.join(P.uiDir, 'rules.js'));
+require(path.join(P.uiDir, 'training.js'));
+require(path.join(P.uiDir, 'design.js'));
+require(path.join(P.uiDir, 'planfile.js'));
 
 var PF = window.RakzaPlanFile, R = window.RakzaRules;
 var fails = 0, passes = 0;
