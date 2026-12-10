@@ -1,0 +1,38 @@
+[
+  {
+    "id": "job-mxhlkh2v-7usli#0",
+    "url": "https://site-one.example/video",
+    "author": "",
+    "text": "لو العميل قال السعر غالي، اسأله غالي بالنسبة لإيه واسمع الجواب قبل ما تدافع. هامش الربح في الصفقات الصغيرة لازم يبقى 30% على الأقل عشان يغطي التكلفة.",
+    "jobId": "job-mxhlkh2v-7usli",
+    "sceneId": 0,
+    "state": "pooled"
+  },
+  {
+    "id": "job-mxhlkh2v-7usli#1",
+    "url": "https://site-one.example/video",
+    "author": "",
+    "text": "هامش الربح في الصفقات الصغيرة لازم يبقى 30% على الأقل عشان يغطي التكلفة.",
+    "jobId": "job-mxhlkh2v-7usli",
+    "sceneId": 1,
+    "state": "rejected"
+  },
+  {
+    "id": "job-mxhlkh2v-7usli#2",
+    "url": "https://site-one.example/video",
+    "author": "",
+    "text": "الاعتراض على السعر غالبًا جاي من مقارنة بمنتج تاني، فاسأل غالي مقارنة بإيه.",
+    "jobId": "job-mxhlkh2v-7usli",
+    "sceneId": 2,
+    "state": "pooled"
+  },
+  {
+    "id": "job-mxhlkh2v-7usli#3",
+    "url": "https://site-one.example/video",
+    "author": "",
+    "text": "في الصفقات الصغيرة متقبلش هامش أقل من 30%، ده الحد اللي بيغطي المخاطرة.",
+    "jobId": "job-mxhlkh2v-7usli",
+    "sceneId": 3,
+    "state": "pooled"
+  }
+]
