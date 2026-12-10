@@ -239,6 +239,7 @@ ipcMain.handle('settings:get', function () {
     updateToken: !!s.updateTokenEnc,
     modelDir: String(s.modelDir || ''),
     planMoney: s.planMoney || null,
+    whisperLang: s.whisperLang === 'en' ? 'en' : 'ar',
     appVersion: app.getVersion()
   };
 });
@@ -371,6 +372,26 @@ ipcMain.handle('whisper:ensure-model', async function (evt, name) {
   }
 });
 
+/* فحص اللغة: لو النص رجع بحروف مش عربية، ده مش كلام العميل — بنرفضه بدل ما نحفظه.
+   بيرجع نسبة الحروف العربية من كل الحروف، وبيرفض لو النسبة قليلة أو النص قصير جدًا. */
+function scriptOf(text) {
+  const t = String(text || '');
+  const arabic = (t.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  const latin = (t.match(/[A-Za-z]/g) || []).length;
+  const devanagari = (t.match(/[\u0900-\u097F]/g) || []).length;
+  const cjk = (t.match(/[\u3000-\u9FFF]/g) || []).length;
+  const letters = arabic + latin + devanagari + cjk;
+  return { arabic: arabic, latin: latin, devanagari: devanagari, cjk: cjk, letters: letters,
+    ratio: letters ? arabic / letters : 0 };
+}
+
+function looksLike(text, lang) {
+  const sc = scriptOf(text);
+  const want = (lang === 'en') ? 'latin' : 'arabic';
+  const ok = sc.letters >= 4 && sc[want] / Math.max(1, sc.letters) >= 0.5;
+  return { ok: ok, script: sc, lang: lang };
+}
+
 /* توقيت "HH:MM:SS,mmm" بالميلي ثانية */
 function tsToMs(v) {
   const m = String(v || '').match(/(\d+):(\d+):(\d+)[,.](\d+)/);
@@ -430,7 +451,9 @@ function whisperRun(evt, opts, key) {
   const cores = (os.cpus() || []).length || 4;
   const nThreads = Math.max(1, Math.min(8, cores));
   /* -otxt للنص الكامل، و -oj و -osrt للمقاطع الموقوتة (كل رقم لازم يبقى جنبه توقيته والجملة اللي اتقالت) */
-  const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-t', String(nThreads), '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
+  /* اللغة مثبتة، مش auto: على التسجيلات القصيرة الموديل بيخمّن اللغة وبيطلع كلام بلغة تانية */
+  const lang = String((opts && opts.lang) || settings().whisperLang || 'ar');
+  const args = ['-m', mpath, '-f', wav, '-l', lang, '-t', String(nThreads), '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
   /* initial prompt: نص السؤال المتوقع + كلمات المجال — بيرفع دقة اللهجة من غير موديل أكبر، ومش بيغيّر كلام العميل */
   if (opts && opts.prompt) args.push('--prompt', String(opts.prompt).slice(0, 400));
   const startedAt = Date.now();
@@ -471,6 +494,13 @@ function whisperRun(evt, opts, key) {
         return resolve({ ok: false, error: err });
       }
       const ms = Date.now() - startedAt;
+      const langCheck = looksLike(text, lang);
+      if (!langCheck.ok) {
+        log('transcribe rejected: lang=' + lang + ' ratio=' + langCheck.script.ratio.toFixed(2) + ' letters=' + langCheck.script.letters);
+        try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
+        return resolve({ ok: false, error: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني', rejected: 'language',
+          script: langCheck.script, lang: lang, ms: ms, audioSec: audioSec });
+      }
       let segs = parseJsonSegments(outBase + '.json');
       if (!segs.length) segs = parseSrtSegments(outBase + '.srt');
       log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + '), segments=' + segs.length);
@@ -1226,4 +1256,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-       }
+}
