@@ -751,11 +751,27 @@ ipcMain.handle('llm:set', function (evt, on) {
 });
 ipcMain.handle('llm:plan', function () { return llm().plan(); });
 ipcMain.handle('llm:verify', async function () { return llm().verifyDeep(); });
-ipcMain.handle('llm:download', async function () {
-  const r = await llm().download(function (pr) {
-    if (win && !win.isDestroyed()) { try { win.webContents.send('llm:progress', pr); } catch (e) {} }
-  });
-  return r;
+ipcMain.handle('llm:download', async function (evt, what) {
+  const inst = llm();
+  const progress = function (kind) {
+    return function (pr) {
+      if (win && !win.isDestroyed()) { try { win.webContents.send('llm:progress', Object.assign({ what: kind }, pr || {})); } catch (e) {} }
+    };
+  };
+  const st0 = inst.status();
+  const needRunner = st0.runner.recorded && !st0.runner.installed;
+  const wantRunner = what === 'runner' || what === 'auto';
+  const wantModel = what === 'model' || what === 'auto';
+  if (needRunner && wantRunner) {
+    const r = await inst.downloadRunner(progress('runner'));
+    if (!r.ok) return r;
+  }
+  const st1 = inst.status();
+  if (wantModel && st1.phase !== 'stopped' && st1.phase !== 'ready') {
+    const r = await inst.download(progress('model'));
+    if (!r.ok) return r;
+  }
+  return { ok: true, status: inst.status() };
 });
 ipcMain.handle('llm:pick-dir', async function () {
   const r = await dialog.showOpenDialog(win, { title: 'فولدر الموديل', properties: ['openDirectory', 'createDirectory'] });
