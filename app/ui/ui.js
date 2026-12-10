@@ -725,7 +725,7 @@
     /* النص بيتحفظ مع العميل المفتوح كمان، مش بس في شاشة الفويس نوت */
     var recNote = current();
     if (recNote) {
-      saveVoiceText(recNote, null, { text: r.text, ms: r.ms || 0, audioSec: r.audioSec || 0, at: nowISO(), applied: false, label: '' });
+      saveVoiceText(recNote, null, { text: r.text, segs: r.segs || [], cite: null, ms: r.ms || 0, audioSec: r.audioSec || 0, at: nowISO(), applied: false, label: '' });
     }
     /* بنسجّل الوقت الحقيقي على الجهاز عشان المرة الجاية نوريه رقم مش تخمين */
     if (r.ms && r.audioSec) {
@@ -749,6 +749,46 @@
     if (!rec.voice || typeof rec.voice !== 'object') rec.voice = { note: null, byQuestion: {} };
     if (!rec.voice.byQuestion) rec.voice.byQuestion = {};
     return rec.voice;
+  }
+
+  /* توقيت مقروء: ٠:٤٢ */
+  function mmss(ms) {
+    var sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    return ar(Math.floor(sec / 60)) + ':' + ar(('0' + (sec % 60)).slice(-2));
+  }
+  /* نص للمقارنة: أرقام لاتينية، من غير ترقيم */
+  function segNorm(t) {
+    return digitsToAscii(String(t || '')).replace(/[^\u0621-\u064A0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /* الجملة اللي فيها دليل الإجابة: أول مقطع فيه نص الإجابة أو رقمها، وباقي المقاطع بتتعدّ
+     عشان الواجهة تقول إن الرقم اتقال أكتر من مرة بدل ما تخبّي ده. مفيش تطابق = مفيش توقيت. */
+  function citeFor(segs, ans) {
+    var list = (segs || []).filter(function (x) { return x && x.text; });
+    if (!list.length) return null;
+    var needles = [];
+    if (Array.isArray(ans)) ans.forEach(function (x) { needles.push(String(x)); });
+    else if (ans !== undefined && ans !== null && ans !== '') needles.push(String(ans));
+    var hits = [];
+    needles.forEach(function (n) {
+      var nn = segNorm(n);
+      if (!nn) return;
+      var isNum = /^[0-9]+$/.test(nn);
+      list.forEach(function (x) {
+        var sn = segNorm(x.text);
+        var found = isNum ? (' ' + sn + ' ').indexOf(' ' + nn + ' ') >= 0 : sn.indexOf(nn) >= 0;
+        if (found && hits.indexOf(x) < 0) hits.push(x);
+      });
+    });
+    if (!hits.length) return null;
+    hits.sort(function (x, y) { return (x.from || 0) - (y.from || 0); });
+    var first = hits[0];
+    return { from: Number(first.from) || 0, to: Number(first.to) || 0, text: String(first.text), more: hits.length - 1 };
+  }
+  /* سطر التوقيت: «اتقال في ٠:٤٢ — «…»» أو «من غير توقيت» */
+  function citeLine(cite, cls) {
+    if (!cite) return el('div', { class: 'hint ' + (cls || ''), 'data-no-i18n': '1', text: 'من غير توقيت — التحويل مارجّعش مقاطع موقوتة للنص ده.' });
+    return el('div', { class: 'hint ' + (cls || ''), 'data-no-i18n': '1',
+      text: 'اتقال في ' + mmss(cite.from) + ' — «' + cite.text + '»' + (cite.more ? ' (وفي ' + ar(cite.more) + ' مقطع تاني فيه نفس الدليل)' : '') });
   }
 
   function saveVoiceText(rec, qid, info) {
@@ -923,8 +963,10 @@
         try { api.setSettings({ lastRate: appSettings.lastRate }); } catch (e) {}
       }
       var res = q ? applyAnswerText(rec, q, r.text) : { applied: false, label: '' };
+      var segs = (r.segs || []).map(function (x) { return { from: x.from, to: x.to, text: String(x.text || '') }; });
+      var cite = citeFor(segs, res.applied && q ? rec.answers[qid] : null);
       saveVoiceText(rec, qid, {
-        text: r.text, ms: r.ms || 0, audioSec: r.audioSec || 0,
+        text: r.text, segs: segs, cite: cite, ms: r.ms || 0, audioSec: r.audioSec || 0,
         at: nowISO(), applied: res.applied, label: res.label || ''
       });
       save();
@@ -952,6 +994,8 @@
       line.appendChild(el('span', { class: 'voice-tag', text: mine.applied ? ('اتسجل: ' + mine.label) : 'النص محفوظ، مفيش اختيار مطابق' }));
       line.appendChild(el('div', { class: 'voice-body', 'data-no-i18n': '1', text: mine.text || '' }));
       row.appendChild(line);
+      /* التوقيت بيظهر دايمًا: لو التحويل مارجّعش مقاطع بنقول «من غير توقيت» بدل ما نسكت */
+      row.appendChild(citeLine(mine.cite || null));
       row.appendChild(el('button', {
         class: 'btn btn-sm', type: 'button',
         onclick: function () { delete voiceOf(rec).byQuestion[q.id]; save(); render(); }
@@ -1859,6 +1903,11 @@
       return q ? String(q.q) : String(qid);
     }
     function aText(qid) { var v = (rec.answers || {})[qid]; return v === undefined || v === null || v === '' ? 'مفيش إجابة' : String(v); }
+    function voiceCite(qid) {
+      var v = voiceOf(rec);
+      var q = v && v.byQuestion ? v.byQuestion[qid] : null;
+      return q && q.cite ? q.cite : null;
+    }
 
     var fired = (R && R.fired) || [];
     row('إشارات التحليل: ' + ar(fired.length) + (fired.length ? ' — ' + fired.map(function (f) { return f.dim; }).filter(function (d, i, a) { return a.indexOf(d) === i; }).map(dimName).join('، ') : ''));
@@ -1867,7 +1916,9 @@
       row(dimName(v.dim) + ': ' + ar((v.signals || []).length) + ' إشارة — الحكم «' + (v.headline || '') + '»');
       (v.signals || []).forEach(function (sig) {
         (sig.evidence || []).forEach(function (e) {
-          row('   • ' + (sig.signal || sig.id) + ' ← ' + qText(e.q) + ' ← إجابته: ' + String(e.value === undefined || e.value === null || e.value === '' ? 'مفيش إجابة' : e.value));
+          var vc = voiceCite(e.q);
+          row('   • ' + (sig.signal || sig.id) + ' ← ' + qText(e.q) + ' ← إجابته: ' + String(e.value === undefined || e.value === null || e.value === '' ? 'مفيش إجابة' : e.value) +
+            (vc ? ' · اتقال في ' + mmss(vc.from) + ': «' + vc.text + '»' : ''));
         });
         if (!(sig.evidence || []).length) row('   • ' + (sig.signal || sig.id) + ' ← مفيش إجابة مسجّلة، فالإشارة مش مبنية على حاجة');
       });
@@ -1883,7 +1934,9 @@
           ? 'من إجابته على: ' + qText(qid) + ' ← ' + aText(qid)
           : 'افتراضي، ومفيش إجابة على: ' + qText(qid);
         var unit = key === 'sessionMinutes' ? ' دقيقة' : (key === 'hoursWeek' ? ' ساعة' : (key === 'deadlineWeeks' ? ' أسبوع' : ''));
-        row(label + ': ' + (val === null || val === undefined ? 'مش محدد' : ar(val) + unit) + ' — ' + from);
+        var vc2 = voiceCite(qid);
+        row(label + ': ' + (val === null || val === undefined ? 'مش محدد' : ar(val) + unit) + ' — ' + from +
+          (vc2 ? ' · اتقال في ' + mmss(vc2.from) + ': «' + vc2.text + '»' : ''));
       });
       row('عدد الجلسات: ' + ar((plan.sessions || []).length) + ' — من عدد المحاور اللي فيها إشارة (' + ar(((R && R.verdicts) || []).length) + ') ومدة الجلسة فوق');
       if ((ctx.missing || []).length) row('ناقص عشان الخطة تتحسب بالظبط: ' + ctx.missing.join('، '));
