@@ -56,13 +56,8 @@ window.RakzaFollowQ = (function () {
       push(g && (g.dim || g.id), g && (g.value || g.answer), g && g.label);
     });
 
-    /* لو مفيش ولا سؤال متبني على كلامه: سؤال واحد محدد بدل تسعة عامة */
-    if (!out.length) {
-      out.push({
-        dim: null, dimName: null, quoted: '', question: '', ask: '',
-        text: 'اكتب آخر موقف حصل في شغلك الأسبوع اللي فات: انت قلت إيه بالحرف، وهو رد بإيه؟'
-      });
-    }
+    /* مفيش كلام من العميل = مفيش سؤال متابعة. السؤال الافتراضي العام اتشال:
+       كل سؤال هنا لازم يقتبس إجابة متسجلة. */
     return out.slice(0, MAX);
   }
 
