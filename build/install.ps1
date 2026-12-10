@@ -1,65 +1,67 @@
-﻿# تثبيت راكزا على ويندوز: ينزّل النسخة الأخيرة، يتحقق من البصمة، يفك الضغط، يعمل اختصار على الديسكتوب، ويفتح البرنامج.
-# مفيش أدمن. كل حاجة بتتحط في مجلد المستخدم.
+﻿# تثبيت راكزا على ويندوز من ملف zip موجود على الجهاز.
+# مفيش أي تنزيل من النت: محمد بينزّل الـzip بنفسه من صفحة النسخة، والسكربت بيثبّته من الجهاز.
+# بيفحص البصمة لو ملف الـsha256 جنبه، بيفك الضغط في مجلد المستخدم، بيعمل اختصار، وبيفتح البرنامج. مفيش أدمن.
+param(
+  [string]$ZipPath = '',
+  [string]$ShaPath = ''
+)
+
 $ErrorActionPreference = 'Stop'
-$repo = 'MohamedHasan211/rakza-tashkhees'
-$api = "https://api.github.com/repos/$repo/releases/latest"
 $target = Join-Path $env:LOCALAPPDATA 'Rakza'
-$tmp = Join-Path $env:TEMP ('rakza-' + [guid]::NewGuid().ToString('N'))
 
 function Fail($msg) {
   Write-Host ''
   Write-Host "مش هينفع نكمّل: $msg" -ForegroundColor Red
-  Write-Host 'مفيش حاجة اتغيرت على جهازك. ابعت الرسالة دي لمحمّد زي ما هي.' -ForegroundColor Yellow
+  Write-Host 'مفيش حاجة اتغيرت على جهازك. ابعت الرسالة دي لمحمد زي ما هي.' -ForegroundColor Yellow
   exit 1
 }
 
-try {
-  Write-Host 'بنجيب آخر نسخة…' -ForegroundColor Cyan
-  $rel = Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'rakza-installer' }
-} catch {
-  Fail 'مش قادر أوصل لجيت هب. اتأكد من النت وجرب تاني.'
+# ١) نلاقي الملف
+if ([string]::IsNullOrWhiteSpace($ZipPath)) {
+  $guess = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'Rakza-Windows.zip'
+  if (Test-Path $guess) { $ZipPath = $guess }
+  else { Fail 'مفيش ملف Rakza-Windows.zip جنب السكربت. حطّه جنبه، أو اكتب مساره: -ZipPath "D:\path\Rakza-Windows.zip"' }
+}
+if (-not (Test-Path $ZipPath)) { Fail "الملف مش موجود في المسار ده: $ZipPath" }
+$ZipPath = (Resolve-Path $ZipPath).Path
+Write-Host "بلاقي الملف: $ZipPath" -ForegroundColor Cyan
+
+# ٢) البصمة لو موجودة جنبه
+if ([string]::IsNullOrWhiteSpace($ShaPath)) {
+  $shaGuess = "$ZipPath.sha256"
+  if (Test-Path $shaGuess) { $ShaPath = $shaGuess }
+}
+if (-not [string]::IsNullOrWhiteSpace($ShaPath) -and (Test-Path $ShaPath)) {
+  $expected = ((Get-Content $ShaPath -Raw) -split '\s+')[0].ToLower()
+  $actual = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLower()
+  if ($expected -ne $actual) { Fail 'الملف مش مطابق للبصمة اللي جنبه. مش هيتفك ولا هيتثبت.' }
+  Write-Host 'البصمة مطابقة.' -ForegroundColor Green
+} else {
+  Write-Host 'مفيش ملف بصمة (sha256) جنب الملف — هيكمّل من غير تحقق.' -ForegroundColor Yellow
 }
 
-$zipAsset = $rel.assets | Where-Object { $_.name -eq 'Rakza-Windows.zip' } | Select-Object -First 1
-$shaAsset = $rel.assets | Where-Object { $_.name -eq 'Rakza-Windows.zip.sha256' } | Select-Object -First 1
-if (-not $zipAsset) { Fail 'مفيش ملف Rakza-Windows.zip في آخر نسخة.' }
-if (-not $shaAsset) { Fail 'مفيش ملف البصمة (sha256) في آخر نسخة، ومش هنزّل من غير تحقق.' }
-
-New-Item -ItemType Directory -Force $tmp | Out-Null
-$zip = Join-Path $tmp 'Rakza-Windows.zip'
-$shaFile = Join-Path $tmp 'Rakza-Windows.zip.sha256'
-
-try {
-  Write-Host 'بننزّل الملف…' -ForegroundColor Cyan
-  Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $zip -UseBasicParsing
-  Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile $shaFile -UseBasicParsing
-} catch {
-  Fail 'النزول وقف في النص. جرب تاني، والملف مش هيتحسب ناقص.'
-}
-
-$expected = ((Get-Content $shaFile -Raw) -split '\s+')[0].ToLower()
-$actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-if ($expected -ne $actual) {
-  Remove-Item $zip -Force -ErrorAction SilentlyContinue
-  Fail 'الملف اللي نزل مش مطابق للبصمة. اتمسح ومش هيتفتح.'
-}
-Write-Host 'البصمة مطابقة.' -ForegroundColor Green
-
+# ٣) نسخة احتياطية قبل أي تبديل
 $exe = Join-Path $target 'Rakza\Rakza.exe'
-if (Test-Path $exe) {
+if (Test-Path (Join-Path $target 'Rakza')) {
   $backup = Join-Path $target ('نسخة-قديمة-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
   Write-Host 'فيه نسخة قديمة — بنعمل نسخة احتياطية قبل ما نحدّث.' -ForegroundColor Yellow
-  Move-Item -Path (Join-Path $target 'Rakza') -Destination $backup
+  try { Move-Item -Path (Join-Path $target 'Rakza') -Destination $backup }
+  catch { Fail 'مش قادر أعمل نسخة احتياطية من النسخة القديمة. قفل البرنامج الأول وجرب تاني.' }
 }
 
+# ٤) فك الضغط
 New-Item -ItemType Directory -Force $target | Out-Null
 try {
-  Expand-Archive -Path $zip -DestinationPath $target -Force
+  Expand-Archive -Path $ZipPath -DestinationPath $target -Force
 } catch {
-  Fail 'فك الضغط فشل. جرب تاني.'
+  Fail 'فك الضغط فشل. اتأكد إن الملف كامل (نزّله تاني) وجرب.'
 }
-if (-not (Test-Path $exe)) { Fail 'بعد فك الضغط مفيش Rakza.exe. النسخة نفسها فيها مشكلة.' }
+if (-not (Test-Path $exe)) {
+  $found = Get-ChildItem -Path $target -Filter 'Rakza.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($found) { $exe = $found.FullName } else { Fail 'بعد فك الضغط مفيش Rakza.exe جوه الملف. النسخة نفسها فيها مشكلة.' }
+}
 
+# ٥) الاختصار
 $desktop = [Environment]::GetFolderPath('Desktop')
 $lnk = Join-Path $desktop 'راكزا.lnk'
 try {
@@ -75,8 +77,7 @@ try {
   Write-Host $exe
 }
 
-Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'بنفتح البرنامج…' -ForegroundColor Cyan
 Start-Process -FilePath $exe
 Write-Host ''
-Write-Host 'خلص. لو حصل أي حاجة غريبة، قول لمحمّد النص اللي ظهر هنا.' -ForegroundColor Green
+Write-Host 'خلص. لو حصل أي حاجة غريبة، قول لمحمد النص اللي ظهر هنا.' -ForegroundColor Green
