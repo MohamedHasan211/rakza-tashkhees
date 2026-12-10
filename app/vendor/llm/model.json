@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "note": "بيانات الموديل والمشغّل. الحجم والبصمة متأكدين من صفحة الملف على Hugging Face. مفيش أي تنزيل غير لما محمد يدوس.",
+  "models": {
+    "ar-7b": {
+      "id": "ar-7b",
+      "label": "ALLaM ٧ مليار (عربي)",
+      "name": "ALLaM-7B-Instruct-preview",
+      "quant": "Q4_K_M",
+      "bytes": 4263194400,
+      "sha256": "46b1186de822abaa6c054125a209cc80bc5b97d873f68f9046d961341d995873",
+      "url": "https://huggingface.co/bartowski/ALLaM-AI_ALLaM-7B-Instruct-preview-GGUF/resolve/main/ALLaM-AI_ALLaM-7B-Instruct-preview-Q4_K_M.gguf",
+      "source": "https://huggingface.co/bartowski/ALLaM-AI_ALLaM-7B-Instruct-preview-GGUF/tree/main",
+      "minRamGb": 16,
+      "license": "apache-2.0"
+    },
+    "ar-3b": {
+      "id": "ar-3b",
+      "label": "٣ مليار (للأجهزة الصغيرة)",
+      "name": "",
+      "quant": "",
+      "bytes": 0,
+      "sha256": "",
+      "url": "",
+      "source": "",
+      "minRamGb": 8,
+      "license": ""
+    }
+  },
+  "runtime": {
+    "name": "llama.cpp",
+    "tag": "b13132",
+    "asset": "llama-b13132-bin-win-cpu-x64.zip",
+    "binUrl": "https://github.com/ggml-org/llama.cpp/releases/download/b13132/llama-b13132-bin-win-cpu-x64.zip",
+    "binSha256": "a6e7c6fc3473e09dd2af53cb6a1ee5db97278afa27e8e423d88098e698819938",
+    "binBytes": 25646806,
+    "source": "https://api.github.com/repos/ggml-org/llama.cpp/releases/475887928/assets",
+    "note": "نسخة ويندوز ٦٤ بت للمعالج بس (من غير كارت شاشة): الحجم ٢٥٦٤٦٨٠٦ بايت والبصمة متأكدة من قايمة ملفات الإصدار نفسه."
+  },
+  "limits": {
+    "needFreeBytes": 5368709120,
+    "maxCpuPercent": 70,
+    "maxTokens": 220,
+    "timeoutMs": 90000,
+    "concurrency": 1
+  }
+}
