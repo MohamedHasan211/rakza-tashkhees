@@ -55,6 +55,19 @@ window.RakzaReports = (function () {
     return id;
   }
 
+  /* توقيت الفويس نوت اللي جت منه الإجابة، لو محفوظ مع العميل */
+  var AR_D = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  function arNum(n) { return String(n).replace(/[0-9]/g, function (d) { return AR_D[+d]; }); }
+  function mmssTxt(ms) {
+    var sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    return arNum(Math.floor(sec / 60)) + ':' + arNum(('0' + (sec % 60)).slice(-2));
+  }
+  function voiceOfQid(rec, qid) {
+    var v = rec && rec.voice && rec.voice.byQuestion ? rec.voice.byQuestion[qid] : null;
+    if (!v || !v.cite) return null;
+    return { at: mmssTxt(v.cite.from), text: String(v.cite.text || ''), more: Number(v.cite.more) || 0 };
+  }
+
   function levelWord(score) {
     var n = Number(score);
     if (isNaN(n)) return 'مفيش دليل';
@@ -76,9 +89,18 @@ window.RakzaReports = (function () {
       verdicts: (R && R.verdicts || []).map(function (v) {
         return {
           dim: v.name, headline: v.headline, why: v.why, source: v.source, confidence: v.confidence,
-          evidence: (v.evidence || []).map(function (e) { return { q: qText(e.q), qid: e.q, a: String(e.value) }; })
+          evidence: (v.evidence || []).map(function (e) {
+            return { q: qText(e.q), qid: e.q, a: String(e.value), voice: voiceOfQid(rec, e.q) };
+          })
         };
       }),
+      voiceStats: (function () {
+        var total = 0, withVoice = 0;
+        (R && R.verdicts || []).forEach(function (v) {
+          (v.evidence || []).forEach(function (e) { total++; if (voiceOfQid(rec, e.q)) withVoice++; });
+        });
+        return { total: total, withVoice: withVoice };
+      })(),
       conflicts: (R && R.conflicts || []).map(function (c) { return { id: c.id, text: c.text }; }),
       confirms: (R && R.confirms || []).map(function (c) { return { id: c.id, text: c.text }; }),
       gaps: (R && R.gaps) || { answeredWithoutRule: [], dimsWithoutEvidence: [] },
@@ -171,10 +193,18 @@ window.RakzaReports = (function () {
     rep.verdicts.forEach(function (v, i) {
       out.push((i + 1) + '. ' + v.dim + ' — ' + v.headline);
       out.push('   ليه: ' + v.why);
-      (v.evidence || []).forEach(function (e) { out.push('   دليل: ' + e.q + ' ← ' + e.a); });
+      (v.evidence || []).forEach(function (e) {
+        out.push('   دليل: ' + e.q + ' ← ' + e.a);
+        if (e.voice) out.push('   من الفويس نوت ' + e.voice.at + ': «' + e.voice.text + '»' + (e.voice.more ? ' (وفي ' + arNum(e.voice.more) + ' مقطع تاني)' : ''));
+      });
       if (v.source) out.push('   المصدر: ' + v.source);
       out.push('   الثقة: ' + v.confidence + ' من ٣');
     });
+    if (rep.voiceStats && rep.voiceStats.total) {
+      out.push('');
+      out.push('توقيت الأدلة: ' + arNum(rep.voiceStats.withVoice) + ' من ' + arNum(rep.voiceStats.total) +
+        ' دليل موقوت من فويس نوت. الباقي إجابات مكتوبة أو من غير مقاطع موقوتة.');
+    }
     if (rep.conflicts.length) {
       out.push('');
       out.push('تناقضات بتوقف الحكم:');
@@ -274,11 +304,18 @@ window.RakzaReports = (function () {
       (rep.verdicts || []).forEach(function (v, i) {
         body.push('<div class="verdict"><h3>' + (i + 1) + '. ' + esc(v.dim) + ' — ' + esc(v.headline) + '</h3>');
         body.push('<p class="why">' + esc(v.why) + '</p>');
-        (v.evidence || []).forEach(function (e) { body.push('<p class="ev">دليل: ' + esc(e.q) + ' ← ' + esc(e.a) + '</p>'); });
+        (v.evidence || []).forEach(function (e) {
+          body.push('<p class="ev">دليل: ' + esc(e.q) + ' ← ' + esc(e.a) + '</p>');
+          if (e.voice) body.push('<p class="ev">من الفويس نوت ' + esc(e.voice.at) + ': «' + esc(e.voice.text) + '»' + (e.voice.more ? ' (وفي ' + esc(arNum(e.voice.more)) + ' مقطع تاني)' : '') + '</p>');
+        });
         if (v.source) body.push('<p class="src">المصدر: ' + esc(v.source) + '</p>');
         body.push('<p class="src">الثقة: ' + esc(fmt('n', v.confidence)) + ' من ٣</p></div>');
       });
       body.push('</section>');
+      if (rep.voiceStats && rep.voiceStats.total) {
+        body.push('<section><h2>توقيت الأدلة</h2><p>' + esc(arNum(rep.voiceStats.withVoice)) + ' من ' + esc(arNum(rep.voiceStats.total)) +
+          ' دليل موقوت من فويس نوت. الباقي إجابات مكتوبة أو من غير مقاطع موقوتة.</p></section>');
+      }
       if (rep.conflicts && rep.conflicts.length) {
         body.push('<section><h2>تناقضات بتوقف الحكم</h2><ul>');
         rep.conflicts.forEach(function (c) { body.push('<li>' + esc(c.id) + ' — ' + esc(c.text) + '</li>'); });
