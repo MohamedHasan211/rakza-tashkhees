@@ -173,6 +173,9 @@
             pulledAt: (c.follow && c.follow.pulledAt) || null
           },
           followAt: c.followAt || null,
+          /* تاريخ التشخيصات وسجل التقدم جزء من العميل: من غيرهم المقارنة عبر الزمن بتضيع أول ما البرنامج يفتح */
+          diagnoses: Array.isArray(c.diagnoses) ? c.diagnoses : [],
+          progress: Array.isArray(c.progress) ? c.progress : [],
           stepTimes: (c.stepTimes && typeof c.stepTimes === 'object') ? c.stepTimes : {},
           stepTimesUpdatedAt: c.stepTimesUpdatedAt || null,
           createdAt: c.createdAt || nowISO(), updatedAt: c.updatedAt || nowISO()
@@ -2963,7 +2966,7 @@
     var pct = p.req ? Math.round(p.done / p.req * 100) : 0;
 
     var head = el('div', { class: 'card' });
-    var nameInp = el('input', { type: 'text', placeholder: 'اسم العميل', style: 'width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;font-size:18px;font-weight:700' });
+    var nameInp = el('input', { type: 'text', placeholder: 'اسم العميل', 'data-fkey': 'answers:name', style: 'width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;font-size:18px;font-weight:700' });
     nameInp.value = rec.name || '';
     nameInp.addEventListener('input', function () {
       rec.name = nameInp.value;
@@ -2972,7 +2975,7 @@
       save();
       refreshProgress(rec);
     });
-    var phoneInp = el('input', { type: 'tel', placeholder: 'تليفون العميل', style: 'width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;margin-top:10px' });
+    var phoneInp = el('input', { type: 'tel', placeholder: 'تليفون العميل', 'data-fkey': 'answers:phone', style: 'width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;margin-top:10px' });
     phoneInp.value = rec.phone || '';
     phoneInp.addEventListener('input', function () {
       rec.phone = phoneInp.value;
@@ -3515,7 +3518,9 @@
     var cmp = H.compare(snaps);
     card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
       el('div', { class: 'qhelp-head', text: 'المحفوظ: ' + ar(snaps.length) + ' تشخيص' }),
-      el('div', { text: cmp.ok ? cmp.line : cmp.why })
+      el('div', { text: cmp.ok
+        ? ('من ' + fmtDate(cmp.from) + ' لـ ' + fmtDate(cmp.to) + ': اتحسن ' + ar(cmp.better) + ' · نزل ' + ar(cmp.worse) + ' · وقف ' + ar(cmp.flat))
+        : cmp.why })
     ]));
     if (cmp.ok) {
       cmp.rows.forEach(function (r) {
