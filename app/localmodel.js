@@ -97,6 +97,46 @@ function createLocalModel(opts) {
   const binPath = path.join(dir, binName);
   function binInstalled() { return fs.existsSync(binPath) || fs.existsSync(path.join(dir, 'llama-server.exe')); }
 
+  /* ---------- قايمة ملفات .gguf اللي في فولدر الموديل ----------
+     البرنامج بيعرض اللي موجود على الجهاز بس. مفيش تنزيل، ومفيش تحويل تلقائي لموديل جديد. */
+  let chosen = null;
+  function setChosen(rec) { chosen = rec && rec.fileName ? rec : null; return chosen; }
+  function getChosen() { return chosen; }
+  function chosenPath() { return chosen && chosen.fileName ? path.join(modelDir(), chosen.fileName) : ''; }
+  function listGguf() {
+    let names = [];
+    try { names = fs.readdirSync(modelDir()).filter(function (f) { return /\.gguf$/i.test(f); }); } catch (e) { return []; }
+    const registered = {};
+    Object.keys(meta.models || {}).forEach(function (k) {
+      const m = meta.models[k];
+      if (m && m.url) registered[fileName(m)] = { id: m.id, label: m.label, sha256: m.sha256 || '' };
+    });
+    return names.map(function (f) {
+      const full = path.join(modelDir(), f);
+      let sz = 0, mt = 0;
+      try { const stt = fs.statSync(full); sz = stt.size; mt = Math.round(stt.mtimeMs); } catch (e) {}
+      return { fileName: f, path: full, bytes: sz, mtimeMs: mt,
+        registered: registered[f] || null, chosen: !!(chosen && chosen.fileName === f) };
+    }).sort(function (a, b) { return b.bytes - a.bytes; });
+  }
+  async function checkChosen(rec) {
+    rec = rec || chosen;
+    if (!rec || !rec.fileName) return { state: 'none' };
+    const full = path.join(modelDir(), rec.fileName);
+    let stt = null;
+    try { stt = fs.statSync(full); } catch (e) { return { state: 'absent', fileName: rec.fileName, path: full }; }
+    const mt = Math.round(stt.mtimeMs);
+    if (Number(rec.bytes) === stt.size && Number(rec.mtimeMs || 0) === mt) {
+      return { state: 'ok', fileName: rec.fileName, bytes: stt.size, sha256: rec.sha256, how: 'same-size-and-time' };
+    }
+    const digest = await sha256File(full);
+    if (rec.sha256 && digest === rec.sha256) {
+      return { state: 'ok', fileName: rec.fileName, bytes: stt.size, sha256: digest, how: 'hash-same', mtimeMs: mt };
+    }
+    return { state: 'changed', fileName: rec.fileName, bytes: stt.size, was: rec.sha256 || '', now: digest, mtimeMs: mt };
+  }
+
+
   const st = { enabled: false, phase: 'off', model: null, error: '', port: 0, token: '', pid: 0, progress: 0, used: 0, lastAt: null };
 
   function cacheFile() { return path.join(dataDir, 'model-verify.json'); }
@@ -282,8 +322,16 @@ function createLocalModel(opts) {
     });
   }
 
-  async function start() {
-    if (st.phase === 'ready') return { ok: true, port: st.port };
+  async function start(opts3) {
+    const wantPath = (opts3 && opts3.modelPath) || chosenPath() || modelPath;
+    if (st.phase === 'ready' && modelPath === wantPath) return { ok: true, port: st.port };
+    if (st.phase === 'ready') stop();
+    if (opts3 && opts3.modelPath) {
+      if (!binInstalled()) return { ok: false, code: 'needs-runner', message: 'مشغّل llama.cpp مش متسطّب على الجهاز.' };
+      if (!fs.existsSync(wantPath)) return { ok: false, code: 'missing', message: 'ملف الموديل مش موجود على الجهاز.' };
+      modelPath = wantPath;
+      return spawnServer(wantPath);
+    }
     const s = status();
     if (s.phase === 'no-model-record') return { ok: false, code: 'no-model-record', message: 'بيانات الموديل مش متسجلة.' };
     if (s.phase === 'no-runner') return { ok: false, code: 'no-runner', message: 'مشغّل llama.cpp مش متسجل.' };
@@ -293,10 +341,14 @@ function createLocalModel(opts) {
     if (v.state === 'size') return { ok: false, code: 'size', message: 'حجم الملف مختلف عن الملف الأصلي، فمش هحمّله. البرنامج شغال بالطريقة العادية.' };
     if (v.state === 'hash') return { ok: false, code: 'hash', message: 'الملف اللي في الفولدر مش هو الملف الصح، فمش هحمّله. البرنامج شغال بالطريقة العادية.' };
     modelPath = v.path;
+    return spawnServer(v.path);
+  }
+
+  async function spawnServer(pathToUse) {
     st.port = 20000 + Math.floor(Math.random() * 20000);
     st.token = crypto.randomBytes(24).toString('hex');
     const threads = Math.max(2, Math.min(8, (opts.cpuCount || 4) - 1));
-    const args = ['-m', modelPath, '--host', '127.0.0.1', '--port', String(st.port), '--api-key', st.token,
+    const args = ['-m', pathToUse, '--host', '127.0.0.1', '--port', String(st.port), '--api-key', st.token,
       '-c', '2048', '-t', String(threads), '--no-webui'];
     try {
       const child = spawn(binPath, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -329,7 +381,8 @@ function createLocalModel(opts) {
   async function complete(prompt, o) {
     o = o || {};
     if (opts.stub) return { text: String(opts.stub(prompt) || '') };
-    if (st.phase !== 'ready') { const r = await start(); if (!r.ok) throw new Error(r.message || r.code); }
+    if (o.modelPath) { const r0 = await start({ modelPath: o.modelPath }); if (!r0.ok) throw new Error(r0.message || r0.code); }
+    else if (st.phase !== 'ready' || (chosenPath() && modelPath !== chosenPath())) { const r = await start(); if (!r.ok) throw new Error(r.message || r.code); }
     const body = {
       model: 'local', temperature: 0, top_p: 1, stream: false,
       max_tokens: Number(o.maxTokens || limits.maxTokens || 220),
@@ -339,11 +392,43 @@ function createLocalModel(opts) {
     if (r.status !== 200) throw new Error('HTTP ' + r.status);
     const d = JSON.parse(r.body);
     st.used++; st.lastAt = new Date().toISOString();
-    return { text: String(((d.choices || [])[0] || {}).message || ({}).content || '') };
+    const msg = ((d.choices || [])[0] || {}).message || {};
+    return { text: String((msg && msg.content) || ((d.choices || [])[0] || {}).text || '') };
+  }
+
+  /* مقارنة: نفس النص ونفس الطلب على موديلين، واحد ورا التاني (مش مع بعض، عشان الرام).
+     كل واحد بوقته بالثانية. الاختيار بيفضل بإيده — مفيش تبديل تلقائي. */
+  async function compare(prompt, files, o) {
+    o = o || {};
+    const list = (files || []).filter(Boolean).slice(0, 2);
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const full = path.join(modelDir(), f);
+      const t0 = Date.now();
+      let row = { fileName: f, bytes: 0, ms: 0, text: '', error: '' };
+      try { row.bytes = fs.statSync(full).size; } catch (e) { row.error = 'الملف مش موجود'; row.ms = 0; out.push(row); continue; }
+      try {
+        stop();
+        const r = await start({ modelPath: full });
+        if (!r.ok) { row.error = r.message || r.code; }
+        else {
+          const res = await complete(prompt, Object.assign({}, o, { modelPath: full }));
+          row.text = String(res && res.text || '');
+        }
+      } catch (e) {
+        row.error = String(e && e.message || e);
+      }
+      row.ms = Date.now() - t0;
+      stop();
+      out.push(row);
+    }
+    return { ok: out.some(function (r) { return !r.error; }), rows: out };
   }
 
   return {
     status: status, plan: plan, download: download, start: start, stop: stop, complete: complete,
+    listGguf: listGguf, setChosen: setChosen, getChosen: getChosen, checkChosen: checkChosen, compare: compare,
     verify: verify, verifyDeep: verifyDeep, modelDir: modelDir, modelPath: function () { return modelPath; }, downloadRunner: downloadRunner,
     setEnabled: function (v) { st.enabled = !!v; if (!st.enabled) stop(); return status(); },
     paths: function () { return { modelPath: modelPath, binPath: binPath, dir: dir }; }
