@@ -406,6 +406,11 @@ window.RakzaEngine = (function () {
 
   function designForm(transcript, opts) {
     opts = opts || {};
+    /* حالة التعريف شرط قبل أي فورم: مفيش افتراض ومفيش قيمة افتراضية */
+    if (window.RakzaDef) {
+      var ds = window.RakzaDef.status(opts.definition);
+      if (!ds.ok) return { refused: true, definition: ds, missing: ds.missing, reason: ds.line };
+    }
     var perDim = opts.perDimension || 3;
     var library = opts.library && opts.library.length ? opts.library : BANK;
     var scored = scoreBank(transcript || '', library);
@@ -515,6 +520,44 @@ window.RakzaEngine = (function () {
       });
     }
 
+    /* سجل الغرض: أي سؤال مالوش غرض مسجل بيتشال من الفورم، والسبب بيتسجل ويتعرض */
+    var dropped = [];
+    if (window.RakzaPurpose) {
+      sections.forEach(function (s) {
+        var g = window.RakzaPurpose.guard(s.questions);
+        s.questions = g.kept;
+        g.dropped.forEach(function (d) { dropped.push({ section: s.id, text: d.text, why: d.why }); });
+      });
+      sections = sections.filter(function (s) { return s.questions.length > 0; });
+    }
+
+    /* سؤال الترتيب: ثابت في كل فورم، مش في القسم اللي بيتفتح ويقفل */
+    sections.unshift({
+      id: 'sec-rank',
+      title: 'مكانه بين اللي بيشتغلوا نفس الشغل',
+      hint: 'مقارنة مش رقم مطلق: الترتيب بين أهل الشغل بيقول فين المشكلة.',
+      questions: [{
+        id: 'rank_ten', type: 'choice', required: true,
+        q: 'تخيّل عشر أشخاص بيشتغلوا نفس شغلك. انت رقم كام فيهم؟',
+        options: ['١ — الأقل فيهم', '٢ – ٣', '٤ – ٦', '٧ – ٩', '١٠ — الأعلى فيهم', 'مش عارف أقيّم'],
+        why: 'الترتيب بين شغلانة زي شغلك بيقول فين المشكلة، والتقييم المجرد بيقول إحساس.',
+        source: 'voice2026'
+      }]
+    });
+
+    /* قاعدة الكلام العادي على كل سؤال في الفورم (بيتولد أو من البنك) */
+    var speech = { scanned: 0, flagged: 0, rephrased: 0, rejected: 0, log: [] };
+    if (window.RakzaLib && window.RakzaLib.speakPass) {
+      sections.forEach(function (s) {
+        var r = window.RakzaLib.speakPass(s.questions);
+        s.questions = r.list;
+        speech.scanned += r.scanned; speech.flagged += r.flagged;
+        speech.rephrased += r.rephrased; speech.rejected += r.rejected;
+        r.log.forEach(function (l) { speech.log.push({ section: s.id, from: l.from, to: l.to, action: l.action }); });
+      });
+      sections = sections.filter(function (s) { return s.questions.length > 0; });
+    }
+
     var qcount = 0;
     sections.forEach(function (s) { qcount += s.questions.length; });
 
@@ -524,7 +567,10 @@ window.RakzaEngine = (function () {
         dimensions: dimTotals,
         keywords: topKeywords(transcript || '', 12),
         words: tokens(transcript || '').length,
-        questions: qcount
+        questions: qcount,
+        droppedNoPurpose: dropped,
+        speech: speech,
+        speechLine: 'قاعدة «كلام عادي مش استمارة»: اتفحص ' + speech.scanned + ' سؤال — وقع ' + speech.flagged + ' — اتعادت صياغته ' + speech.rephrased + ' — اترفض ' + speech.rejected
       }
     };
   }
@@ -642,9 +688,21 @@ window.RakzaEngine = (function () {
       if (s.flag && codes[s.flag]) score += 3;
       return { item: s, score: score };
     }).sort(function (a, b) { return b.score - a.score; });
-    return scored.slice(0, 8).map(function (s, i) {
+    var out = scored.slice(0, 8).map(function (s, i) {
       return { n: i + 1, question: s.item.q, why: s.item.flag && codes[s.item.flag] ? 'متولّد من إشارة في إجاباته' : 'بيكمّل بعد ناقص في الفورم' };
     });
+    /* نفس قاعدة الفورم: بند من غير غرض مسجل مايدخلش الاختبار النصفي */
+    var dropped = [];
+    if (window.RakzaPurpose) {
+      out = out.filter(function (x) {
+        var r = window.RakzaPurpose.check(x.question);
+        if (r.ok) { x.purpose = r.purpose; return true; }
+        dropped.push({ text: x.question, why: r.why });
+        return false;
+      });
+      out.droppedNoPurpose = dropped;
+    }
+    return out;
   }
 
   return {
