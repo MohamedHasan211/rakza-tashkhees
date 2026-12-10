@@ -311,6 +311,77 @@ ipcMain.handle('update:status', function () {
   return { status: updater.readStatus(appResourcesDir()), version: app.getVersion() };
 });
 
+/* ---------------- تقطيع الفيديو (ffmpeg جوّه الباكدج، مفيش نت) ---------------- */
+const VideoCore = require('./ui/video.js');
+
+function ffmpegBin(name) {
+  const exe = process.platform === 'win32' ? name + '.exe' : name;
+  const candidates = [
+    path.join(process.resourcesPath || '', 'app', 'vendor', 'ffmpeg', exe),
+    path.join(__dirname, 'vendor', 'ffmpeg', exe)
+  ];
+  for (const p of candidates) { try { if (p && fs.existsSync(p)) return p; } catch (e) {} }
+  return null;
+}
+
+function runTool(bin, args) {
+  return new Promise(function (resolve) {
+    let err = '';
+    let child;
+    try { child = spawn(bin, args, { windowsHide: true }); }
+    catch (e) { resolve({ ok: false, code: -1, stderr: String(e && e.message || e) }); return; }
+    child.stderr.on('data', function (d) { err += String(d); if (err.length > 4000) err = err.slice(-4000); });
+    child.on('error', function (e) { resolve({ ok: false, code: -1, stderr: String(e && e.message || e) }); });
+    child.on('close', function (code) { resolve({ ok: code === 0, code: code, stderr: err.trim() }); });
+  });
+}
+
+ipcMain.handle('video:pick', async function () {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'اختار فيديو',
+    properties: ['openFile'],
+    filters: [
+      { name: 'فيديو', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi'] },
+      { name: 'كل الملفات', extensions: ['*'] }
+    ]
+  });
+  if (r.canceled || !r.filePaths.length) return null;
+  const p = r.filePaths[0];
+  let size = 0;
+  try { size = fs.statSync(p).size; } catch (e) {}
+  return { path: p, name: path.basename(p), size: size };
+});
+
+ipcMain.handle('video:probe', async function (e, file) {
+  const bin = ffmpegBin('ffprobe');
+  if (!bin) return { ok: false, why: 'ffprobe مش موجود في النسخة دي — التقطيع بيحتاج ملفات ffmpeg في vendor/ffmpeg' };
+  if (!file || !fs.existsSync(String(file))) return { ok: false, why: 'الملف مش موجود' };
+  const r = await runTool(bin, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', String(file)]);
+  if (!r.ok) return { ok: false, why: r.stderr || ('ffprobe خرج بكود ' + r.code) };
+  let json = null;
+  try { json = JSON.parse(r.stderr || '{}'); } catch (e) { return { ok: false, why: 'مش قادر يقرا نتيجة الفحص' }; }
+  return { ok: true, info: VideoCore.probeSummary(json) };
+});
+
+ipcMain.handle('video:cut', async function (e, opts) {
+  const o = opts || {};
+  const bin = ffmpegBin('ffmpeg');
+  if (!bin) return { ok: false, why: 'ffmpeg مش موجود في النسخة دي — التقطيع بيحتاج ملفات ffmpeg في vendor/ffmpeg' };
+  if (!o.input || !fs.existsSync(String(o.input))) return { ok: false, why: 'ملف الفيديو مش موجود' };
+  const output = o.output || VideoCore.outName(o.input, o.start);
+  const built = VideoCore.cutArgs({ input: o.input, output: output, start: o.start, end: o.end, duration: o.duration });
+  if (!built.ok) return { ok: false, why: built.why };
+  const r = await runTool(bin, built.args);
+  if (!r.ok) return { ok: false, why: r.stderr || ('ffmpeg خرج بكود ' + r.code) };
+  let size = 0;
+  try { size = fs.statSync(output).size; } catch (e) {}
+  return { ok: true, output: output, size: size, length: built.length };
+});
+
+ipcMain.handle('video:reveal', async function (e, file) {
+  try { shell.showItemInFolder(String(file)); return { ok: true }; } catch (err) { return { ok: false, why: String(err && err.message || err) }; }
+});
+
 ipcMain.handle('audio:pick', async function () {
   const r = await dialog.showOpenDialog(win, {
     title: 'اختار الفويس نوت',
