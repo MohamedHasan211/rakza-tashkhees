@@ -1,14 +1,19 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "date": "2026-12-10",
   "rulesTotal": 37,
   "pairsTotal": 7,
   "confirmsTotal": 3,
-  "sha256": "322b59edbb14fac0035a3cde6c2fe9f2d53e67f744b23e1947b3e3ed348ffe91",
+  "sha256": "b4e90848cb5b95c3974f498b39c0372f43856365c649a019ff6ab289dc07e531",
   "alg": "ed25519",
   "keyId": "rakza-pack-1",
-  "signature": "LqLLwO9W2gp9JJeBKW4rIkPr5YW4+14xgnCkreXByYfPhNUYHStIJjkqP8ouMW8ZRmL2G+Fmbn6EK5LHU3mQAw==",
+  "signature": "FsSQXJmv/XaBEiTjLELTRIrmhZZcpBm3RLAg7euxDldyxlMhgFU6WMFp9jhvtZoau5FNqSrCvyCUX4uKkcm3CQ==",
   "changelog": [
+    {
+      "version": "1.1.0",
+      "date": "2026-12-10",
+      "notes": "وسم كل قاعدة بمنهجيتها: ٣٥ قاعدة من ٣٧ موسومة بـ ٩ منهجيات (SPIN، Challenger، إدارة المبيعات، نقل التدريب، تعلّم الخبرة، الوقائع الحرجة، الأهداف، علم القرار، علم الاستبيان)، وقاعدتين مش واضحة منهجيتهم مكتوب عليهم «غير محددة» مش متحطّين على منهجية بالتقريب. المحرك بيتجاهل الوسوم لحد ١.٢.١٣، والطبقة التركيبية هتتبني عليها."
+    },
     {
       "version": "1.0.0",
       "date": "2026-12-10",
