@@ -61,8 +61,8 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/llm | Out-Null
-          Copy-Item app/main.js,app/preload.js,app/package.json,app/google.js,app/updater.js,app/localmodel.js,app/harvestnet.js Rakza/resources/app/
-          Copy-Item app/ui/index.html,app/ui/ui.js,app/ui/ui.css,app/ui/i18n.js,app/ui/rules.js,app/ui/training.js,app/ui/reports.js,app/ui/test.js,app/ui/harvest.js,app/ui/pack.json,app/ui/synthesis.js,app/ui/roast.js,app/ui/gender.js,app/ui/purpose.js,app/ui/definition.js,app/ui/script.js,app/ui/design.js,app/ui/planfile.js,app/ui/progress.js Rakza/resources/app/ui/
+          Copy-Item app/*.js,app/package.json Rakza/resources/app/
+          Copy-Item app/ui/* Rakza/resources/app/ui/ -Recurse -Force
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
@@ -74,16 +74,26 @@ jobs:
       - name: Verify the package
         shell: pwsh
         run: |
-          foreach ($f in @('index.html','ui.js','ui.css','i18n.js','rules.js','training.js','reports.js','test.js','harvest.js','engine.js','library.js','pack.json','synthesis.js','roast.js','gender.js','purpose.js','definition.js','script.js','design.js','planfile.js','progress.js')) {
+          # القايمة مش مكتوبة بالإيد: بنقراها من index.html نفسه، فأي ملف جديد بيدخل لوحده
+          $html = Get-Content "Rakza/resources/app/ui/index.html" -Raw
+          if ($html -notmatch 'ui\.js') { throw "index.html does not reference ui.js" }
+          $refs = [regex]::Matches($html, '(?:src|href)="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notmatch '^(https?:|data:|#|//)' } | Sort-Object -Unique
+          if ($refs.Count -lt 5) { throw "Could not read the file list from index.html (found $($refs.Count))" }
+          foreach ($f in $refs) {
             $p = "Rakza/resources/app/ui/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p (referenced in index.html)" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          Get-ChildItem app/*.js | ForEach-Object {
+            $p = "Rakza/resources/app/$($_.Name)"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
           }
-          foreach ($f in @('main.js','preload.js','package.json','google.js','updater.js','localmodel.js','harvestnet.js')) {
+          foreach ($f in @('preload.js','package.json')) {
             $p = "Rakza/resources/app/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p" }
-            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
           }
+          Write-Host "Files referenced by index.html: $($refs -join ', ')"
           if (!(Test-Path "Rakza/resources/app/vendor/llm/model.json")) { throw "Missing from the package: Rakza/resources/app/vendor/llm/model.json" }
           if (!(Test-Path "Rakza/Rakza.exe")) { throw "Rakza.exe is missing" }
           Get-ChildItem Rakza/resources/app/ui | Select-Object Name,Length
