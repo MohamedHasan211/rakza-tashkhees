@@ -415,6 +415,21 @@ window.RakzaEngine = (function () {
     return h.indexOf('إزاي تحسبها') === 0 ? h : null;
   }
 
+  /* نص السؤال بالعربي من مفتاحه — عشان الواجهة ماتعرضش مفاتيح إنجليزية */
+  function questionText(id) {
+    var key = String(id || '');
+    if (!key) return null;
+    var found = null;
+    function scan(list) {
+      (list || []).forEach(function (q) { if (q && q.id === key && q.q) found = q.q; });
+    }
+    scan(CONTEXT);
+    Object.keys(TYPE_QUESTIONS || {}).forEach(function (k) { scan(TYPE_QUESTIONS[k]); });
+    scan(BANK);
+    if (!found && window.RakzaLib && window.RakzaLib.QUESTIONS) scan(window.RakzaLib.QUESTIONS);
+    return found;
+  }
+
   function designForm(transcript, opts) {
     opts = opts || {};
     /* حالة التعريف شرط قبل أي فورم: مفيش افتراض ومفيش قيمة افتراضية */
@@ -428,6 +443,12 @@ window.RakzaEngine = (function () {
     var spoken = spokenNumbers(transcript || '');
 
     var sections = [];
+    /* السؤال المتقاعد مابيدخلش أي فورم (التقاعد بالعدّاد في qlog.js) */
+    var keepActive = function (list) {
+      if (!window.RakzaQlog) return list;
+      var s = { qlog: opts.qlog || {} };
+      return window.RakzaQlog.filter(s, list);
+    };
 
     // ١. بيانات العميل: الحقلين الوحيدين اللي بيتكتبوا
     sections.push({
@@ -460,7 +481,7 @@ window.RakzaEngine = (function () {
     // ٣. السياق الثابت: وقته وموعده — في كل فورم، أي كان النوع
     sections.push({
       id: 'sec-context', title: '٣. وقته وموعده', hint: 'الكتلة دي ثابتة في كل فورم، وإجاباته هنا هي اللي بتتحسب عليها الخطة.',
-      questions: withoutMoneyQuestions(CONTEXT).map(function (q) {
+      questions: keepActive(withoutMoneyQuestions(CONTEXT)).map(function (q) {
         return { id: q.id, type: q.type, q: q.q, options: q.options, required: true, why: q.why, source: q.source, help: q.why };
       })
     });
@@ -721,6 +742,7 @@ window.RakzaEngine = (function () {
     BANK: BANK,
     TYPE_QUESTIONS: TYPE_QUESTIONS,
     CONTEXT: CONTEXT,
+    questionText: questionText,
     designForm: designForm,
     bandsFor: bandsFor,
     defaultBands: defaultBands,
