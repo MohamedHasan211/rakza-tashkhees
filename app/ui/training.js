@@ -26,6 +26,9 @@ window.RakzaTraining = (function () {
     }
   };
 
+  var DIM_AR = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
+  function dimAr(d) { return DIM_AR[d] || d; }
+
   function round5(x) { return Math.max(5, Math.round(x / 5) * 5); }
 
   /* أرقام وصيغ عربية مقروءة */
@@ -408,7 +411,7 @@ window.RakzaTraining = (function () {
     if ((plan.measures || []).length) {
       out.push('');
       out.push('قياس قبل/بعد لكل محور:');
-      plan.measures.forEach(function (m) { out.push('• ' + m.dim + ' — ' + m.label); });
+      plan.measures.forEach(function (m) { out.push('• ' + dimAr(m.dim) + ' — ' + m.label); });
     }
     out.push('');
     (plan.notes || []).forEach(function (n) { out.push('• ' + n); });
