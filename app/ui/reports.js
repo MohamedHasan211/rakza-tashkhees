@@ -111,6 +111,8 @@ window.RakzaReports = (function () {
         sources: plan.sources || null, measures: plan.measures || [], practiceShare: plan.split ? plan.split.practiceShare : null } : null,
       analyses: opts.analyses || null,
       diffs: opts.diffs || null,
+      roast: opts.roast || null,
+      synthesis: opts.synthesis || null,
       analysisUsed: opts.analysisUsed || null,
       ctx: ctx
     };
@@ -275,6 +277,29 @@ window.RakzaReports = (function () {
     if (rep.inferred && rep.inferred.length) {
       out.push('');
       out.push('أحكام استنتاج من غير مصدر في المكتبة (مكتوب عليها كده): ' + rep.inferred.join('، '));
+    }
+    if (rep.synthesis) {
+      out.push('');
+      out.push('المنهجيات في التحليل:');
+      (rep.synthesis.dims || []).forEach(function (d) {
+        out.push('• ' + d.name + ': ' + (d.methods || []).map(function (m) { return m.method + ' (' + arNum(m.count) + ')'; }).join('، ') + (d.agreement ? ' — اتفاق أكتر من منهجية' : ''));
+      });
+      if ((rep.synthesis.conflicts || []).length) out.push('  تعارضات في الإجابات: ' + arNum(rep.synthesis.conflicts.length));
+    }
+    if (rep.roast && rep.roast.length) {
+      out.push('');
+      out.push('الروست (' + arNum(rep.roast.length) + ' بند، كل بند بمكانه):');
+      rep.roast.forEach(function (it, i) {
+        out.push('  ' + arNum(i + 1) + '. ' + it.kind + ' — تحليل ' + arNum(it.analysis));
+        out.push('     المكان: ' + it.where);
+        out.push('     العيب: ' + it.defect);
+        out.push('     الثغرة: ' + it.gap);
+        out.push('     الإصلاح المقترح: ' + it.fix);
+        out.push('     المصدر: ' + it.source);
+      });
+    } else {
+      out.push('');
+      out.push('الروست: مفيش بند مكانه محدد بالظبط.');
     }
     out.push('مفيش قاعدة لهذا:');
     if (rep.gaps.dimsWithoutEvidence && rep.gaps.dimsWithoutEvidence.length) {
