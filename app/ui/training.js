@@ -205,6 +205,12 @@ window.RakzaTraining = (function () {
     var hours = num('hours', answers.c_hours_week, null);
     var sessionMinutes = num('session', answers.c_session_len, opts.sessionMinutes || DEFAULT_MINUTES);
     var deadlineWeeks = num('deadline', answers.c_deadline, null);
+    /* إجابات المتابعة أحدث من الفورم: لو قال ساعاته أو موعده في فويس نوت متابعة، بنستخدم الأحدث
+       والقديم بيفضل محفوظ كدليل «قبل». المصدر بيتكتب في التتبّع. */
+    var followUsed = {};
+    var fl = opts.follow || null;
+    if (fl && fl.hours !== null && fl.hours !== undefined) { hours = fl.hours; followUsed.hours = true; }
+    if (fl && fl.deadline !== null && fl.deadline !== undefined) { deadlineWeeks = fl.deadline; followUsed.deadline = true; }
     var budget = null;   /* مفيش سؤال ميزانية في الفورم — السعر بيتقال في التقرير والكلام، مش في التشخيص */
     var pricePerSession = opts.pricePerSession || null;
     var missing = [];
@@ -220,6 +226,7 @@ window.RakzaTraining = (function () {
       mode: 'أونلاين',   /* التدريب أونلاين دايماً — مفيش سؤال حضور في الفورم */
       people: 'أنا لوحدي',   /* التدريب فردي: واحد بس، مفيش سؤال حضور */
       missing: missing,
+      followUsed: followUsed,
       raw: {
         hours: answers.c_hours_week || null,
         session: answers.c_session_len || null,
@@ -244,19 +251,49 @@ window.RakzaTraining = (function () {
     (R.dims || []).forEach(function (d) {
       if (picked.length < 5 && !d.count && COMP[d.id]) picked.push({ dim: d.id, evidence: false });
     });
+    /* نتيجة الاختبار بتحدد الترتيب: المحور اللي نتيجته أقل بياخد الجلسة الأول */
+    var testPct = opts.testPct || null;
+    if (testPct && Object.keys(testPct).length) {
+      picked.sort(function (x, y) {
+        var pa = testPct[x.dim], pb = testPct[y.dim];
+        var va = (pa === undefined || pa === null) ? 50 : Number(pa);
+        var vb = (pb === undefined || pb === null) ? 50 : Number(pb);
+        return va - vb;
+      });
+    }
+
+    /* القياس: خط الأساس (أول اختبار) وإعادة الاختبار (آخر اختبار)، لكل محور لوحده */
+    var basePct = opts.baselinePct || null;
+    var retestPct = opts.retestPct || null;
+    function measureFor(dim) {
+      var before = (basePct && basePct[dim] !== undefined && basePct[dim] !== null) ? basePct[dim] : null;
+      var after = (retestPct && retestPct[dim] !== undefined && retestPct[dim] !== null) ? retestPct[dim] : null;
+      return {
+        dim: dim,
+        before: before,
+        after: after,
+        label: before === null ? 'مفيش قياس قبل لسه: محتاج اختبار خط أساس للمحور ده'
+          : (after === null ? 'قبل: ' + arN(before) + '٪ · بعد: لسه — إعادة الاختبار بعد التدريب'
+            : 'قبل: ' + arN(before) + '٪ · بعد: ' + arN(after) + '٪ · الفرق: ' + arN(after - before) + ' نقطة')
+      };
+    }
 
     var sessions = picked.map(function (p, i) {
       var c = COMP[p.dim];
       var v = (R.verdicts || []).filter(function (x) { return x.dim === p.dim; })[0];
       var ex = exercisesFor(p.dim);
       var fromBook = ex.length > 0;
+      var ruleIds = v ? (v.signals || []).map(function (sig) { return sig.id; }) : [];
+      var src = fromBook ? bookLabel(ex[0].chapter) : (p.evidence && v && v.source ? v.source : srcLabel(c.source));
       return {
         n: i + 1,
         dim: p.dim,
         competency: c.name,
         evidence: p.evidence,
         why: p.evidence && v ? v.headline + ' — ' + v.why : 'مفيش دليل على المحور ده لسه، فالجلسة دي بتجمع الدليل الأول.',
-        source: fromBook ? bookLabel(ex[0].chapter) : (p.evidence && v && v.source ? v.source : srcLabel(c.source)),
+        source: src,
+        basis: { rules: ruleIds, source: src || null, inference: !src },
+        measure: measureFor(p.dim),
         drill: fromBook ? ex[0].task : c.drill,
         homework: fromBook && ex[1] ? ex[1].task : c.homework,
         fromBook: fromBook,
@@ -270,7 +307,10 @@ window.RakzaTraining = (function () {
       competency: 'إعادة الاختبار بنفس المعايير',
       evidence: true,
       why: 'نفس الاختبار الأول، بنفس المعايير، عشان الفرق يبقى مقارنة مش رأي.',
-      source: '',
+      source: 'الاختبار المخصص (نفس الأسئلة ونفس التصحيح)',
+      basis: { rules: [], source: 'الاختبار المخصص — نفس الأسئلة ونفس التصحيح', inference: false },
+      measure: { dim: 'retest', before: null, after: null, label: 'إعادة الاختبار هي القياس البعدي لكل المحاور' },
+      
       drill: 'نفس سيناريوهات الاختبار الأول، على شغله الحقيقي.',
       homework: 'قياس ٣ أرقام: نسبة الفوز، طول الصفقة، الهامش.',
       minutes: split.minutes
@@ -305,8 +345,10 @@ window.RakzaTraining = (function () {
 
     return {
       version: VERSION,
+      sources: { form: true, follow: ctx.followUsed || {}, test: !!(testPct && Object.keys(testPct).length) },
       ctx: ctx,
       sessions: sessions,
+      measures: sessions.filter(function (x) { return x.dim !== 'retest'; }).map(function (x) { return x.measure; }),
       split: split,
       totalMinutes: totalMinutes,
       weeksNeeded: weeksNeeded,
@@ -356,10 +398,18 @@ window.RakzaTraining = (function () {
       out.push('');
       out.push('جلسة ' + s.n + ' — ' + s.competency);
       out.push('ليه: ' + s.why);
+      if (s.basis && s.basis.rules && s.basis.rules.length) out.push('القواعد: ' + s.basis.rules.join('، '));
       if (s.source) out.push('المصدر: ' + s.source);
+      else out.push('المصدر: استنتاج — مفيش مصدر في المكتبة للبند ده');
+      if (s.measure && s.measure.label) out.push('القياس: ' + s.measure.label);
       out.push('التمرين: ' + s.drill);
       out.push('الواجب: ' + s.homework);
     });
+    if ((plan.measures || []).length) {
+      out.push('');
+      out.push('قياس قبل/بعد لكل محور:');
+      plan.measures.forEach(function (m) { out.push('• ' + m.dim + ' — ' + m.label); });
+    }
     out.push('');
     (plan.notes || []).forEach(function (n) { out.push('• ' + n); });
     return out.join('\n');
