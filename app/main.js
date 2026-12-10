@@ -239,6 +239,7 @@ ipcMain.handle('settings:get', function () {
     updateToken: !!s.updateTokenEnc,
     modelDir: String(s.modelDir || ''),
     planMoney: s.planMoney || null,
+    bench: Array.isArray(s.bench) ? s.bench : [],
     whisperLang: s.whisperLang === 'en' ? 'en' : 'ar',
     appVersion: app.getVersion()
   };
