@@ -1,10 +1,11 @@
 /* modules.test.js — كل موديول ليه دور: بيتحمّل، وبيتعمل عليه نداء من ملف تاني، وبيغيّر ناتج فعلاً.
    لو موديول اتشال من المشروع، الاختبار ده بيفشل (التحميل أو النداء أو السلوك). */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 let pass = 0, fail = 0;
 function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL: ' + m); } }
 
@@ -116,9 +117,11 @@ function wired(file, globalName) {
   const W = load(['test.js']);
   const T = W.RakzaTest;
   wired('test.js', 'RakzaTest');
-  const t = T.build({ verdicts: [{ dim: 'offer' }], dims: [] });
+  const t = T.build({ verdicts: [{ dim: 'offer', evidence: [{ q: 'q_offer_price_vs', value: 'أغلى' }] }], dims: [] });
   ok(t.items.length > 0, 'اختبار من غير أسئلة');
   ok(t.items.every(function (it) { return it.dim === 'offer'; }), 'الاختبار جاب محور مش من الأحكام');
+  ok(t.items.every(function (it) { return it.from && it.from.value === 'أغلى'; }), 'سؤال اختبار من غير الإجابة اللي جابه');
+  ok(T.build({ verdicts: [{ dim: 'offer' }], dims: [] }).items.length === 0, 'حكم من غير دليل طلّع أسئلة اختبار');
   ok(T.BANK.offer && T.BANK.offer.length >= 2, 'بنك أسئلة المحور فاضي');
 }
 
