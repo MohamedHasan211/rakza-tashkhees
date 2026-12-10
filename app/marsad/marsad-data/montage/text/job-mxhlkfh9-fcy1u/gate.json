@@ -1,0 +1,106 @@
+[
+  {
+    "scene": 0,
+    "start": 0,
+    "end": 10,
+    "text": "لو العميل قال السعر غالي، اسأله غالي بالنسبة لإيه واسمع الجواب قبل ما تدافع. هامش الربح في الصفقات الصغيرة لازم يبقى 30% على الأقل عشان يغطي التكلفة.",
+    "state": "pooled",
+    "reasons": [
+      "مصدر واحد بس، مفيش تأكيد مستقل — بيروح بركة الانتظار"
+    ],
+    "independence": []
+  },
+  {
+    "scene": 1,
+    "start": 10,
+    "end": 20,
+    "text": "هامش الربح في الصفقات الصغيرة لازم يبقى 30% على الأقل عشان يغطي التكلفة.",
+    "state": "rejected",
+    "reasons": [
+      "فيه مصدر تاني بيقول نفس الكلام بس مش مستقل (نسخة منسوخة أو نفس الناشر) = مصدر واحد"
+    ],
+    "independence": [
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": true,
+        "claimReasons": [
+          "تشابه نصي 0.50",
+          "تشابه كافي بدون موديل"
+        ]
+      }
+    ]
+  },
+  {
+    "scene": 2,
+    "start": 20,
+    "end": 30,
+    "text": "الاعتراض على السعر غالبًا جاي من مقارنة بمنتج تاني، فاسأل غالي مقارنة بإيه.",
+    "state": "pooled",
+    "reasons": [
+      "مصدر واحد بس، مفيش تأكيد مستقل — بيروح بركة الانتظار"
+    ],
+    "independence": [
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": false,
+        "claimReasons": [
+          "أرقام مختلفة: [] مقابل [{\"kind\":\"pct\",\"value\":30}]"
+        ]
+      },
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": false,
+        "claimReasons": [
+          "أرقام مختلفة: [] مقابل [{\"kind\":\"pct\",\"value\":30}]"
+        ]
+      }
+    ]
+  },
+  {
+    "scene": 3,
+    "start": 30,
+    "end": 40,
+    "text": "في الصفقات الصغيرة متقبلش هامش أقل من 30%، ده الحد اللي بيغطي المخاطرة.",
+    "state": "pooled",
+    "reasons": [
+      "مصدر واحد بس، مفيش تأكيد مستقل — بيروح بركة الانتظار"
+    ],
+    "independence": [
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": false,
+        "claimReasons": [
+          "تشابه نصي 0.15",
+          "مش متأكد، فبيترفض"
+        ]
+      },
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": false,
+        "claimReasons": [
+          "تشابه نصي 0.24",
+          "مش متأكد، فبيترفض"
+        ]
+      },
+      {
+        "with": "https://site-one.example/video",
+        "independent": false,
+        "why": "نفس النطاق site-one.example",
+        "sameClaim": false,
+        "claimReasons": [
+          "أرقام مختلفة: [{\"kind\":\"pct\",\"value\":30}] مقابل []"
+        ]
+      }
+    ]
+  }
+]
