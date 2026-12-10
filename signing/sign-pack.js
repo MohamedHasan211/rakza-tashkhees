@@ -10,9 +10,10 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const root = path.resolve(__dirname, '..');
-const rulesPath = path.join(root, 'ui', 'rules.js');
-const outPath = path.join(root, 'ui', 'pack.json');
+const P = require('../build/paths');
+const root = P.root;
+const rulesPath = path.join(P.uiDir, 'rules.js');
+const outPath = path.join(P.uiDir, 'pack.json');
 const os = require('os');
 /* المفتاح الخاص بره الريبو. لو حطيته جوّه الريبو بالغلط، gitignore بيمنع دفعه،
    والسكربت ده مش بيدوّر عليه هنا خالص. */
