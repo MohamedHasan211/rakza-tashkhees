@@ -10,7 +10,8 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const P = require('../build/paths');
+let P;
+try { P = require('../build/paths'); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 const root = P.root;
 const rulesPath = path.join(P.uiDir, 'rules.js');
 const outPath = path.join(P.uiDir, 'pack.json');
