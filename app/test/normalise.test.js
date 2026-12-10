@@ -1,7 +1,8 @@
 /* أي حقل البرنامج بيكتبه على العميل لازم يبقى في التنضيف — وإلا بيتمسح أول قفل وفتح. */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
-const UI_DIR = path.join(__dirname, '..', 'ui');
+const UI_DIR = P.uiDir;
 let fails = 0;
 function ok(c, n) { if (c) console.log('ok  ' + n); else { console.log('FAIL ' + n); fails++; } }
 
