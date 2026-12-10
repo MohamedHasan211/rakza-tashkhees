@@ -373,8 +373,7 @@ function parseSrtSegments(file) {
   return out;
 }
 
-ipcMain.handle('whisper:transcribe', function (evt, opts) {
-  const key = MODELS[opts && opts.model] ? opts.model : 'medium';
+function whisperRun(evt, opts, key) {
   const wav = opts && opts.wavPath;
   const sender = evt.sender;
   if (!wav || !fs.existsSync(wav)) return Promise.resolve({ ok: false, error: 'مفيش ملف صوت' });
@@ -390,6 +389,8 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
   const nThreads = Math.max(1, Math.min(8, cores));
   /* -otxt للنص الكامل، و -oj و -osrt للمقاطع الموقوتة (كل رقم لازم يبقى جنبه توقيته والجملة اللي اتقالت) */
   const args = ['-m', mpath, '-f', wav, '-l', 'ar', '-t', String(nThreads), '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
+  /* initial prompt: نص السؤال المتوقع + كلمات المجال — بيرفع دقة اللهجة من غير موديل أكبر، ومش بيغيّر كلام العميل */
+  if (opts && opts.prompt) args.push('--prompt', String(opts.prompt).slice(0, 400));
   const startedAt = Date.now();
   /* طول الصوت: الملف WAV ١٦ كيلو هرتز، قناة واحدة، ١٦ بت = ٣٢٠٠٠ بايت في الثانية */
   let audioSec = 0;
@@ -431,8 +432,32 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
       let segs = parseJsonSegments(outBase + '.json');
       if (!segs.length) segs = parseSrtSegments(outBase + '.srt');
       log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + '), segments=' + segs.length);
-      resolve({ ok: true, text: text.trim(), segs: segs, ms: ms, audioSec: audioSec, threads: nThreads, model: key });
+      /* اللي اشتغل فعلاً: اسم الملف ومقاسه، ومقارنته بالمقاس المسجل للموديل ده.
+         لو الملف في المكان مش بالمقاس المسجل، بنقولها صريح بدل ما نقول اسم الموديل بس. */
+      let ranFile = '', ranBytes = 0, expectBytes = Number((MODELS[key] || {}).bytes || 0);
+      try { ranFile = require('path').basename(mpath); ranBytes = fs.statSync(mpath).size; } catch (e) {}
+      resolve({ ok: true, text: text.trim(), segs: segs, ms: ms, audioSec: audioSec, threads: nThreads, model: key,
+        modelFile: ranFile, modelBytes: ranBytes, expectedBytes: expectBytes, sizeMismatch: !!(expectBytes && ranBytes !== expectBytes),
+        promptUsed: (opts && opts.prompt) ? String(opts.prompt).slice(0, 400) : '' });
       try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
+    });
+  });
+}
+
+/* الافتراضي medium (جهازه ٣٢ جيجا). لو medium ماقدرش يشتغل، بننزل لـ small تلقائيًا
+   وبنكتب في الشاشة إنه نزل والسبب — من غير ما نغيّر كلام العميل. */
+ipcMain.handle('whisper:transcribe', function (evt, opts) {
+  const key = MODELS[opts && opts.model] ? opts.model : 'medium';
+  return whisperRun(evt, opts, key).then(function (r) {
+    if (r && r.ok) return r;
+    if (key === 'small') return r;
+    let smallPath = '';
+    try { smallPath = modelPath('small'); } catch (e) { smallPath = ''; }
+    if (!smallPath || !fs.existsSync(smallPath)) return r;
+    log('transcribe fallback to small: ' + (r && r.error || ''));
+    return whisperRun(evt, opts, 'small').then(function (r2) {
+      if (r2 && r2.ok) { r2.fellBack = true; r2.fallbackReason = (r && r.error) || ''; r2.requestedModel = key; }
+      return r2;
     });
   });
 });
@@ -793,6 +818,7 @@ function llm() {
       return JSON.stringify({ num: n, why: 'الرقم من الجملة نفسها' });
     } : null
   });
+  try { inst.setChosen(s.llmModel && s.llmModel.fileName ? s.llmModel : null); } catch (e) {}
   llmCache = { dir: dir, inst: inst };
   return inst;
 }
@@ -849,6 +875,58 @@ ipcMain.handle('llm:phrase', async function (evt, req) {
   } catch (e) {
     return { ok: false, error: String(e && e.message || e) };
   }
+});
+
+/* ---------- اختيار الموديل من اللي على الجهاز ----------
+   البرنامج بيعرض ملفات .gguf اللي في فولدر الموديل بس. مفيش تنزيل من هنا، ومفيش تبديل تلقائي:
+   الاختيار بيتخزن في settings.json، وأول ما يختار بنحسب البصمة بنفسنا ونخزنها مع الحجم ووقت الاختيار. */
+function llmRecord() {
+  const s = settings();
+  return s.llmModel && s.llmModel.fileName ? s.llmModel : null;
+}
+ipcMain.handle('llm:models', async function () {
+  const inst = llm();
+  inst.setChosen(llmRecord());
+  let check = null;
+  try { check = await inst.checkChosen(); } catch (e) { check = { state: 'error', error: String(e && e.message || e) }; }
+  return { dir: inst.modelDir(), chosen: llmRecord(), models: inst.listGguf(), check: check,
+    stub: !!process.env.RAKZA_LLM_STUB, status: inst.status() };
+});
+ipcMain.handle('llm:choose-model', async function (evt, fileName) {
+  const inst = llm();
+  const name = String(fileName || '');
+  if (!name) return { ok: false, error: 'اختار موديل الأول' };
+  const full = path.join(inst.modelDir(), name);
+  let stt = null;
+  try { stt = fs.statSync(full); } catch (e) { return { ok: false, error: 'الملف مش موجود في فولدر الموديل' }; }
+  const send = function (pr) {
+    if (win && !win.isDestroyed()) { try { win.webContents.send('llm:progress', Object.assign({ what: 'hash' }, pr || {})); } catch (e) {} }
+  };
+  try {
+    const digest = await localmodel.sha256File(full, function (done) { send({ received: done, total: stt.size }); });
+    const rec = { fileName: name, bytes: stt.size, mtimeMs: Math.round(stt.mtimeMs), sha256: digest, pickedAt: new Date().toISOString() };
+    const s = settings();
+    s.llmModel = rec;
+    writeJson(SETTINGS_FILE, s);
+    inst.setChosen(rec);
+    return { ok: true, record: rec };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+});
+ipcMain.handle('llm:compare', async function (evt, req) {
+  req = req || {};
+  const inst = llm();
+  inst.setChosen(llmRecord());
+  const all = inst.listGguf().map(function (m) { return m.fileName; });
+  const files = Array.isArray(req.files) && req.files.length ? req.files.slice(0, 2) : all.slice(0, 2);
+  if (files.length < 2) return { ok: false, error: 'محتاج موديلين على الأقل في الفولدر عشان المقارنة', rows: [] };
+  const prompt = 'السؤال: "' + String(req.question || 'إيه أهم حاجة عايز تتغير في شغلك؟') + '"\n' +
+    'النص: "' + String(req.quote || 'الشغل ماشي بس محتاج ترتيب') + '"\n' +
+    'رد بسطر واحد بالمصري، من غير أي مقدمة.';
+  const t0 = Date.now();
+  const r = await inst.compare(prompt, files);
+  return { ok: !!r.ok, rows: r.rows || [], files: files, totalMs: Date.now() - t0 };
 });
 
 /* ---------- الحاصد: البحث التلقائي في المكتبات العلمية ----------
@@ -1079,4 +1157,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+                                   }
