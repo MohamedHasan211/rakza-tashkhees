@@ -17,7 +17,10 @@ window.RakzaHarvest = (function () {
     6: 'مفيش تكرار',
     7: 'مفيش تناقض',
     8: 'السقف اليومي',
-    9: 'العينة تناسب العميل'
+    9: 'العينة تناسب العميل',
+    10: 'رقم الموديل هو رقم الجملة',
+    11: 'السبب مش بيضيف معلومة',
+    12: 'التصنيف من المكتبة مش من الموديل'
   };
 
   /* ---------------- تطبيع ---------------- */
@@ -233,6 +236,39 @@ window.RakzaHarvest = (function () {
     return { verdict: 'pass', gateId: 0, gate: 'عدّت البوابات ١–٩', reason: 'عدّت البوابات التسعة.' };
   }
 
+  /* بوابات الموديل (١٠–١٢). بتشتغل بس لما الموديل يبقى دخل في القاعدة (صياغة أو ترشيح).
+     من غير موديل، مفيش أي تغيير في المسار القديم. */
+  var NEUTRAL = {};
+  ('وده ده دي هو هي يعني الرقم رقم الجملة الورقة ورقة دراسة بحث نتيجة النتيجة مع في من على ان إن أن بس كمان اكتر أكثر اقل أقل ' +
+   'بين بعد قبل حوالين حوالي تقريبا تقريبًا نسبة معدل حالة بيقول بتقول بيّنت بينت ذكرت بتذكر بيوضح توضح واضح واضحة ' +
+   'بيحصل بيحصلوا النتيجة مؤشر دليل بيبين بيشير لان لأن عشان لما لو').split(' ').forEach(function (w) { if (w) NEUTRAL[norm(w)] = 1; });
+  function wordsSet(t) { var o = {}; words(t).forEach(function (w) { if (w.length > 1) o[w] = 1; }); return o; }
+  function gateModel(c) {
+    if (!c || !c.model || !c.model.used) return { verdict: 'pass', gateId: 0, gate: 'مفيش موديل في القاعدة', reason: '' };
+    var n = numberIn(c.quote);
+    if (!n) return { verdict: 'reject', gateId: 10, gate: GATES[10], reason: 'الجملة المقتبسة مفيهاش رقم بوحداتنا.' };
+    if (c.model.num !== null && c.model.num !== undefined && String(c.model.num) !== String(n.num)) {
+      return { verdict: 'reject', gateId: 10, gate: GATES[10], reason: 'رقم الموديل (' + c.model.num + ') مش هو رقم الجملة (' + n.num + ').' };
+    }
+    if (c.model.qid && c.qid && String(c.model.qid) !== String(c.qid)) {
+      return { verdict: 'reject', gateId: 12, gate: GATES[12], reason: 'الموديل حط الورقة على سؤال تاني؛ المحور والشرط لازم يطابقوا سؤال موجود في المكتبة.' };
+    }
+    var why = String(c.why || '').trim();
+    if (why) {
+      if (words(why).length > 30) return { verdict: 'reject', gateId: 11, gate: GATES[11], reason: 'السبب طويل زيادة عن اللزوم، والسبب لازم يكون جملة واحدة قصيرة.' };
+      var qnums = {}, qa = String(c.quote || '');
+      var qre = /[0-9٠-٩]+(?:[.,][0-9٠-٩]+)?/g, qm;
+      while ((qm = qre.exec(qa)) !== null) { qnums[String(Number(toAscii(qm[0]).replace(/,/g, '')))] = 1; }
+      var wre = /[0-9٠-٩]+(?:[.,][0-9٠-٩]+)?/g, wm, extra = [];
+      while ((wm = wre.exec(why)) !== null) {
+        var k = String(Number(toAscii(wm[0]).replace(/,/g, '')));
+        if (!qnums[k]) extra.push(wm[0]);
+      }
+      if (extra.length) return { verdict: 'reject', gateId: 11, gate: GATES[11], reason: 'السبب فيه رقم مش في الجملة: ' + extra.slice(0, 3).join('، ') };
+    }
+    return { verdict: 'pass', gateId: 0, gate: 'عدّت بوابات الموديل', reason: '' };
+  }
+
   /* ---------------- تركيب الرقم على سؤال موجود ----------------
      بنقرا مدى كل اختيار من نصه (٢٥–٥٠٪، أقل من ٢٥٪، أكثر من ٥٠٪، ٣٠–٦٠ يوم، ٢٠ ألف)،
      وبندور على الاختيار اللي الرقم واقع جواه. لو مفيش ولا اختيار واحد، مفيش تركيب. */
@@ -391,7 +427,9 @@ window.RakzaHarvest = (function () {
       condition: c.condition || '', signal: c.signal || '', why: c.why || '',
       num: n.num === undefined ? null : n.num, unit: n.unit || '',
       quote: c.quote || '', source: c.source || {}, sourceText: c.sourceText || '',
-      sample: c.sample || '', gate: g.gate || '', gateId: g.gateId || 0, gateReason: g.reason || ''
+      sample: c.sample || '', gate: g.gate || '', gateId: g.gateId || 0, gateReason: g.reason || '',
+      model: c.model && c.model.used ? { name: c.model.name || '', version: c.model.version || '', at: c.model.at || '', num: c.model.num } : null,
+      origin: c.model && c.model.used ? 'model' : 'direct'
     };
   }
 
@@ -402,6 +440,7 @@ window.RakzaHarvest = (function () {
     var now = opts.now || new Date().toISOString();
     var c = candidate || {};
     var g = gate(c, { rules: s.rules, questions: opts.questions });
+    if (g.verdict === 'pass') { var gm = gateModel(c); if (gm.verdict !== 'pass') g = gm; }
 
     if (g.verdict === 'reject') {
       s.seen = s.seen.concat([fingerprint(c)]);
@@ -528,7 +567,7 @@ window.RakzaHarvest = (function () {
     emptyStore: emptyStore, normaliseStore: normaliseStore, defaultSources: defaultSources,
     dayKey: dayKey, usedToday: usedToday, dimUsedToday: dimUsedToday,
     fingerprint: fingerprint, isDuplicate: isDuplicate,
-    accept: accept, approve: approve, reject: reject, removeRule: removeRule,
+    accept: accept, approve: approve, reject: reject, removeRule: removeRule, gateModel: gateModel, NEUTRAL: NEUTRAL,
     pruneRejected: pruneRejected, stats: stats, logDay: logDay
   };
 })();
