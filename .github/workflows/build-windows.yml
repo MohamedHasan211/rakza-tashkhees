@@ -101,10 +101,12 @@ jobs:
           if (-not $exe -or -not $probe) { throw 'ffmpeg.exe or ffprobe.exe was not found in the archive' }
           Copy-Item $exe.FullName vendor/ffmpeg/ffmpeg.exe -Force
           Copy-Item $probe.FullName vendor/ffmpeg/ffprobe.exe -Force
-          & vendor/ffmpeg/ffmpeg.exe -version | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg -version failed' }
-          & vendor/ffmpeg/ffprobe.exe -version | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0) { throw 'ffprobe -version failed' }
+          $ffVer = & vendor/ffmpeg/ffmpeg.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg -version failed (exit $LASTEXITCODE)" }
+          $ffVer | Select-Object -First 1
+          $fpVer = & vendor/ffmpeg/ffprobe.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "ffprobe -version failed (exit $LASTEXITCODE)" }
+          $fpVer | Select-Object -First 1
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
 
       - name: Assemble the app folder
