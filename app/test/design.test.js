@@ -1,10 +1,12 @@
 /* design.test.js — بوابة فئة «تصميم التدريب»: كل قاعدة علم بمصدرين مستقلين، ومفيش قاعدة مرفوضة. */
+const P = require('./_paths');
+const path = require('path');
 'use strict';
 const assert = require('assert');
 const store = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
 global.localStorage = store;
 global.window = { localStorage: store };
-require('../ui/design.js');
+require(path.join(P.uiDir, 'design.js'));
 const D = window.RakzaDesign;
 let n = 0;
 function ok(c, m) { assert.ok(c, m); n++; }
