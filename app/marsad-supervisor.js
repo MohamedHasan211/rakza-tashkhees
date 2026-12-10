@@ -22,6 +22,81 @@ function createSupervisor(opts) {
   let lastError = '';
   let stopping = false;
 
+  /* ---------- سجل القراءات: المرصد بيسجّل قراءة حقيقية كل فترة، والقراءة بتتكتب على القرص ----------
+     مش «حالة شغال» جوه الذاكرة: القراءة ليها وقت، والكارت بيحسب عمرها. لو العمر أكبر من
+     ضعف الفترة، يبقى المرصد مش بيسجل — والكارت بيقول متوقف من إمتى. */
+  const READING_INTERVAL_MS = 60 * 1000;      // قراءة كل دقيقة
+  const READINGS_KEEP = 720;                  // آخر ١٢ ساعة (٧٢٠ قراءة)
+  const readingsPath = path.join(dataRoot, 'readings.json');
+  let readingTimer = null;
+  let lastReadingAt = null;
+
+  function readReadings() {
+    try {
+      const r = JSON.parse(fs.readFileSync(readingsPath, 'utf8'));
+      return { intervalMs: r.intervalMs || READING_INTERVAL_MS, readings: Array.isArray(r.readings) ? r.readings : [], log: Array.isArray(r.log) ? r.log : [] };
+    } catch (e) { return { intervalMs: READING_INTERVAL_MS, readings: [], log: [] }; }
+  }
+
+  function writeReadings(doc) {
+    try {
+      fs.mkdirSync(path.dirname(readingsPath), { recursive: true });
+      const tmp = readingsPath + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(doc, null, 1));
+      fs.renameSync(tmp, readingsPath);       // كتابة ذرّية
+    } catch (e) { log('marsad: فشل تسجيل القراءة ' + String(e && e.message || e)); }
+  }
+
+  function record(kind, note) {
+    const doc = readReadings();
+    const hb = heartbeat();
+    const at = new Date().toISOString();
+    doc.intervalMs = READING_INTERVAL_MS;
+    doc.readings.push({
+      ts: at, kind: kind || 'tick', state: state, pid: child ? child.pid : null,
+      restarts: restarts, heartbeatAgeMs: hb.ageMs, heartbeatState: hb.state || null,
+      note: note || ''
+    });
+    if (doc.readings.length > READINGS_KEEP) doc.readings = doc.readings.slice(-READINGS_KEEP);
+    doc.log.push({ ts: at, event: kind || 'tick', state: state, note: note || '' });
+    if (doc.log.length > 200) doc.log = doc.log.slice(-200);
+    writeReadings(doc);
+    lastReadingAt = at;
+    return at;
+  }
+
+  function startReadings() {
+    if (readingTimer) return;
+    record('app-start', 'البرنامج فتح');
+    readingTimer = setInterval(function () { record('tick'); }, READING_INTERVAL_MS);
+    if (readingTimer.unref) readingTimer.unref();
+  }
+
+  function stopReadings(note) {
+    if (readingTimer) { clearInterval(readingTimer); readingTimer = null; }
+    record('app-stop', note || 'البرنامج قفل');
+  }
+
+  function readingsSummary() {
+    const doc = readReadings();
+    const last = doc.readings.length ? doc.readings[doc.readings.length - 1] : null;
+    const ageMs = last ? (Date.now() - new Date(last.ts).getTime()) : null;
+    const interval = doc.intervalMs || READING_INTERVAL_MS;
+    /* متوقف لو آخر قراءة أقدم من ضعف الفترة — يعني الفترة اللي فاتت ماسجلتش */
+    const stalled = ageMs === null ? true : ageMs > interval * 2;
+    return {
+      intervalMs: interval,
+      count: doc.readings.length,
+      lastTs: last ? last.ts : null,
+      ageMs: ageMs,
+      stalled: stalled,
+      sinceTs: last ? last.ts : null,
+      lastKind: last ? last.kind : null,
+      log: doc.log.slice(-10),
+      path: readingsPath
+    };
+  }
+
   function ensureRole() {
     const dir = path.dirname(rolePath);
     fs.mkdirSync(dir, { recursive: true });
@@ -30,7 +105,6 @@ function createSupervisor(opts) {
         name: 'rakza',
         storage: '../marsad-data/rakza',
         browserProfile: '../marsad-browser/rakza',
-        library: '../marsad-data/rakza/library-rakza.json',
         collectors: ['youtube', 'web', 'books'],
         measures: ['captions', 'transcript', 'scenes', 'ocr', 'motion']
       }, null, 2));
@@ -54,7 +128,8 @@ function createSupervisor(opts) {
   }
 
   function start() {
-    if (!enabled()) { state = 'off'; log('marsad: مقفولة من الإعدادات'); return status(); }
+    startReadings();
+    if (!enabled()) { state = 'off'; log('marsad: مقفولة من الإعدادات'); record('disabled', 'مقفولة من الإعدادات'); return status(); }
     if (!fs.existsSync(workerScript)) { state = 'failed'; lastError = 'worker.js مش موجود'; log('marsad: ' + lastError); return status(); }
     if (child) return status();
     stopping = false;
@@ -93,6 +168,7 @@ function createSupervisor(opts) {
 
   function stop() {
     stopping = true;
+    stopReadings('البرنامج قفل');
     if (!child) { state = 'stopped'; return status(); }
     try { child.kill('SIGTERM'); } catch (e) {}
     setTimeout(function () { try { if (child) child.kill('SIGKILL'); } catch (e) {} }, 3000);
@@ -110,11 +186,12 @@ function createSupervisor(opts) {
       startedAt: startedAt,
       lastError: lastError,
       heartbeat: hb,
-      dataRoot: dataRoot
+      dataRoot: dataRoot,
+      readings: readingsSummary()
     };
   }
 
-  return { start, stop, status, heartbeat, rolePath, dataRoot };
+  return { start, stop, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
 }
 
 module.exports = { createSupervisor };
