@@ -2445,6 +2445,53 @@
   }
 
   /* ---------------- ٥. التحليل ---------------- */
+  /* الطبقة التركيبية: مين منهجية اتكلمت في كل محور، ومين اتفق */
+  function synthesisCard(R) {
+    var S = window.RakzaSynthesis ? RakzaSynthesis.build(R) : null;
+    if (!S) return el('span');
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' });
+    card.appendChild(el('h2', { text: 'المنهجيات في التحليل' }));
+    card.appendChild(el('p', { class: 'hint', text: 'كل قاعدة معاها منهجيتها. لما منهجيتين يتكلموا في نفس المحور، الثقة أعلى. لما تختلف، التعارض بيظهر في الروست.' }));
+    var list = el('ul', { class: 'why-list' });
+    (S.dims || []).forEach(function (d) {
+      var ms = (d.methods || []).map(function (m) { return m.method + ' (' + ar(m.count) + ')'; }).join('، ');
+      list.appendChild(el('li', { text: d.name + ': ' + ms + (d.agreement ? ' — اتفاق أكتر من منهجية' : '') }));
+    });
+    card.appendChild(list);
+    if ((S.conflicts || []).length) {
+      card.appendChild(el('p', { class: 'hint', text: 'تعارضات في الإجابات: ' + ar(S.conflicts.length) + ' — مكانها بالظبط في الروست.' }));
+    }
+    return card;
+  }
+
+  /* الروست: نقد مبني على القواعد، وكل بند بمكانه بالظبط */
+  function roastCard(rec, R, A) {
+    if (!window.RakzaRoast) return el('span');
+    var S = window.RakzaSynthesis ? RakzaSynthesis.build(R) : null;
+    var list = RakzaRoast.items({ analyses: A, analysis: R, synthesis: S, diffs: analysisDiff(A) });
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' });
+    card.appendChild(el('h2', { text: 'الروست — نقد النتيجة' }));
+    card.appendChild(el('p', { class: 'hint', text: 'البنود كلها من قواعد مكتبتك، وكل بند بيقول مكانه بالظبط: أي تحليل، وأنهي إجابة، وأنهي قاعدة. الموديل مالوش دخل في أي بند ولا رقم — لو شغال بيصيغ جملة الإصلاح بس. البند اللي مكانه مش محدد مابيتكتبش.' }));
+    if (!list.length) {
+      card.appendChild(el('p', { class: 'hint', text: 'مفيش بند قادر أحدد مكانه بالظبط دلوقتي.' }));
+      return card;
+    }
+    list.forEach(function (it, i) {
+      var box = el('div', { class: 'rule-verdict' });
+      box.appendChild(el('div', { class: 'rv-head' }, [
+        el('span', { class: 'rv-dim', text: 'بند ' + ar(i + 1) + ' · ' + it.kind }),
+        el('span', { class: 'rv-signal', text: 'تحليل ' + ar(it.analysis) })
+      ]));
+      box.appendChild(el('div', { class: 'rv-ev' }, [el('span', { class: 'rv-q', text: 'المكان' }), el('span', { class: 'rv-a', text: it.where })]));
+      box.appendChild(el('div', { class: 'rv-why', text: 'العيب: ' + it.defect }));
+      box.appendChild(el('div', { class: 'rv-why', text: 'الثغرة: ' + it.gap }));
+      box.appendChild(el('div', { class: 'rv-why', text: 'الإصلاح المقترح: ' + it.fix }));
+      box.appendChild(el('div', { class: 'rv-src', text: 'المصدر: ' + it.source }));
+      card.appendChild(box);
+    });
+    return card;
+  }
+
   function screenResult() {
     var rec = current();
     var s = el('div', { class: 'screen' });
@@ -2504,6 +2551,8 @@
       R = RakzaRules.analyze(rec.answers, { at: nowISO() });
       var Ares = analysesOf(rec);
       if (Ares) s.appendChild(analysesCard(rec, Ares));
+      s.appendChild(synthesisCard(R));
+      s.appendChild(roastCard(rec, R, Ares));
       var rcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
         el('h2', { text: 'التشخيص بالقواعد' }),
         el('p', { class: 'hint', text: 'مكتبة القواعد ' + R.version + ' · ' + R.packDate + ' · ' + ar(R.rulesTotal) + ' قاعدة. كل حكم جنبه القاعدة اللي شغلتها، والإجابة اللي اتبنى عليها، ومصدرها.' })
@@ -2791,6 +2840,8 @@
         { n: 3, at: Arep.three.at, inputs: Arep.three.inputs, verdicts: (Arep.three.R && Arep.three.R.verdicts || []).length }
       ],
       diffs: analysisDiff(Arep),
+      roast: window.RakzaRoast ? RakzaRoast.items({ analyses: Arep, analysis: R, synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null, diffs: analysisDiff(Arep) }) : [],
+      synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null,
       analysisUsed: { n: 3, at: Arep.three.at, test: Arep.three.test || null,
         changed: (Arep.two.follow && Arep.two.follow.applied || []).length,
         conflicts: (Arep.two.follow && Arep.two.follow.conflicts || []).length }
