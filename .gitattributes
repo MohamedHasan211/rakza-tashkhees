@@ -1,2 +1,3 @@
 app/ui/rules.js -text
 app/ui/pack.json -text
+ui/_parts/*.txt -text
