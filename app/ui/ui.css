@@ -90,6 +90,13 @@ input.inp{
   outline:none;font-size:15px;font-weight:600;line-height:1;box-sizing:border-box;
 }
 input.inp:focus{border-color:var(--accent)}
+input.inp-wide{width:100%;font-weight:500}
+textarea.inp-area{
+  width:100%;min-height:60px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;
+  background:#fff;outline:none;font-size:15px;box-sizing:border-box;resize:vertical;
+}
+textarea.inp-area:focus{border-color:var(--accent)}
+select.inp{padding:0 10px;cursor:pointer}
 input.inp-num{width:104px;text-align:center;font-variant-numeric:tabular-nums;font-size:16px}
 input.inp-num::-webkit-inner-spin-button,input.inp-num::-webkit-outer-spin-button{height:30px;opacity:.55}
 
