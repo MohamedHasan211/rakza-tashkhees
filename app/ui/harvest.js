@@ -57,7 +57,7 @@ window.RakzaHarvest = (function () {
   }
 
   /* ---------------- الاتجاه ---------------- */
-  var UP_RE = /(زاد|زياده|ارتفع|ارتفاع|أعلى من|اعلي من|أكبر من|اكبر من|أكتر من|اكثر من|أكثر من|بيزيد|increas|higher|more than|grew|rose)/i;
+  var UP_RE = /(زاد|زياده|ارتفع|ارتفاع|أعلى من|اعلي من|أكبر من|اكبر من|أكتر من|اكثر من|أكثر من|بيزيد|increas|higher|more than|grew|rose|improv|gain|boost)/i;
   var DOWN_RE = /(قل|أقل|اقل|انخفض|انخفاض|أصغر من|اصغر من|أقل من|اقل من|بيقل|decreas|lower|less than|fewer|dropped|fell)/i;
   var N_RE = /\bn\s*=\s*[0-9٠-٩]+|\bعدد العينه\b|\bحجم العينه\b|\bsample size\b|\bparticipants\b/i;
   function hasDirection(text) {
@@ -73,9 +73,10 @@ window.RakzaHarvest = (function () {
       .map(function (s) { return s.replace(/\s+/g, ' ').trim(); })
       .filter(function (s) { return s.length >= 40; });
   }
-  /* أقوى جملة فيها رقم ووحدة واتجاه. لو مفيش، بترجع null. */
-  function pickQuote(abstract) {
-    var best = null, bestScore = 0;
+  /* أقوى الجمل اللي فيها رقم ووحدة واتجاه، الأعلى نتيجة الأول (٣ جمل بالكتير).
+     الجملة اللي بتتكلم عن موضوع سؤال عندنا بتاخد نقطتين زيادة. */
+  function quoteCandidates(abstract) {
+    var out = [];
     sentences(abstract).forEach(function (s) {
       if (!digit(s)) return;
       if (!ourUnits(s)) return;
@@ -85,9 +86,20 @@ window.RakzaHarvest = (function () {
       if (unitsIn(s).egp) score += 2;
       if (words(s).length >= 12) score += 1;
       if (words(s).length >= 18) score += 1;
-      if (score > bestScore) { bestScore = score; best = s; }
+      var n = norm(s), kw = false;
+      Object.keys(Q_TERMS).forEach(function (k) {
+        var t = termsOf(k);
+        for (var i = 0; i < t.length; i++) { if (n.indexOf(t[i]) !== -1) { kw = true; return; } }
+      });
+      if (kw) score += 2;
+      if (score >= 5) out.push({ text: s, score: score });
     });
-    return bestScore >= 5 ? best : null;
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out.slice(0, 3).map(function (x) { return x.text; });
+  }
+  function pickQuote(abstract) {
+    var c = quoteCandidates(abstract);
+    return c.length ? c[0] : null;
   }
 
   /* الرقم والوحدة من جملة. بناخد آخر رقم بوحدة في الجملة (النتيجة، مش نقطة البداية):
@@ -221,13 +233,99 @@ window.RakzaHarvest = (function () {
     return { verdict: 'pass', gateId: 0, gate: 'عدّت البوابات ١–٩', reason: 'عدّت البوابات التسعة.' };
   }
 
+  /* ---------------- تركيب الرقم على سؤال موجود ----------------
+     بنقرا مدى كل اختيار من نصه (٢٥–٥٠٪، أقل من ٢٥٪، أكثر من ٥٠٪، ٣٠–٦٠ يوم، ٢٠ ألف)،
+     وبندور على الاختيار اللي الرقم واقع جواه. لو مفيش ولا اختيار واحد، مفيش تركيب. */
+  function toNum(s) {
+    var t = toAscii(String(s || '')).replace(/[^0-9.,]/g, '');
+    if (!t) return null;
+    t = t.replace(/,/g, '');
+    var n = Number(t);
+    return isNaN(n) ? null : n;
+  }
+  function parseRange(text) {
+    var t = norm(text);
+    var pct = /%|٪|في الميه|في المية|percent/.test(t);
+    var lo = null, hi = null, open = false;
+    var nums = [];
+    var re = /[0-9][0-9.,]*/g, m;
+    var ascii = toAscii(t);
+    while ((m = re.exec(ascii)) !== null) { var n = toNum(m[0]); if (n !== null) nums.push(n); }
+    if (!nums.length) return null;
+    /* مدى: رقمين */
+    if (nums.length >= 2) { lo = Math.min(nums[0], nums[1]); hi = Math.max(nums[0], nums[1]); }
+    else if (/(اقل من|أقل من|تحت|less than|under|below)/.test(t)) { hi = nums[0]; lo = 0; }
+    else if (/(اكتر من|اكثر من|اكبر من|فوق|اعلي من|أعلى من|more than|over|above)/.test(t)) { lo = nums[0]; hi = null; open = true; }
+    else { lo = nums[0]; hi = nums[0]; }
+    return { lo: lo, hi: hi, open: open, pct: pct };
+  }
+  /* كلمات كل سؤال رقمي: الرقم ما يتنسبش لسؤال إلا لو جملته نفسها بتتكلم عن موضوعه.
+     من غير ده، أي نسبة في أي ورقة بتقع في «هامش الربح» و«أكبر عميل» مع بعض. */
+  var Q_TERMS = {
+    q_proc_win: ['win rate', 'win-rate', 'close rate', 'closing rate', 'conversion rate', 'conversion rates', 'closure rate', 'معدل الفوز', 'نسبه الاغلاق', 'نسبة الإغلاق', 'معدل التحويل'],
+    q_team_turnover: ['turnover', 'attrition', 'employee churn', 'staff churn', 'resignation', 'دوران', 'استقاله', 'استقالة'],
+    q_proc_cycle: ['sales cycle', 'cycle time', 'cycle length', 'time to close', 'days to close', 'deal cycle', 'مده الصفقه', 'مدة الصفقة', 'دوره البيع', 'دورة البيع'],
+    q_proc_followup_when: ['follow-up', 'followup', 'follow up', 'response time', 'reply time', 'time to respond', 'متابعه', 'متابعة', 'وقت الرد'],
+    q_money_margin: ['gross margin', 'profit margin', 'margin percentage', 'هامش', 'هامش الربح'],
+    q_buyer_concentration: ['concentration', 'largest customer', 'top customer', 'largest client', 'top client', 'customer dependence', 'revenue dependence', 'تركيز', 'اكبر عميل', 'أكبر عميل'],
+    q_team_count: ['salespeople', 'sales reps', 'sales representatives', 'team size', 'headcount', 'مندوبين', 'عدد الفريق'],
+    q_money_target: ['growth target', 'revenue target', 'sales target', 'هدف', 'نمو المبيعات']
+  };
+  function termsOf(qid) {
+    var t = Q_TERMS[qid] || [];
+    return t.map(function (x) { return norm(x); });
+  }
+  /* بيرجّع {qid, condition, dim} أو null.
+     لازم (١) جملة الرقم تتكلم عن موضوع السؤال، (٢) الاختيار اللي بيغطي الرقم يكون واحد بس. */
+  function mapToQuestion(num, unit, questions, context) {
+    if (num === null || num === undefined) return null;
+    var ctx = context === undefined || context === null ? null : norm(context);
+    var wantPct = unit === '%';
+    var hits = [];
+    (questions || []).forEach(function (q) {
+      var terms = termsOf(q.id);
+      if (ctx !== null) {
+        if (!terms.length) return;
+        var said = false;
+        for (var i = 0; i < terms.length; i++) { if (ctx.indexOf(terms[i]) !== -1) { said = true; break; } }
+        if (!said) return;
+      }
+      (q.options || []).forEach(function (opt) {
+        var r = parseRange(opt);
+        if (!r) return;
+        if (wantPct !== r.pct) return;
+        var inside = r.open ? num >= r.lo : (num >= r.lo && num <= r.hi);
+        if (inside) hits.push({ qid: q.id, condition: String(opt), dim: q.dim || '' });
+      });
+    });
+    if (hits.length !== 1) return null;
+    return hits[0];
+  }
+
+  /* بيرجّع السؤال الوحيد اللي جملة الرقم بتتكلم عن موضوعه، حتى لو الرقم مش واقع في اختيار من اختياراته.
+     ده مش قبول: البوابة ٥ هي اللي بتحوّله لطابور مراجعة، عشان محمد يشوفه ويقرر بنفسه. */
+  function mapToDimension(num, unit, questions, context) {
+    if (num === null || num === undefined) return null;
+    var ctx = norm(context);
+    var hits = [];
+    (questions || []).forEach(function (q) {
+      var terms = termsOf(q.id);
+      if (!terms.length) return;
+      for (var i = 0; i < terms.length; i++) {
+        if (ctx.indexOf(terms[i]) !== -1) { hits.push({ qid: q.id, dim: q.dim || '', condition: '' }); return; }
+      }
+    });
+    if (hits.length !== 1) return null;
+    return hits[0];
+  }
+
   /* ---------------- المخزن ---------------- */
   function defaultSources() {
     return [
       { id: 'openalex', name: 'OpenAlex', url: 'https://api.openalex.org/works', on: false, count: 0, lastAt: null },
       { id: 'crossref', name: 'Crossref', url: 'https://api.crossref.org/works', on: false, count: 0, lastAt: null },
       { id: 'pubmed', name: 'PubMed', url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils', on: false, count: 0, lastAt: null },
-      { id: 'arxiv', name: 'arXiv', url: 'http://export.arxiv.org/api/query', on: false, count: 0, lastAt: null }
+      { id: 'arxiv', name: 'arXiv', url: 'https://export.arxiv.org/api/query', on: false, count: 0, lastAt: null }
     ];
   }
   function emptyStore() {
@@ -426,6 +524,7 @@ window.RakzaHarvest = (function () {
     sentences: sentences, pickQuote: pickQuote, numberIn: numberIn,
     sourceId: sourceId, sourceOk: sourceOk, quoteIsVerbatim: quoteIsVerbatim, quoteHasNumber: quoteHasNumber,
     questionFits: questionFits, similar: similar, gate: gate,
+    parseRange: parseRange, mapToQuestion: mapToQuestion, mapToDimension: mapToDimension, quoteCandidates: quoteCandidates,
     emptyStore: emptyStore, normaliseStore: normaliseStore, defaultSources: defaultSources,
     dayKey: dayKey, usedToday: usedToday, dimUsedToday: dimUsedToday,
     fingerprint: fingerprint, isDuplicate: isDuplicate,
