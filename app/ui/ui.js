@@ -30,6 +30,7 @@
         else if (k === 'class') node.className = v;
         else if (k === 'dataset') { Object.keys(v).forEach(function (dk) { node.dataset[dk] = v[dk]; }); }
         else if (k === 'style') node.setAttribute('style', v);
+        else if (k === 'value' && (tag === 'textarea' || tag === 'input' || tag === 'select')) node.value = v;
         else if (k.indexOf('on') === 0 && typeof v === 'function') node.addEventListener(k.slice(2), v);
         else node.setAttribute(k, v === true ? '' : v);
       });
@@ -143,6 +144,16 @@
         field: s.definition.field || '', experience: s.definition.experience || '',
         daily: s.definition.daily || '', size: s.definition.size || '', buyer: s.definition.buyer || '',
         evidence: s.definition.evidence || {}
+      };
+    }
+    /* شاشة «البداية» بتخزن في state.design: اسم العميل، الرسالة المولّدة، ونص رد العميل.
+       قبل كده كانت بتضيع مع أول حفظ، فالصندوق بيرجع فاضي بعد أي إعادة رسم. */
+    if (s.design && typeof s.design === 'object') {
+      out.design = {
+        text: s.design.text || '', clientName: s.design.clientName || '',
+        beginMsg: s.design.beginMsg || '', beginFrom: s.design.beginFrom || '',
+        senderGender: s.design.senderGender || '', clientGender: s.design.clientGender || '',
+        type: s.design.type || '', learner: s.design.learner !== false
       };
     }
     if (Array.isArray(s.library) && s.library.length) out.library = s.library;
@@ -3426,6 +3437,7 @@
       el('button', { class: 'btn', type: 'button', onclick: function () { view = 'result'; render(); } }, [document.createTextNode('رجوع للتحليل')])
     ]));
     s.appendChild(page);
+    s.appendChild(planFileCard(rec, R, mergedAnswers));
 
     var bar = el('div', { class: 'stepbar' });
     bar.appendChild(el('button', { class: 'big-btn', type: 'button', onclick: function () {
@@ -3444,6 +3456,69 @@
     ]));
     s.appendChild(bar);
     mainEl.appendChild(s);
+  }
+
+
+  /* ---------------- ملف التدريب: المخرج اللي بيتسلّم ---------------- */
+  function planSettings() {
+    var pm = (appSettings && appSettings.planMoney) || {};
+    return { money: pm };
+  }
+
+  function planFileCard(rec, R, answers) {
+    var PF = window.RakzaPlanFile;
+    if (!PF) return el('div');
+    var pf = PF.build(R, answers || {}, { settings: planSettings(), at: nowISO() });
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'ملف التدريب' }),
+      el('p', { class: 'hint', text: 'ده اللي بيتسلّم للعميل. التقرير ملحق داخلي. كل رقم هنا محسوب بالكود، والملف بيعدّي على فئة «تصميم التدريب» في المكتبة قبل ما يتكتب.' })
+    ]);
+
+    var sp = pf.diagnosis.trainerSpec;
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'التشخيص اللي بيتكتب منه التدريب' }),
+      el('div', { text: 'الساعات الفاضية في الأسبوع: ' + pf.diagnosis.freeHoursWeek.label }),
+      el('div', { text: 'الحالة المطلوب الوصول لها: ' + pf.diagnosis.requiredState.text }),
+      el('div', { text: 'المدرب المطلوب: ' + (sp.specialty.join('، ') || 'مش محدد') + ' · طبع ' + sp.temperament.kind + ' · جنس ' + sp.gender.value + ' · أقصى سعر ساعة ' + PF.money(sp.maxHourlyRate) + ' جنيه' })
+    ]));
+
+    pf.tracks.forEach(function (t) {
+      var box = el('div', { class: 'card', style: 'margin-top:10px;background:#fafafa', 'data-no-i18n': '1' }, [
+        el('h2', { text: t.name }),
+        el('div', { text: PF.dtxt(t.days) + ' مكثفة × ' + PF.htxt(t.hoursPerDay) + ' في اليوم · البريك ' + PF.arN(t.breakMinutes) + ' دقيقة مش محسوب · إجمالي ' + PF.htxt(t.totalHours) + ' (' + PF.htxt(t.intensiveHours) + ' مكثفة + ' + PF.htxt(t.followUp.hours) + ' متابعة)' }),
+        el('div', { text: 'نظري ' + PF.arN(t.theoryPct) + '٪ · عملي ' + PF.arN(t.practicePct) + '٪ · متابعة ' + PF.wtxt(t.followUp.weeks) + '، جلسة ' + PF.arN(t.followUp.minutesPerSession) + ' دقيقة' }),
+        el('div', { style: 'margin-top:6px', text: 'الحالة النهائية: ' + t.state.map(function (x) { return x.text; }).join(' · ') })
+      ]);
+      var moneyLine = (t.price === null)
+        ? 'السعر متوقف — سعر الساعة مش متحدد (التسعير محمّد هيقرره)'
+        : ('السعر ' + PF.money(t.price) + ' جنيه · سقف ساعة المدرب ' + (t.trainerMaxRate === null ? 'مش متحدد' : PF.money(t.trainerMaxRate)) + ' · هامش إجمالي ' + PF.money(t.margin) + ' جنيه (' + PF.arN(t.marginPct) + '٪)');
+      box.appendChild(el('div', { style: 'margin-top:6px;font-weight:600', text: moneyLine }));
+      box.appendChild(el('div', { class: 'hint', text: pf.money.note }));
+      var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        var html = PF.toHtml(pf, { clientName: rec.name || '', trackId: t.id });
+        api.reportPdf(html, 'rakza-training-' + (rec.name || 'client') + '-' + t.id).then(function (r) {
+          if (r && r.ok) toast('اتحفظ: ' + r.path); else toast('مش قادر أحفظ PDF');
+        });
+      } }, [document.createTextNode('احفظ المسار PDF')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(PF.trackText(t, pf), '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ TXT')]));
+      box.appendChild(bar);
+      card.appendChild(box);
+    });
+
+    var g = pf.design;
+    var gateLine = pf.deliverable
+      ? 'قابل للتسليم: عدّى فئة تصميم التدريب (' + ar((g && g.applied || []).length) + ' قاعدة اتطبقت).'
+      : 'مش قابل للتسليم: ' + ar((g && g.violations || []).length) + ' مخالفة تصميم.';
+    var gateCard = el('div', { class: 'qhelp', 'data-no-i18n': '1', style: 'margin-top:10px' }, [
+      el('div', { class: 'qhelp-head', text: 'فئة تصميم التدريب' }),
+      el('div', { text: gateLine })
+    ]);
+    ((g && g.violations) || []).forEach(function (v) { gateCard.appendChild(el('div', { text: 'مخالفة: ' + v.text + ' — ' + (v.rules || []).join('، ') })); });
+    card.appendChild(gateCard);
+    return card;
   }
 
   /* ---------------- الإعدادات ---------------- */
@@ -3981,6 +4056,68 @@
     }).catch(function () { llmBusy = false; llmProgress = 0; toast('التنزيل مكملش'); render(); });
   }
 
+
+  /* ---------------- فئة تصميم التدريب في المكتبة ---------------- */
+  function designCard() {
+    var D = window.RakzaDesign;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'تصميم التدريب' })]);
+    if (!D) { card.appendChild(el('p', { class: 'hint', text: 'الفئة مش محمّلة.' })); return card; }
+    var g = D.gate();
+    card.appendChild(el('p', { class: 'hint', text: 'على أي أساس بيتصمم التدريب: قواعد محمّد نفسه الأول، وبعدها قواعد العلم. كل قاعدة بمصدرها، والبوابة بترفض اللي مالوش مصدرين مستقلين. أي ملف تدريب بيتولّد بيعدّي من هنا قبل ما يتكتب.' }));
+    var pills = el('div', { class: 'pills', style: 'margin-top:6px' });
+    pills.appendChild(el('span', { class: 'pill', text: 'مقبولة: ' + ar(g.accepted.length) }));
+    pills.appendChild(el('span', { class: 'pill', text: 'مرفوضة: ' + ar(g.rejected.length) }));
+    pills.appendChild(el('span', { class: 'pill', text: 'قواعد محمّد: ' + ar(D.OWNER_RULES.length) }));
+    card.appendChild(pills);
+
+    var owner = el('div', { style: 'margin-top:12px' });
+    owner.appendChild(el('div', { class: 'qhelp-head', text: 'قواعد محمّد (فويس ٩٠٨٩٤١٠٠) — دي بتتقدم على أي مصدر خارجي' }));
+    function ruleRow(r, i) {
+      var off = D.offList().indexOf(r.id) >= 0;
+      var row = el('div', { style: 'margin-top:6px;font-size:13px;display:flex;gap:8px;align-items:flex-start' }, [
+        el('div', { style: 'flex:1', text: (i ? ar(i) + '. ' : '') + r.rule + ' — بتحكم: ' + (D.govAr ? D.govAr(r.governs) : (r.governs || []).join('، ')) + (off ? ' (متشالة)' : '') }),
+        el('button', {
+          class: 'btn', type: 'button', style: 'padding:2px 8px;font-size:12px',
+          onclick: function () {
+            var cur = D.offList();
+            var k = cur.indexOf(r.id);
+            if (k >= 0) cur.splice(k, 1); else cur.push(r.id);
+            D.setOff(cur);
+            toast(k >= 0 ? 'رجّعت القاعدة' : 'شلت القاعدة — مش هتحكم في أي ملف تدريب');
+            render();
+          }
+        }, [document.createTextNode(off ? 'رجّعها' : 'شيلها')])
+      ]);
+      return row;
+    }
+    D.OWNER_RULES.forEach(function (r, i) { owner.appendChild(ruleRow(r, i + 1)); });
+    card.appendChild(owner);
+
+    var sci = el('div', { style: 'margin-top:12px' });
+    sci.appendChild(el('div', { class: 'qhelp-head', text: 'قواعد العلم — كل واحدة بمصدرين مستقلين على الأقل' }));
+    g.accepted.filter(function (r) { return r.kind === 'science'; }).forEach(function (r) {
+      var srcTxt = r.sources.map(function (s) { return s.a + ' (' + ar(s.y) + ')'; }).join(' · ');
+      var row = el('div', { style: 'margin-top:6px' }, [ruleRow(r, 0)]);
+      row.appendChild(el('div', { class: 'hint', text: 'المصادر: ' + srcTxt }));
+      sci.appendChild(row);
+    });
+    ((g && g.candidates) || []).forEach(function (c) {
+      sci.appendChild(el('div', { style: 'margin-top:8px;font-size:13px', text: 'مرشح (مش قاعدة): ' + c.rule + ' — ' + c.why }));
+    });
+    card.appendChild(sci);
+
+    if (g.rejected.length) {
+      var rej = el('div', { style: 'margin-top:12px' });
+      rej.appendChild(el('div', { class: 'qhelp-head', text: 'مرفوضة من البوابة (متسجلة، مش مخفية)' }));
+      g.rejected.forEach(function (r) {
+        var rule = D.SCIENCE_RULES.filter(function (x) { return x.id === r.id; })[0] || D.OWNER_RULES.filter(function (x) { return x.id === r.id; })[0] || {};
+        rej.appendChild(el('div', { style: 'margin-top:6px;font-size:13px', text: (rule.rule || r.id) + ' — السبب: ' + (r.why || []).join('؛ ') }));
+      });
+      card.appendChild(rej);
+    }
+    return card;
+  }
+
   function screenLibrary() {
     var store = harvestStore();
     var st = Hv.stats(store, nowISO());
@@ -4001,6 +4138,7 @@
     pills.appendChild(el('span', { class: 'pill', text: 'النهاردة: ' + ar(st.today) + ' من ' + ar(st.ceiling) }));
     stat.appendChild(pills);
     s.appendChild(stat);
+    s.appendChild(designCard());
 
     var sw = el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'المفاتيح' }),
@@ -4296,6 +4434,20 @@
       ]);
       modelCard.appendChild(row);
     });
+    /* لغة التفريغ مثبتة، مش auto: على التسجيلات القصيرة الموديل بيخمّن وبيطلع كلام بلغة تانية */
+    var curLang = (appSettings.whisperLang === 'en') ? 'en' : 'ar';
+    modelCard.appendChild(el('div', { class: 'stepbar', style: 'margin-top:10px' }, [
+      el('span', { class: 'tag', text: 'لغة التفريغ' }),
+      el('button', {
+        class: 'pill' + (curLang === 'ar' ? ' on' : ''), type: 'button',
+        onclick: function () { appSettings.whisperLang = 'ar'; api.setSettings({ whisperLang: 'ar' }); toast('اللغة عربي'); render(); }
+      }, [document.createTextNode('عربي')]),
+      el('button', {
+        class: 'pill' + (curLang === 'en' ? ' on' : ''), type: 'button',
+        onclick: function () { appSettings.whisperLang = 'en'; api.setSettings({ whisperLang: 'en' }); toast('اللغة إنجليزي'); render(); }
+      }, [document.createTextNode('إنجليزي')])
+    ]));
+    modelCard.appendChild(el('p', { class: 'hint', text: 'اللغة مثبتة مش تلقائية. لو النص رجع بلغة تانية (زي ما حصل: ٤ ثواني عربي طلعت هندي) البرنامج بيرفضه ويقول «مش واضح» بدل ما يحفظه.' }));
     s.appendChild(modelCard);
 
     var dataCard = el('div', { class: 'card' }, [
@@ -4317,6 +4469,45 @@
       el('h2', { text: 'عن البرنامج' }),
       el('p', { class: 'hint', text: 'راكزا — المرحلة الأولى من التشخيص. الفورم اختيارات ومقاييس، والمكتبة مبنية على مصادر مذكورة جوه البرنامج. مفيش أي ذكاء اصطناعي على النت.' })
     ]));
+
+    /* تسعير ملف التدريب: الأرقام اللي الآلة بتحسب بيها. دي قيم مبدئية، والتسعير النهائي محمّد هيقرره. */
+    var pm = (appSettings.planMoney = appSettings.planMoney || {});
+    var moneyCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'تسعير ملف التدريب' }),
+      el('p', { class: 'hint', text: 'قيمة مبدئية — التسعير النهائي لسه محمّد هيقرره. البرنامج بيحسب: ساعات التدريب × سعر الساعة = السعر، وسقف ساعة المدرب بيحدد الهامش.' })
+    ]);
+    /* الخانة فاضية لحد ما محمّد يكتب. الرقم اللي في التلميح مثال، مش قيمة محفوظة ولا قرار. */
+    function moneyRow(label, key, hint) {
+      moneyCard.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('span', { class: 'tag', text: label }),
+        el('input', {
+          type: 'number', value: (pm[key] === undefined || pm[key] === null ? '' : pm[key]),
+          placeholder: 'مثال: ' + hint, style: 'width:110px',
+          onchange: function (e) {
+            var v = Number(e.target.value);
+            if (!e.target.value || !(v > 0)) { delete pm[key]; } else { pm[key] = v; }
+            api.setSettings({ planMoney: pm });
+            toast(pm.traineeHour ? 'اتحفظ — الحساب شغال بالأرقام دي' : 'اتحفظ — الحساب متوقف لحد ما تكتب سعر الساعة');
+            render();
+          }
+        })
+      ]));
+    }
+    moneyRow('سعر ساعة المتدرب (جنيه)', 'traineeHour', '…');
+    moneyRow('سقف ساعة المدرب (جنيه)', 'trainerCap', '…');
+    moneyCard.appendChild(el('p', { class: 'hint', text: pm.traineeHour ? 'الحساب شغال بالأرقام اللي كتبتها. أي تعديل بيمشي على الملف الجديد.' : 'الحساب متوقف: مفيش سعر ساعة متحدد، فالسعر والهامش مش بيتحسبوا ولا بيظهروا.' }));
+    moneyCard.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('span', { class: 'tag', text: 'طريقة الهامش' }),
+      el('button', {
+        class: 'pill' + ((pm.mode || 'fixed') === 'fixed' ? ' on' : ''), type: 'button',
+        onclick: function () { pm.mode = 'fixed'; api.setSettings({ planMoney: pm }); render(); }
+      }, [document.createTextNode('الفرق (السعر − سقف المدرب)')]),
+      el('button', {
+        class: 'pill' + (pm.mode === 'half' ? ' on' : ''), type: 'button',
+        onclick: function () { pm.mode = 'half'; api.setSettings({ planMoney: pm }); render(); }
+      }, [document.createTextNode('٥٠ / ٥٠')])
+    ]));
+    s.appendChild(moneyCard);
 
     mainEl.appendChild(s);
   }
