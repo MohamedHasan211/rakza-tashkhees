@@ -82,7 +82,7 @@ jobs:
           # ffmpeg/ffprobe بينزلوا وقت البناء بس وبيتحطوا في الحزمة — مفيش أي تنزيل وقت التشغيل
           # بيلد LGPL (من غير x264) عشان التوزيع، والبصمة بتتحقق من نفس النسخة
           $name = 'ffmpeg-master-latest-win64-lgpl.zip'
-          $base = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest'
+          $base = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest'
           $zip = Join-Path $env:RUNNER_TEMP $name
           $shaFile = Join-Path $env:RUNNER_TEMP 'ffmpeg-checksums.sha256'
           Invoke-WebRequest -Uri "$base/$name" -OutFile $zip -UseBasicParsing
@@ -102,7 +102,9 @@ jobs:
           Copy-Item $exe.FullName vendor/ffmpeg/ffmpeg.exe -Force
           Copy-Item $probe.FullName vendor/ffmpeg/ffprobe.exe -Force
           & vendor/ffmpeg/ffmpeg.exe -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg -version failed' }
           & vendor/ffmpeg/ffprobe.exe -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw 'ffprobe -version failed' }
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
 
       - name: Assemble the app folder
