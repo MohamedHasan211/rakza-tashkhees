@@ -17,7 +17,8 @@ window.RakzaPlanFile = (function () {
       mode: 'fixed',         /* fixed = الهامش = الفرق | half = ٥٠/٥٠ */
       confirmed: false
     },
-    trainerRates: { offer: 600, process: 600, team: 600, money: 500, buyer: 600, problem: 600 },
+    /* أسعار ساعة المدرب لكل تخصص: مفيش رقم من عندنا. محمّد هو اللي يكتبها. */
+    trainerRates: { offer: null, process: null, team: null, money: null, buyer: null, problem: null },
     breakMinutes: 15,
     hoursPerDay: 2.5,
     theoryPct: 25,
@@ -326,7 +327,7 @@ window.RakzaPlanFile = (function () {
         confirmed: moneyCfg.confirmed,
         note: rate === null ? 'مفيش سعر متحدد — التسعير محمّد هيقرره، والبرنامج بيقف لحد ما يكتبه.' : DEFAULTS.notes.money
       },
-      guarantee: S.guarantee,
+      guarantee: { what: S.guarantee.what, retake: S.guarantee.retake, singleCase: S.guarantee.singleCase, switchTrainer: S.guarantee.switchTrainer, refund: S.guarantee.refund, confirmed: S.guarantee.confirmed === true },
       warnings: warnings,
       notes: notes,
       initial: S.initial
@@ -369,8 +370,11 @@ window.RakzaPlanFile = (function () {
     out.push('شروطك:');
     track.conditions.forEach(function (c) { out.push('- ' + c); });
     out.push('');
-    out.push('الضمانة:');
-    out.push('- ' + track.guarantee.what);
+    /* الضمانة: مابتطلعش للعميل غير لما محمّد يأكد سياستها بنفسه */
+    if (internal || (pf && pf.guarantee && pf.guarantee.confirmed === true)) {
+      out.push('الضمانة:');
+      out.push('- ' + track.guarantee.what);
+    }
     if (internal) {
       out.push('- ' + track.guarantee.retake);
       out.push('- ' + track.guarantee.singleCase);
@@ -378,9 +382,6 @@ window.RakzaPlanFile = (function () {
       out.push('حق تغيير المدرب: ' + track.guarantee.switchTrainer);
       out.push('');
       out.push('السعر: ' + (track.price === null ? 'متوقف — سعر الساعة مش متحدد' : money(track.price) + ' جنيه (معاينة داخلية — مش سعر متقرر).'));
-    } else {
-      out.push('');
-      out.push('السعر: يُحدد بعد المراجعة.');
     }
     return out.join('\n');
   }
@@ -446,13 +447,13 @@ window.RakzaPlanFile = (function () {
       parts.push('<h3>شروطك</h3><ul>');
       t.conditions.forEach(function (c) { parts.push('<li>' + esc(c) + '</li>'); });
       parts.push('</ul>');
-      parts.push('<h3>الضمانة</h3><ul><li>' + esc(t.guarantee.what) + '</li>' + (internal ? '<li>' + esc(t.guarantee.retake) + '</li><li>' + esc(t.guarantee.singleCase) + '</li>' : '') + '</ul>');
+      if (internal || (pf.guarantee && pf.guarantee.confirmed === true)) {
+        parts.push('<h3>الضمانة</h3><ul><li>' + esc(t.guarantee.what) + '</li>' + (internal ? '<li>' + esc(t.guarantee.retake) + '</li><li>' + esc(t.guarantee.singleCase) + '</li>' : '') + '</ul>');
+      }
       if (internal) {
         parts.push('<h3>حق تغيير المدرب</h3><p style="font-size:13px">' + esc(t.guarantee.switchTrainer) + '</p>');
         parts.push('<div class="money">السعر: ' + esc(t.price === null ? 'متوقف — سعر الساعة مش متحدد' : money(t.price) + ' جنيه (معاينة داخلية — مش سعر متقرر)') + '</div>');
         if (t.margin !== null) parts.push('<div class="meta">هامش إجمالي: ' + esc(money(t.margin)) + ' جنيه — قبل وقتك والتسويق والضمانة، مش مكسب</div>');
-      } else {
-        parts.push('<div class="money">السعر: يُحدد بعد المراجعة</div>');
       }
     });
     parts.push('</body></html>');
