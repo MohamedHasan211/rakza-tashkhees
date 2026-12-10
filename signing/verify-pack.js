@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const PUB_B64 = 'MCowBQYDK2VwAyEAxpSg/+FCmwPAne3I/kaD/SOAWlcvwIlqGaiWM1yIyGE=';
+const PUB_B64 = 'MCowBQYDK2VwAyEARO+NzCcvPTS+LcDPGfJclCmUcOP6RE5Mu6yhnpFdBXc=';
 const root = path.resolve(__dirname, '..');
 const rulesPath = path.join(root, 'ui', 'rules.js');
 const manPath = path.join(root, 'ui', 'pack.json');
