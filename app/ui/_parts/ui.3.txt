@@ -1,0 +1,1556 @@
+  function screenResult() {
+    var rec = current();
+    var baCard = rec ? beforeAfterCard(rec) : null;
+    var s = el('div', { class: 'screen' });
+    s.appendChild(purposeLine('result'));
+    s.appendChild(stepTimeLine('result'));
+    if (!rec) {
+      s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'مفيش عميل مفتوح' })]));
+      mainEl.appendChild(s);
+      return;
+    }
+    /* الحزمة لازم تكون موقّعة وسليمة قبل أي حكم */
+    if (packInfo && packInfo.current && packInfo.current.version && !packInfo.current.ok) {
+      var blocked = el('div', { class: 'screen' });
+      blocked.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التحليل موقوف: مكتبة القواعد مش مطابقة لتوقيعها' }),
+        el('p', { class: 'hint', text: 'ملف المكتبة اتغيّر بعد ما اتوقّع، فالبرنامج مش هيطلع منه حكم. الإصدار ' + packInfo.current.version + ' · ' + (packInfo.current.hashOk ? 'التوقيع مش مطابق' : 'البصمة مش مطابقة') + '. من الإعدادات ترجع لنسخة محفوظة، أو تنزّل النسخة الأصلية تاني.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('افتح الإعدادات')])
+      ]));
+      mainEl.appendChild(blocked);
+      return;
+    }
+
+    var a = Engine.analyzeClient(rec, template());
+    /* الأحكام بتيجي من مكتبة القواعد (RakzaRules.analyze) مش من analyzeClient.
+       مفيش حكم = مفيش تحليل: الشاشة بتقول الناقص بدل ما ترسم نتيجة فاضية. */
+    var Rg = analysisOf(rec);
+    if (!(Rg && (Rg.verdicts || []).length)) {
+      var noRes = el('div', { class: 'screen' });
+      noRes.appendChild(purposeLine('result'));
+      noRes.appendChild(el('div', { class: 'card', 'data-no-i18n': '1', 'data-guard': 'result' }, [
+        el('h2', { text: 'التحليل مش جاهز — مفيش حكم واحد' }),
+        el('p', { class: 'hint', text: 'مفيش قاعدة واحدة اشتغلت من الإجابات المتسجلة. اتجاوب ' + ar(a.requiredDone) + ' من ' + ar(a.requiredTotal) + ' سؤال مطلوب، و' + ar(a.flags.length) + ' إشارة طلعت من إجاباته.' }),
+        el('p', { class: 'hint', text: a.requiredDone
+          ? 'الإجابات اللي متسجلة مش من الأسئلة اللي عليها قواعد. رجع للإجابات وكمّل الأسئلة اللي مكتبة القواعد بتحكم عليها.'
+          : 'مفيش إجابات متسجلة لسه. املا الفورم الأول.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'answers'; render(); } }, [document.createTextNode('رجوع للإجابات')])
+      ]));
+      mainEl.appendChild(noRes);
+      return;
+    }
+    var stage2 = Engine.designStage2(rec, template());
+    var all = Engine.analyzeAll(state.clients, template());
+
+    if (baCard) s.appendChild(baCard);
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: rec.name || 'بدون اسم' }),
+        el('div', { class: 'sub', text: typeName(rec.type) + ' · آخر تحديث ' + fmtDate(rec.updatedAt) })
+      ]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'answers'; render(); } }, [document.createTextNode('رجوع للإجابات')])
+    ]));
+
+    s.appendChild(el('div', { class: 'stats' }, [
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(a.completion) + '٪' }), el('div', { class: 'l', text: 'إكمال الفورم' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(a.flags.length) }), el('div', { class: 'l', text: 'إشارات' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(all.count) }), el('div', { class: 'l', text: 'عملاء على الجهاز' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(all.averageCompletion) + '٪' }), el('div', { class: 'l', text: 'متوسط إكمال الكل' })])
+    ]));
+
+    s.appendChild(el('div', { class: 'card' }, [
+      el('h2', { text: 'الإشارات' }),
+      el('p', { class: 'hint', text: 'كل إشارة طالعة من إجابة محددة في الفورم.' }),
+      a.flags.length
+        ? el('ul', { class: 'flags' }, a.flags.map(function (f) {
+          var src = f.from && f.from.value ? (' — من إجابتك: «' + f.from.value + '»') : '';
+          return el('li', { class: 'sev-' + f.sev, text: f.text + src });
+        }))
+        : el('p', { class: 'hint', text: 'مفيش إشارات واضحة.' })
+    ]));
+
+    /* التشخيص بالقواعد: كل حكم من قاعدة مكتوبة بمصدرها */
+    var R = null;
+    if (window.RakzaRules) {
+      var qText = {};
+      (template().sections || []).forEach(function (sec) {
+        (sec.questions || []).forEach(function (q) { qText[q.id] = q.q; });
+      });
+      R = RakzaRules.analyze(rec.answers, { at: nowISO() });
+      var Ares = analysesOf(rec);
+      if (Ares) s.appendChild(analysesCard(rec, Ares));
+      s.appendChild(synthesisCard(R));
+      s.appendChild(roastCard(rec, R, Ares));
+      var rcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التشخيص بالقواعد' }),
+        el('p', { class: 'hint', text: 'مكتبة القواعد ' + R.version + ' · ' + R.packDate + ' · ' + ar(R.rulesTotal) + ' قاعدة. كل حكم جنبه القاعدة اللي شغلتها، والإجابة اللي اتبنى عليها، ومصدرها.' })
+      ]);
+      if (R.verdicts.length) {
+        R.verdicts.slice(0, 4).forEach(function (v) {
+          var box = el('div', { class: 'rule-verdict' });
+          box.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: v.name }),
+            el('span', { class: 'rv-signal', text: v.headline })
+          ]));
+          box.appendChild(el('div', { class: 'rv-why', text: v.why }));
+          (v.evidence || []).forEach(function (e) {
+            box.appendChild(el('div', { class: 'rv-ev' }, [
+              el('span', { class: 'rv-q', text: qText[e.q] || e.q }),
+              el('span', { class: 'rv-a', text: String(e.value) })
+            ]));
+          });
+          box.appendChild(el('div', { class: 'rv-src', text: verdictSourceLine(v) }));
+          rcard.appendChild(box);
+        });
+      } else {
+        rcard.appendChild(el('p', { class: 'hint', text: 'مفيش قاعدة اشتغلت على الإجابات دي، فالتحليل مش بيطلع حكم.' }));
+      }
+      if (R.conflicts.length) {
+        rcard.appendChild(el('h3', { class: 'rv-h3', text: 'تناقضات بتوقف الحكم' }));
+        rcard.appendChild(el('ul', { class: 'flags' }, R.conflicts.map(function (c) {
+          var vals = (c.evidence || []).map(function (e) { return '«' + String(e.value) + '»'; }).join(' و');
+          return el('li', { class: 'sev-3', text: c.text + (vals ? ' — من إجابتك: ' + vals : '') });
+        })));
+      }
+      if (R.confirms.length) {
+        var cf = el('ul', { class: 'flags' });
+        R.confirms.forEach(function (c) {
+          var vals = (c.evidence || []).map(function (e) { return '«' + String(e.value) + '»'; }).join(' و');
+          cf.appendChild(el('li', { text: 'تأكيد: ' + c.text + (vals ? ' — من إجابتك: ' + vals : '') }));
+        });
+        rcard.appendChild(cf);
+      }
+      if (R.gaps.answeredWithoutRule.length || R.gaps.dimsWithoutEvidence.length) {
+        rcard.appendChild(el('h3', { class: 'rv-h3', text: 'مفيش قاعدة لهذا' }));
+        if (R.gaps.dimsWithoutEvidence.length) {
+          rcard.appendChild(el('p', { class: 'hint', text: 'محاور من غير دليل: ' + R.gaps.dimsWithoutEvidence.join('، ') }));
+        }
+        if (R.gaps.answeredWithoutRule.length) {
+          rcard.appendChild(el('p', { class: 'hint', text: 'أسئلة اتجاوبت ومفيش لها قاعدة: ' + ar(R.gaps.answeredWithoutRule.length) + ' سؤال' }));
+        }
+      }
+      s.appendChild(rcard);
+
+      /* خطة التدريب: القالب ومولّد الجلسات من الفراغات اللي طلعت */
+      if (window.RakzaTraining) {
+        var plan = RakzaTraining.buildPlan(R, rec.answers || {}, planOpts(rec));
+        var ctx = plan.ctx || {};
+        var ctxLine = [
+          ctx.raw && ctx.raw.hours ? 'وقت: ' + ctx.raw.hours : 'الوقت مش محدد',
+          'جلسة: ' + (ctx.raw && ctx.raw.session ? ctx.raw.session : RakzaTraining.arN(plan.split.minutes) + ' دقيقة'),
+          ctx.raw && ctx.raw.deadline ? 'موعد: ' + ctx.raw.deadline : 'مفيش موعد محدد',
+          ctx.timeOfDay ? 'وقت اليوم: ' + ctx.timeOfDay : '',
+          ctx.mode ? 'الحضور: ' + ctx.mode : ''
+        ].filter(Boolean).join(' · ');
+
+        var pcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+          el('h2', { text: 'خطة التدريب' }),
+          el('p', { class: 'hint', text: 'بتتحسب من ثلاث مدخلات: الفجوة، والوقت المتاح في الأسبوع، والموعد اللي عايز النتيجة فيه. إجاباته هو اللي بتتحسب، ومش بنفترض حاجة. التدريب أونلاين: مشاركة شاشة، تسجيل الجلسة، والواجب ملف.' }),
+          el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'المدخلات' }),
+            el('span', { class: 'rv-a', text: ctxLine })
+          ]),
+          el('p', { class: 'hint', text: 'الجلسة ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة: ' + RakzaTraining.blocksLine(plan.split) + '.' }),
+          el('p', { class: 'hint', text: 'التمرين ' + RakzaTraining.arN(plan.split.practice) + ' دقيقة (' + RakzaTraining.arN(plan.split.practiceShare) + '٪ من الجلسة) — مش بينزل عن النص، أي كانت المدة.' }),
+          el('p', { class: 'hint', text: 'الخطة: ' + RakzaTraining.sessTxt(plan.sessions.length) + ' × ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة = ' + RakzaTraining.arN(plan.totalMinutes) + ' دقيقة' + (plan.weeksNeeded ? ' ≈ ' + RakzaTraining.weeksTxt(plan.weeksNeeded) + ' بالوقت المتاح' : '') + '.' })
+        ]);
+
+        (plan.tradeoffs || []).forEach(function (t) {
+          var tbox = el('div', { class: 'rule-verdict' });
+          tbox.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: 'تعارض' }),
+            el('span', { class: 'rv-signal', text: t.text })
+          ]));
+          tbox.appendChild(el('div', { class: 'rv-why', text: t.arithmetic }));
+          tbox.appendChild(el('ul', { class: 'flags' }, (t.options || []).map(function (o) {
+            return el('li', { text: o });
+          })));
+          pcard.appendChild(tbox);
+        });
+
+        plan.sessions.forEach(function (ps) {
+          var box = el('div', { class: 'rule-verdict' });
+          box.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: 'جلسة ' + ar(ps.n) }),
+            el('span', { class: 'rv-signal', text: ps.competency })
+          ]));
+          box.appendChild(el('div', { class: 'rv-why', text: ps.why }));
+          box.appendChild(el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'التمرين' }),
+            el('span', { class: 'rv-a', text: ps.drill })
+          ]));
+          box.appendChild(el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'الواجب' }),
+            el('span', { class: 'rv-a', text: ps.homework })
+          ]));
+          if (ps.basis && ps.basis.rules && ps.basis.rules.length) {
+            box.appendChild(el('div', { class: 'rv-src', text: 'القواعد: ' + ps.basis.rules.join('، ') }));
+          }
+          box.appendChild(el('div', { class: 'rv-src', text: ps.source ? ('المصدر: ' + ((window.RakzaLib && RakzaLib.src(ps.source)) || 'استنتاج — مفيش مصدر في المكتبة للبند ده')) : 'استنتاج — مفيش مصدر في المكتبة للبند ده' }));
+          if (ps.measure && ps.measure.label) box.appendChild(el('div', { class: 'rv-src', text: 'القياس: ' + ps.measure.label }));
+          pcard.appendChild(box);
+        });
+        if ((plan.measures || []).length) {
+          var mlist = el('ul', { class: 'why-list' });
+          plan.measures.forEach(function (m) { mlist.appendChild(el('li', { text: dimName(m.dim) + ' — ' + m.label })); });
+          pcard.appendChild(el('h3', { class: 'rv-h3', text: 'قياس قبل/بعد لكل محور' }));
+          pcard.appendChild(mlist);
+        }
+
+        pcard.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
+          el('button', { class: 'btn', type: 'button', onclick: function () {
+            var txt = RakzaTraining.planText(plan, rec.name);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(txt).then(function () { toast('الخطة اتنسخت'); }, function () { toast('مش قادر ينسخ'); });
+            } else { toast('النسخ مش متاح'); }
+          } }, [document.createTextNode('انسخ الخطة')]),
+          el('button', { class: 'btn', type: 'button', onclick: function () {
+            api.saveBackup(RakzaTraining.planText(plan, rec.name), '.txt').then(function (r) {
+              if (r && r.ok) toast('الخطة اتحفظت: ' + r.path);
+            });
+          } }, [document.createTextNode('احفظ الخطة (TXT)')])
+        ]));
+        s.appendChild(pcard);
+      }
+
+    /* التقريران: داخلي كامل، وتقرير العميل من القائمة المسموح بها + فحص تسريب */
+    if (window.RakzaReports && R) {
+      var planR = window.RakzaTraining ? RakzaTraining.buildPlan(R, rec.answers || {}, planOpts(rec)) : null;
+      var otherNames = (state.clients || []).filter(function (c) { return c.id !== rec.id; }).map(function (c) { return c.name; }).filter(Boolean);
+      var clientRep = RakzaReports.buildClient(rec, R, planR, {});
+      var leak = RakzaReports.leakTest(clientRep, { otherNames: otherNames });
+      var rcard2 = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التقارير' }),
+        el('p', { class: 'hint', text: 'تقرير داخلي فيه كل حاجة: الأحكام، والسبب، والدليل، والمصدر. وتقرير للعميل بيتبني من قائمة مسموح بها بس، ومش بيعدّي من غير فحص تسريب.' }),
+        el('p', { class: 'hint', text: leak.ok ? 'فحص التسريب: سليم — مفيش قاعدة ولا مصدر ولا اسم عميل تاني في تقرير العميل.' : 'فحص التسريب: فيه ' + ar(leak.hits.length) + ' ملاحظة، والتقرير مش جاهز.' })
+      ]);
+      if (!leak.ok) {
+        rcard2.appendChild(el('ul', { class: 'flags' }, leak.hits.slice(0, 6).map(function (h) {
+          return el('li', { class: 'sev-3', text: h.why + ' — ' + h.at });
+        })));
+      }
+      rcard2.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () { reportKind = 'internal'; view = 'report'; render(); } }, [document.createTextNode('التقرير الداخلي')]),
+        el('button', { class: 'btn' + (leak.ok ? ' btn-primary' : ''), type: 'button', onclick: function () { reportKind = 'client'; view = 'report'; render(); } }, [document.createTextNode('تقرير العميل')])
+      ]));
+      s.appendChild(rcard2);
+    }
+    }
+
+    if (all.flags.length) {
+      s.appendChild(el('div', { class: 'card' }, [
+        el('h2', { text: 'إشارات متكررة على كل العملاء' }),
+        el('div', { class: 'chips', style: 'margin-top:8px' }, all.flags.slice(0, 8).map(function (f) {
+          return el('span', { class: 'tag', text: flagLabel(f.code) + ' · ' + ar(f.count) });
+        }))
+      ]));
+    }
+
+    s.appendChild(el('div', { class: 'card', 'data-guard': 'stage2' }, stage2.length ? [
+      el('h2', { text: 'أسئلة المرحلة التانية' }),
+      el('p', { class: 'hint', text: 'أسئلة الفويس نوت الطويلة اللي تسألها للعميل بعد الفورم، وكل سؤال وسببه.' }),
+      el('ol', { class: 'qlist' }, stage2.map(function (q) {
+        return el('li', null, [
+          el('div', { text: q.question }),
+          el('div', { class: 'why', text: q.why })
+        ]);
+      }))
+    ] : [
+      el('h2', { text: 'مفيش أسئلة مرحلة تانية' }),
+      el('p', { class: 'hint', 'data-no-i18n': '1', text: (stage2.reason || 'مفيش ولا إشارة في إجاباته، فمفيش سؤال اتبنى على حاجة.') })
+    ]));
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', {
+      class: 'big-btn', type: 'button',
+      onclick: function () { doBackup(); }
+    }, [document.createTextNode('نسخة احتياطية للبيانات')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportClientJson(rec); } }, [document.createTextNode('صدّر العميل')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportAnalysisJson(rec, R); } }, [document.createTextNode('صدّر التحليل (JSON)')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportCsv(); } }, [document.createTextNode('صدّر الكل CSV')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { api.print(); } }, [document.createTextNode('اطبع')])
+    ]));
+    s.appendChild(bar);
+
+    s.appendChild(stepNav('result'));
+    mainEl.appendChild(s);
+  }
+
+  /* ---------------- التقرير ---------------- */
+  /* ---------------- تتبّع الأرقام ----------------
+     كل رقم في التقرير الداخلي ليه سطر: جاي من إجابة أنهي سؤال، وبأنهي قاعدة ومصدر.
+     الأرقام بتتاخد من نفس اللي التحليل والخطة حسبوه، مش من حساب تاني. */
+  var TRACE_INPUTS = [
+    ['sessionMinutes', 'c_session_len', 'مدة الجلسة'],
+    ['hoursWeek', 'c_hours_week', 'ساعاته في الأسبوع'],
+    ['deadlineWeeks', 'c_deadline', 'الموعد اللي عايز النتيجة فيه']
+  ];
+  function traceCard(rec, R, plan) {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'تتبّع الأرقام' }),
+      el('p', { class: 'hint', text: 'كل رقم في التقرير، جنبه السؤال اللي جاله والإجابة اللي اتبنى عليها. لو الرقم افتراضي أو ناقص، مكتوب كده.' })
+    ]);
+    var rows = el('ul', { class: 'why-list' });
+    function row(text) { rows.appendChild(el('li', { text: text })); }
+    function qText(qid) {
+      var q = findQuestion(qid);
+      if (!q && Engine && Engine.BANK) q = Engine.BANK.filter(function (x) { return x.id === qid; })[0];
+      return q ? String(q.q) : String(qid);
+    }
+    function aText(qid) { var v = (rec.answers || {})[qid]; return v === undefined || v === null || v === '' ? 'مفيش إجابة' : String(v); }
+    function voiceCite(qid) {
+      var v = voiceOf(rec);
+      var q = v && v.byQuestion ? v.byQuestion[qid] : null;
+      return q && q.cite ? q.cite : null;
+    }
+
+    var fired = (R && R.fired) || [];
+    row('إشارات التحليل: ' + ar(fired.length) + (fired.length ? ' — ' + fired.map(function (f) { return f.dim; }).filter(function (d, i, a) { return a.indexOf(d) === i; }).map(dimName).join('، ') : ''));
+
+    ((R && R.verdicts) || []).forEach(function (v) {
+      row(dimName(v.dim) + ': ' + ar((v.signals || []).length) + ' إشارة — الحكم «' + (v.headline || '') + '»');
+      (v.signals || []).forEach(function (sig) {
+        (sig.evidence || []).forEach(function (e) {
+          var vc = voiceCite(e.q);
+          row('   • ' + (sig.signal || sig.id) + ' ← ' + qText(e.q) + ' ← إجابته: ' + String(e.value === undefined || e.value === null || e.value === '' ? 'مفيش إجابة' : e.value) +
+            (vc ? ' · اتقال في ' + mmss(vc.from) + ': «' + vc.text + '»' : ''));
+        });
+        if (!(sig.evidence || []).length) row('   • ' + (sig.signal || sig.id) + ' ← مفيش إجابة مسجّلة، فالإشارة مش مبنية على حاجة');
+      });
+    });
+    if (!((R && R.verdicts) || []).length) row('مفيش حكم لسه، فمفيش رقم اتبنى على إشارة.');
+
+    if (plan && plan.ctx) {
+      var ctx = plan.ctx, raw = ctx.raw || {};
+      TRACE_INPUTS.forEach(function (t) {
+        var key = t[0], qid = t[1], label = t[2];
+        var val = ctx[key];
+        var from = (raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== null && raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== undefined)
+          ? 'من إجابته على: ' + qText(qid) + ' ← ' + aText(qid)
+          : 'افتراضي، ومفيش إجابة على: ' + qText(qid);
+        var unit = key === 'sessionMinutes' ? ' دقيقة' : (key === 'hoursWeek' ? ' ساعة' : (key === 'deadlineWeeks' ? ' أسبوع' : ''));
+        var vc2 = voiceCite(qid);
+        row(label + ': ' + (val === null || val === undefined ? 'مش محدد' : ar(val) + unit) + ' — ' + from +
+          (vc2 ? ' · اتقال في ' + mmss(vc2.from) + ': «' + vc2.text + '»' : ''));
+      });
+      row('عدد الجلسات: ' + ar((plan.sessions || []).length) + ' — من عدد المحاور اللي فيها إشارة (' + ar(((R && R.verdicts) || []).length) + ') ومدة الجلسة فوق');
+      if (plan.sources && plan.sources.follow && Object.keys(plan.sources.follow).length) {
+        var fu = plan.sources.follow;
+        var fsrc = followInputs(rec).sources || {};
+        if (fu.hours) {
+          var hs = fsrc.hours;
+          row('ساعاته في الأسبوع: ' + ar(ctx.hoursWeek) + ' — من إجابة المتابعة' + (hs ? (' (فويس ' + ar((hs.noteIdx || 0) + 1) + ' · ' + mmss(hs.from) + '): «' + hs.text + '»') : '') + '. إجابة الفورم القديمة محفوظة كدليل «قبل».');
+        }
+        if (fu.deadline) {
+          var ds = fsrc.deadline;
+          row('الموعد اللي عايز النتيجة فيه: ' + ar(ctx.deadlineWeeks) + ' أسبوع — من إجابة المتابعة' + (ds ? (' (فويس ' + ar((ds.noteIdx || 0) + 1) + ' · ' + mmss(ds.from) + '): «' + ds.text + '»') : '') + '.');
+        }
+      }
+      if (plan.sources && plan.sources.test) {
+        var tp = testPctOf(rec) || {};
+        row('ترتيب الجلسات: من الأضعف في الاختبار (' + ar(Object.keys(tp).length) + ' محور) — الاختبار مش الأساس لوحده، الفجوة والتحليل معاه.');
+      }
+      if ((ctx.missing || []).length) row('ناقص عشان الخطة تتحسب بالظبط: ' + ctx.missing.join('، '));
+      if ((plan.arithmetic || []).length) row('الحساب: ' + plan.arithmetic[0]);
+    } else {
+      row('مفيش خطة محسوبة، فمفيش أرقام وقت.');
+    }
+    card.appendChild(rows);
+    return card;
+  }
+
+  function screenReport() {
+    var rec = current();
+    var s = el('div', { class: 'screen' });
+    if (!rec) { s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'مفيش عميل مفتوح' })])); mainEl.appendChild(s); return; }
+    var Arep = analysesOf(rec);
+    var R = Arep ? Arep.three.R : (window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO() }) : null);
+    var mergedAnswers = {};
+    Object.keys(rec.answers || {}).forEach(function (k) { mergedAnswers[k] = rec.answers[k]; });
+    if (Arep && Arep.three.follow) Object.keys(Arep.three.follow.answers).forEach(function (k) { mergedAnswers[k] = Arep.three.follow.answers[k]; });
+    var plan = (window.RakzaTraining && R) ? RakzaTraining.buildPlan(R, mergedAnswers, planOpts(rec)) : null;
+    var analysisOpts = Arep ? {
+      analyses: [
+        { n: 1, at: Arep.one.at, inputs: Arep.one.inputs, verdicts: (Arep.one.R && Arep.one.R.verdicts || []).length },
+        { n: 2, at: Arep.two.at, inputs: Arep.two.inputs, verdicts: (Arep.two.R && Arep.two.R.verdicts || []).length },
+        { n: 3, at: Arep.three.at, inputs: Arep.three.inputs, verdicts: (Arep.three.R && Arep.three.R.verdicts || []).length }
+      ],
+      diffs: analysisDiff(Arep),
+      roast: window.RakzaRoast ? RakzaRoast.items({ analyses: Arep, analysis: R, synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null, diffs: analysisDiff(Arep), answers: mergedAnswers }) : [],
+      synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null,
+      analysisUsed: { n: 3, at: Arep.three.at, test: Arep.three.test || null,
+        changed: (Arep.two.follow && Arep.two.follow.applied || []).length,
+        conflicts: (Arep.two.follow && Arep.two.follow.conflicts || []).length }
+    } : null;
+    var otherNames = (state.clients || []).filter(function (c) { return c.id !== rec.id; }).map(function (c) { return c.name; }).filter(Boolean);
+
+    var text = '';
+    var repObj = null;
+    if (window.RakzaReports && R) {
+      if (reportKind === 'client') {
+        repObj = RakzaReports.buildClient(rec, R, plan, analysisOpts || {});
+        var leak = RakzaReports.leakTest(repObj, { otherNames: otherNames });
+        text = RakzaReports.clientText(repObj);
+        s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+          el('p', { class: 'hint', text: leak.ok ? 'فحص التسريب: سليم.' : 'فحص التسريب: ' + ar(leak.hits.length) + ' ملاحظة — متبعتش التقرير ده قبل ما تصلحها.' })
+        ]));
+        if (!leak.ok) repObj = null;   /* مفيش PDF لتقرير فاشل في الفحص */
+      } else {
+        repObj = RakzaReports.buildInternal(rec, R, plan, analysisOpts || {});
+        text = RakzaReports.internalText(repObj);
+        /* الفجوة بين تقييمه لنفسه وأدائه الفعلي: بتتحسب من رقم التسجيل + نتيجة الاختبار */
+        var gapLine = (function () {
+          var selfTen = (state.definition && state.definition.selfTen !== undefined) ? state.definition.selfTen : null;
+          var tests = testsOf(rec);
+          var last = tests.length ? tests[tests.length - 1] : null;
+          var actual = last && last.score && (last.score.total !== undefined) ? last.score.total : null;
+          if (selfTen === null || actual === null || !window.RakzaScript) return '';
+          var g = window.RakzaScript.selfGap(selfTen, actual);
+          return g ? ('\n\nالفجوة بين تقييمه لنفسه وأدائه: ' + g.line) : '';
+        })();
+        if (gapLine) text += gapLine;
+      }
+    }
+
+    if (reportKind !== 'client' && Arep) s.appendChild(analysesCard(rec, Arep));
+    if (reportKind !== 'client') s.appendChild(signalsCard(rec));
+    if (reportKind !== 'client') s.appendChild(correctionsCard(rec));
+    if (reportKind !== 'client' && R) s.appendChild(traceCard(rec, R, plan));
+    var page = el('div', { class: 'card report-page', 'data-no-i18n': '1', dir: 'rtl' }, [
+      el('pre', { class: 'report-pre', text: text })
+    ]);
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: reportKind === 'client' ? 'تقرير العميل' : 'التقرير الداخلي' }),
+        el('div', { class: 'sub', text: 'ده عرض قبل الإرسال. مفيش حاجة بتتبعت لوحدها.' })
+      ]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'result'; render(); } }, [document.createTextNode('رجوع للتحليل')])
+    ]));
+    s.appendChild(page);
+    s.appendChild(planFileCard(rec, R, mergedAnswers));
+    if (reportKind !== 'client') {
+      s.appendChild(historyCard(rec, R));
+      s.appendChild(followupCard(rec));
+      s.appendChild(progressCard(rec));
+      s.appendChild(benchCompareCard(rec));
+    }
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'big-btn', type: 'button', onclick: function () {
+      if (!repObj || !window.RakzaReports) { toast('التقرير مش جاهز'); return; }
+      var html = RakzaReports.toHtml(repObj);
+      if (reportKind === 'client') {
+        var g3 = clientGate('client-report', html);
+        if (!g3.ok) return;
+      }
+      var nm = (reportKind === 'client' ? 'rakza-client-' : 'rakza-internal-') + (rec.name || 'client');
+      api.reportPdf(html, nm).then(function (r) {
+        if (r && r.ok) toast('اتحفظ: ' + r.path);
+        else if (r && r.error) toast('مش قادر أحفظ PDF');
+      });
+    } }, [document.createTextNode('احفظ PDF')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(text, '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ TXT')])
+    ]));
+    s.appendChild(bar);
+    mainEl.appendChild(s);
+  }
+
+
+  /* نقطة العبور: كل نص بيروح للعميل بيعدّي من هنا قبل ما يتكتب */
+  function clientGate(kind, text) {
+    var C = window.RakzaCrossing;
+    if (!C) return { ok: true, text: text };
+    var r = C.cross(kind, text);
+    if (!r.ok) {
+      toast(r.line);
+      return { ok: false, text: text, line: r.line };
+    }
+    return { ok: true, text: text };
+  }
+
+  /* ---------------- ملف التدريب: المخرج اللي بيتسلّم ---------------- */
+  function planSettings() {
+    var pm = (appSettings && appSettings.planMoney) || {};
+    return { money: pm };
+  }
+
+  /* ---------------- تكرار التشخيص: مقارنة بالتشخيص اللي قبله ---------------- */
+  function scorePctOf(rec) {
+    var t = testsOf(rec);
+    if (!t.length) return null;
+    var last = t[t.length - 1];
+    var pct = last && last.score ? last.score.pct : null;
+    return (pct === undefined ? null : pct);
+  }
+
+  function historyCard(rec, R) {
+    var H = window.RakzaHistory;
+    if (!H) return el('div');
+    if (!Array.isArray(rec.diagnoses)) rec.diagnoses = [];
+    var snaps = rec.diagnoses;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'مقارنة بالتشخيص اللي قبله' }),
+      el('p', { class: 'hint', text: 'التشخيص بيتكرر كل ٣ شهور (أو قبل كده لو الحالة اتغيرت). كل تشخيص بيتحفظ بتاريخه، والمقارنة بتقول لكل رقم: كان كام، بقى كام، واتحسن ولا وقف ولا نزل. مفيش أي استنتاج — الأرقام من التشخيصين المحفوظين.' })
+    ]);
+
+    var cmp = H.compare(snaps);
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'المحفوظ: ' + ar(snaps.length) + ' تشخيص' }),
+      el('div', { text: cmp.ok
+        ? ('من ' + fmtDate(cmp.from) + ' لـ ' + fmtDate(cmp.to) + ': اتحسن ' + ar(cmp.better) + ' · نزل ' + ar(cmp.worse) + ' · وقف ' + ar(cmp.flat))
+        : cmp.why })
+    ]));
+    if (cmp.ok) {
+      cmp.rows.forEach(function (r) {
+        var b = (r.before === null || r.before === undefined) ? 'مفيش' : ar(r.before);
+        var a = (r.after === null || r.after === undefined) ? 'مفيش' : ar(r.after);
+        card.appendChild(el('div', { text: r.label + ': كان ' + b + ' · بقى ' + a + ' · ' + H.TREND_AR[r.trend] }));
+      });
+    }
+    if (snaps.length) {
+      card.appendChild(el('div', { class: 'hint', text: 'التواريخ: ' + snaps.map(function (x) { return fmtDate(x.at); }).join(' · ') }));
+    }
+
+    var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var at = nowISO();
+      var pct = scorePctOf(rec);
+      var last = snaps.length ? snaps[snaps.length - 1] : null;
+      if (last && fmtDate(last.at) === fmtDate(at) && last.scorePct === pct) { toast('التشخيص ده محفوظ بالفعل'); return; }
+      if (!R) { toast('مفيش تحليل أحفظه'); return; }
+      snaps.push({ at: at, R: R, scorePct: pct });
+      rec.updatedAt = at;
+      saveNow();
+      render();
+      toast('اتحفظ التشخيص رقم ' + ar(snaps.length));
+    } }, [document.createTextNode('احفظ نتيجة التشخيص في تاريخ العميل')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        var txt = H.text(H.compare(snaps));
+        api.saveBackup(txt, 'rakza-history-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ المقارنة TXT')])
+    ]));
+    card.appendChild(bar);
+    return card;
+  }
+
+  /* كارت التذكير في الشاشة الأولى: بيظهر بس للعميل اللي ميعاده قرب أو فات،
+     ومابيرجعش يزنّ تاني لنفس الميعاد بعد ما محمد يفتحه أو يقفله. */
+  function followupReminderCard() {
+    var F = window.RakzaFollowup;
+    if (!F || !state.clients.length) return null;
+    var today = nowISO().slice(0, 10);
+    var items = [];
+    state.clients.forEach(function (rec) {
+      var st = F.attention(rec, today);
+      if (st) items.push({ rec: rec, st: st });
+    });
+    if (!items.length) return null;
+    var order = { late: 0, due: 1, soon: 2 };
+    items.sort(function (a, b) { return order[a.st.state] - order[b.st.state] || a.st.daysLeft - b.st.daysLeft; });
+
+    function ackFor(rec, dueAt) {
+      rec.fuAck = { forDue: dueAt, at: nowISO() };
+      rec.updatedAt = nowISO();
+      saveNow();
+    }
+
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'متابعة الـ٣ شهور — محتاج انتباهك' }),
+      el('p', { class: 'hint', text: 'العملاء اللي ميعاد متابعتهم قرب أو فات. أول ما تفتح العميل أو تقفله، مابيرجعش يظهر هنا غير عند الميعاد اللي بعده.' })
+    ]);
+    items.forEach(function (it) {
+      card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('span', { class: 'tag', text: it.rec.name || 'بدون اسم' }),
+        el('span', { class: 'hint', style: 'margin:0', text: it.st.label + ' · ' + it.st.line }),
+        el('div', { class: 'side' }, [
+          el('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: function () {
+            ackFor(it.rec, it.st.at);
+            currentId = it.rec.id; view = 'answers'; render();
+          } }, [document.createTextNode('افتح العميل')]),
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: function () {
+            ackFor(it.rec, it.st.at);
+            render();
+            toast('اتشال من الشاشة لحد الميعاد الجاي');
+          } }, [document.createTextNode('شيله من هنا')])
+        ])
+      ]));
+    });
+    return card;
+  }
+
+  /* الكارت نفسه في ui-part2.js — هنا الغلاف اللي بيربطه بأدوات الواجهة */
+  function correctionsCard(rec) {
+    if (!window.RakzaUICards) return el('div');
+    return window.RakzaUICards({
+      el: el, api: api, toast: toast, ar: ar, fmtDate: fmtDate, nowISO: nowISO,
+      saveNow: saveNow, render: render, state: state
+    }).correctionsCard(rec);
+  }
+
+  /* قبل/بعد بالأرقام جنب بعض: من التشخيصين المحفوظين، مش من كلام */
+  function beforeAfterCard(rec) {
+    var H = window.RakzaHistory;
+    if (!H) return el('span');
+    var cmp = H.compare((rec && rec.diagnoses) || []);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'قبل / بعد بالأرقام' }),
+      el('p', { class: 'hint', text: 'الرقمين من تشخيصين محفوظين لنفس العميل. مفيش تقدير ولا رقم من عندنا — اللي مش متقاس مكتوب جنبه «مفيش».' })
+    ]);
+    if (!cmp.ok) {
+      card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'مفيش مقارنة' }),
+        el('div', { text: cmp.why })
+      ]));
+      return card;
+    }
+    var tbl = el('table', { class: 'ba-table', style: 'width:100%;border-collapse:collapse;margin-top:8px;font-size:13px' });
+    var head = el('tr');
+    ['البند', 'قبل', 'بعد', 'الاتجاه'].forEach(function (t) {
+      head.appendChild(el('th', { style: 'text-align:right;padding:6px;border-bottom:1px solid var(--line)', text: t }));
+    });
+    tbl.appendChild(head);
+    (cmp.rows || []).forEach(function (r) {
+      var tr = el('tr');
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line)', text: r.label }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line);font-weight:700', text: (r.before === null || r.before === undefined) ? 'مفيش' : ar(r.before) }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line);font-weight:700', text: (r.after === null || r.after === undefined) ? 'مفيش' : ar(r.after) }));
+      tr.appendChild(el('td', { style: 'padding:6px;border-bottom:1px solid var(--line)', text: (H.TREND_AR && H.TREND_AR[r.trend]) || '—' }));
+      tbl.appendChild(tr);
+    });
+    card.appendChild(tbl);
+    card.appendChild(el('p', { class: 'hint', text: 'اتحسن ' + ar(cmp.better) + ' · نزل ' + ar(cmp.worse) + ' · وقف ' + ar(cmp.flat) + ' · من ' + fmtDate(cmp.from) + ' لـ' + fmtDate(cmp.to) }));
+    return card;
+  }
+
+  /* ---------------- متابعة الـ٣ شهور ---------------- */
+  function followupCard(rec) {
+    var F = window.RakzaFollowup;
+    if (!F) return el('div');
+    var st = F.status(rec, nowISO().slice(0, 10));
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'متابعة الـ٣ شهور' }),
+      el('p', { class: 'hint', text: 'التشخيص بيتكرر بعد ٣ شهور بنفس الأسئلة، والورقة بتطلع الفرق بين التشخيصين. البرنامج بيفكّرك قبل الميعاد بأسبوعين. الورقة دي مقارنة بس — مفيش فيها سعر ولا وعد.' }),
+      el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: st.label || 'الميعاد' }),
+        el('div', { text: st.line })
+      ])
+    ]);
+    var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var txt = F.sheet({ rec: rec });
+      var gate = window.RakzaCrossing ? window.RakzaCrossing.cross('followup-sheet', txt) : { ok: true };
+      if (!gate.ok) { toast('الورقة مابقتش تطلع: ' + (gate.why || []).join(' · ')); return; }
+      api.saveBackup(txt, '.txt', 'rakza-followup-' + (rec.name || 'client')).then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+    } }, [document.createTextNode('جهّز ورقة المقارنة')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('div', { class: 'hint', text: 'الورقة بتتحفظ ملف نصي، ومابتتبعتش لوحدها.' })
+    ]));
+    card.appendChild(bar);
+    return card;
+  }
+
+  /* ---------------- الجدول المرجعي: مدى لكل نوع عميل وحجم ---------------- */
+  var benchDraft = { type: '', size: 'small' };
+
+  /* أرقام العميل اللي بتتقارن بالمدى. مفيش رقم افتراضي — الخانة فاضية لحد ما تتكتب. */
+  function benchCompareCard(rec) {
+    var B = window.RakzaBench;
+    if (!B) return el('div');
+    var tbl = (appSettings.bench = Array.isArray(appSettings.bench) ? appSettings.bench : []);
+    var act = (rec.benchActual = rec.benchActual || {});
+    var who = (rec.benchClient = rec.benchClient || { type: '', size: 'small' });
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'مقارنة بالجدول المرجعي' }),
+      el('p', { class: 'hint', text: 'أرقام العميل جنب المدى المسجل لنوعه وحجمه. مفيش رقم افتراضي من عندنا: المدى اللي مش متسجل بيقول «مفيش مدى متسجل»، والمدى المعلّم مبدئي بيبان في وش القارئ إنه مبدئي.' })
+    ]);
+
+    /* نوع العميل وحجمه: بيفتحوا المدى اللي بيتقارن بيه */
+    card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('span', { class: 'tag', text: 'نوع العميل' }),
+      el('input', {
+        type: 'text', class: 'inp', value: who.type, placeholder: 'مثال: مطعم', style: 'width:160px', 'data-fkey': 'benchwho:type',
+        oninput: function (e) { who.type = e.target.value; rec.updatedAt = nowISO(); if (card._t) clearTimeout(card._t); card._t = setTimeout(function () { saveNow(); }, 400); }
+      }),
+      el('span', { class: 'tag', text: 'الحجم' })
+    ].concat(Object.keys(B.SIZES).map(function (sz) {
+      return el('button', {
+        class: 'pill' + (who.size === sz ? ' on' : ''), type: 'button',
+        onclick: function () { who.size = sz; saveNow(); render(); }
+      }, [document.createTextNode(B.SIZES[sz])]);
+    }))));
+
+    Object.keys(B.DIMS).forEach(function (dim) {
+      var c = B.compareOne(tbl, who, dim, act[dim]);
+      var label = el('span', { class: 'hint', text: c.rangeLabel + ' → ' + c.label });
+      card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('span', { class: 'tag', text: B.DIMS[dim] + ' (' + B.UNITS[dim] + ')' }),
+        el('input', {
+          type: 'number', class: 'inp inp-num', value: (act[dim] === undefined || act[dim] === null ? '' : act[dim]),
+          placeholder: 'رقم العميل', 'data-fkey': 'benchact:' + dim,
+          /* مفيش إعادة رسم وسط الكتابة: الحكم بيتحدّث في مكانه */
+          oninput: function (e) {
+            var v = Number(e.target.value);
+            if (!e.target.value || !(v >= 0)) { delete act[dim]; } else { act[dim] = v; }
+            var cc = B.compareOne(tbl, who, dim, act[dim]);
+            label.textContent = cc.rangeLabel + ' → ' + cc.label;
+            rec.updatedAt = nowISO();
+            if (card._t) clearTimeout(card._t);
+            card._t = setTimeout(function () { saveNow(); }, 400);
+          }
+        }),
+        label
+      ]));
+    });
+
+    if (!tbl.length) {
+      card.appendChild(el('p', { class: 'hint', text: 'الجدول فاضي. اكتب المدى من الإعدادات، وساعتها المقارنة تشتغل.' }));
+    }
+    card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('افتح الجدول المرجعي')]),
+      el('div', { class: 'side' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () {
+          var txt = B.text(tbl, who, act);
+          api.saveBackup(txt, 'rakza-bench-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+        } }, [document.createTextNode('احفظ المقارنة TXT')])
+      ])
+    ]));
+    return card;
+  }
+
+  /* كارت الإعدادات: المدى بيتكتب هنا، ومفيش مدى بيتحفظ من غير مصدر أو تعليم «مبدئي» */
+  function benchSettingsCard() {
+    var B = window.RakzaBench;
+    if (!B) return el('div');
+    var tbl = (appSettings.bench = Array.isArray(appSettings.bench) ? appSettings.bench : []);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'الجدول المرجعي للمقارنة' }),
+      el('p', { class: 'hint', text: 'المدى الطبيعي لكل نوع عميل وحجم: صفقات شهرية، نسبة إغلاق، مدة الدورة. الجدول بيبدأ فاضي — مفيش رقم من عندنا. كل مدى تكتبه بنفسك، ولو هو تقدير مش من مصدر علّمه «مبدئي» عشان يبان في المقارنة.' }),
+      el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'المحفوظ' }),
+        el('div', { text: B.summary(tbl).line })
+      ])
+    ]);
+
+    card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('span', { class: 'tag', text: 'نوع العميل' }),
+      el('input', {
+        type: 'text', class: 'inp', value: benchDraft.type, placeholder: 'مثال: مطعم',
+        style: 'width:160px', 'data-fkey': 'bench:type',
+        oninput: function (e) { benchDraft.type = e.target.value; }
+      }),
+      el('span', { class: 'tag', text: 'الحجم' })
+    ].concat(Object.keys(B.SIZES).map(function (sz) {
+      return el('button', {
+        class: 'pill' + (benchDraft.size === sz ? ' on' : ''), type: 'button',
+        onclick: function () { benchDraft.size = sz; render(); }
+      }, [document.createTextNode(B.SIZES[sz])]);
+    }))));
+
+    Object.keys(B.DIMS).forEach(function (dim) {
+      var d = { min: '', max: '', source: '', provisional: false };
+      var row = el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('span', { class: 'tag', text: B.DIMS[dim] }),
+        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'من', 'data-fkey': 'bench:' + dim + ':min', oninput: function (e) { d.min = e.target.value; } }),
+        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'إلى', 'data-fkey': 'bench:' + dim + ':max', oninput: function (e) { d.max = e.target.value; } }),
+        el('input', { type: 'text', class: 'inp', placeholder: 'المصدر (لو مش مبدئي)', style: 'width:190px', 'data-fkey': 'bench:' + dim + ':src', oninput: function (e) { d.source = e.target.value; } }),
+        el('button', {
+          class: 'pill' + (d.provisional ? ' on' : ''), type: 'button',
+          onclick: function (ev) {
+            d.provisional = !d.provisional;
+            ev.target.className = 'pill' + (d.provisional ? ' on' : '');
+          }
+        }, [document.createTextNode('مبدئي')]),
+        el('button', { class: 'btn', type: 'button', onclick: function () {
+          var r = B.add(tbl, {
+            type: benchDraft.type, size: benchDraft.size, dim: dim,
+            min: d.min === '' ? NaN : Number(d.min), max: d.max === '' ? NaN : Number(d.max),
+            source: d.source, provisional: d.provisional, at: nowISO()
+          });
+          if (!r.ok) { toast(r.why[0]); return; }
+          api.setSettings({ bench: tbl });
+          render();
+          toast('اتحفظ مدى ' + B.DIMS[dim]);
+        } }, [document.createTextNode('احفظ المدى')])
+      ]);
+      card.appendChild(row);
+    });
+
+    if (tbl.length) {
+      var list = el('div', { style: 'margin-top:12px' });
+      tbl.forEach(function (r) {
+        list.appendChild(el('div', { class: 'stepbar', style: 'margin-top:6px' }, [
+          el('span', { text: r.type + ' · ' + B.SIZES[r.size] + ' · ' + B.DIMS[r.dim] + ': ' + B.arN(r.min) + '–' + B.arN(r.max) + ' ' + B.UNITS[r.dim] + (r.provisional ? ' — مبدئي' : ' — مصدر: ' + r.source) }),
+          el('div', { class: 'side' }, [
+            el('button', { class: 'btn', type: 'button', onclick: function () {
+              var g = B.remove(tbl, r.type, r.size, r.dim);
+              if (!g.ok) { toast(g.why[0]); return; }
+              api.setSettings({ bench: tbl });
+              render();
+              toast('اتشال');
+            } }, [document.createTextNode('شيل')])
+          ])
+        ]));
+      });
+      card.appendChild(list);
+    }
+    return card;
+  }
+
+  /* أرقام عربية <-> لاتينية للخانات اللي المستخدم بيكتب فيها */
+  function latinDigits(t) {
+    return String(t || '').replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); });
+  }
+  var AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  /* التاريخ اللي بيتكتب في الخانة: ١٠ ديسمبر ٢٠٢٦ — أرقام عربية وحروف عربية، من غير شرطات تبوّظ الترتيب */
+  function arDateInput(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').slice(0, 10));
+    if (!m) return String(iso || '');
+    var ar = function (n) { return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; }); };
+    return ar(+m[3]) + ' ' + AR_MONTHS[+m[2] - 1] + ' ' + ar(+m[1]);
+  }
+  /* وبيرجع ISO: بيقبل «١٠ ديسمبر ٢٠٢٦» و«2026-12-10» */
+  function parseArDate(text) {
+    var t = latinDigits(text).replace(/\s+/g, ' ').trim();
+    var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+    if (iso) {
+      var mm = (+iso[2] < 10 ? '0' : '') + (+iso[2]);
+      var dd = (+iso[3] < 10 ? '0' : '') + (+iso[3]);
+      if (+iso[2] >= 1 && +iso[2] <= 12 && +iso[3] >= 1 && +iso[3] <= 31) return iso[1] + '-' + mm + '-' + dd;
+      return '';
+    }
+    var parts = t.split(' ');
+    if (parts.length !== 3) return '';
+    var d = +parts[0], mo = AR_MONTHS.indexOf(parts[1]) + 1, y = +parts[2];
+    if (!(d >= 1 && d <= 31) || !mo || !(y >= 1900 && y <= 2200)) return '';
+    return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
+  }
+
+  /* ---------------- سجل تقدم المتدرب ---------------- */
+  function progressCard(rec) {
+    var P = window.RakzaProgress;
+    if (!P) return el('div');
+    var rows = P.list(rec);
+    var sum = P.summary(rec);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'سجل تقدم المتدرب' }),
+      el('p', { class: 'hint', text: 'كل متابعة بتتسجل بالدليل. الحكم من غير دليل مابيتقبلش، و«التزم» مش بيتقال غير لما يبقى فيه ' + ar(3) + ' بنود موثقة على الأقل.' }),
+      el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+        el('div', { class: 'qhelp-head', text: 'الملخص' }),
+        el('div', { text: sum.line })
+      ])
+    ]);
+    if (rows.length) {
+      var listBox = el('div', { style: 'margin-top:8px' });
+      rows.slice(-5).forEach(function (r) {
+        listBox.appendChild(el('div', { class: 'hint', text: fmtDate(r.at) + ' · ' + r.session + ' · ' + r.did + ' · الدليل: ' + r.evidence + ' · ' + (P.summary({ progress: [r] }).lastVerdict || '') }));
+      });
+      card.appendChild(listBox);
+    }
+
+    var form = el('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:8px' });
+    /* خانة التاريخ بأرقام عربية زي باقي البرنامج: ٢٠٢٦-١٢-١٠. الحساب جوه بيفضل ميلادي ISO. */
+    var fDate = el('input', {
+      type: 'text', class: 'inp inp-wide', placeholder: 'مثال: ١٠ ديسمبر ٢٠٢٦',
+      'data-fkey': 'progress:date', value: arDateInput(nowISO().slice(0, 10))
+    });
+    var fSession = el('input', { type: 'text', class: 'inp inp-wide', placeholder: 'الجلسة (مثال: مكثفة ٢ — اليوم ٣)', 'data-fkey': 'progress:session' });
+    var fDid = el('textarea', { rows: '2', class: 'inp-area', placeholder: 'اللي اتعمل فعلاً', 'data-fkey': 'progress:did' });
+    var fEv = el('textarea', { rows: '2', class: 'inp-area', placeholder: 'الدليل (تسجيل، شات، رقم، ملاحظة مكتوبة)', 'data-fkey': 'progress:evidence' });
+    var fVerdict = el('select', { class: 'inp inp-wide' });
+    [['up', 'في تطور'], ['flat', 'واقف'], ['down', 'اتأخر']].forEach(function (o) {
+      var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fVerdict.appendChild(op);
+    });
+    [fDate, fSession, fDid, fEv, fVerdict].forEach(function (x) { form.appendChild(x); });
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var at = parseArDate(fDate.value);
+      if (!at) { toast('التاريخ مش مفهوم — اكتبه كده: ١٠ ديسمبر ٢٠٢٦'); return; }
+      var res = P.add(rec, { at: at, session: fSession.value, did: fDid.value, evidence: fEv.value, verdict: fVerdict.value });
+      if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+      rec.updatedAt = nowISO();
+      saveNow();
+      render();
+      toast('اتسجل بند ' + ar(res.count));
+    } }, [document.createTextNode('أضف متابعة للسجل')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(P.text(rec), 'rakza-progress-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ السجل TXT')])
+    ]));
+    form.appendChild(bar);
+    card.appendChild(form);
+    return card;
+  }
+
+  /* ---------------- المدربين وعدّاد التبديل ---------------- */
+  /* ---------------- إشارات من كلام العميل ---------------- */
+  function signalsCard(rec) {
+    var S = window.RakzaSignals;
+    if (!S) return el('div');
+    var txt = '';
+    try {
+      if (rec && rec.voice && rec.voice.note && rec.voice.note.text) txt = rec.voice.note.text;
+      else if (rec && rec.voice && rec.voice.byQuestion) {
+        txt = Object.keys(rec.voice.byQuestion).map(function (k) { return (rec.voice.byQuestion[k] || {}).text || ''; }).join(' ');
+      }
+    } catch (e) {}
+    var sum = S.summary(txt);
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'إشارات من كلام العميل' }),
+      el('p', { class: 'hint', text: 'جمل قالها هو بنفسه، وكل جملة مربوطة بالبُعد اللي بتتكلم عنه. دي إشارات مش أحكام — الحكم بيطلع من القواعد بدليل.' })
+    ]);
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'الملخص' }),
+      el('div', { text: sum.line })
+    ]));
+    sum.groups.forEach(function (g) {
+      card.appendChild(el('div', { style: 'margin-top:10px' }, [
+        el('div', { text: '«' + g.quote + '»' }),
+        el('div', { class: 'hint', text: g.dims.map(function (d) { return S.dimAr(d); }).join(' · ') })
+      ]));
+    });
+    if (sum.groups.length) {
+      card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () {
+          api.saveBackup(S.text(txt), 'rakza-signals-' + (rec.name || 'client') + '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+        } }, [document.createTextNode('احفظ الإشارات TXT')])
+      ]));
+    }
+    return card;
+  }
+
+  /* نص السؤال بالعربي: مفيش مفاتيح إنجليزية في الواجهة */
+  function qText(id) {
+    var t = window.RakzaEngine && window.RakzaEngine.questionText ? window.RakzaEngine.questionText(id) : null;
+    return t || 'سؤال محذوف';
+  }
+
+  /* ---------------- سجل الأسئلة والتقاعد التلقائي ---------------- */
+  function qlogCard() {
+    var Q = window.RakzaQlog;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'سجل الأسئلة' }),
+      el('p', { class: 'hint', text: 'كل سؤال بيتسجل له نتيجة كل مرة. ' + ar(3) + ' فشل من آخر ' + ar(5) + ' مرات = السؤال بيتقاعد. والشكوى المباشرة من العميل = تقاعد فوري. المتقاعد مابيتسألش تاني، وتاريخه بيفضل محفوظ.' })
+    ]);
+    if (!Q) return card;
+    Q.normalise(state);
+    var sum = Q.summary(state);
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'الملخص' }),
+      el('div', { text: sum.line })
+    ]));
+    if (sum.rows.length) {
+      sum.rows.forEach(function (r) {
+        card.appendChild(el('div', { class: 'card', style: 'margin-top:8px;background:var(--card-2)', 'data-no-i18n': '1' }, [
+          el('div', { style: 'font-weight:600', text: qText(r.id) }),
+          el('div', { class: 'hint', text: 'متقاعد: ' + (r.reason || '') + ' · اتسأل ' + ar(r.asked) + ' مرة' }),
+          el('button', { class: 'btn', type: 'button', style: 'margin-top:6px', onclick: function () {
+            Q.revive(state, r.id);
+            saveNow();
+            render();
+            toast('السؤال رجع شغال');
+          } }, [document.createTextNode('رجّع السؤال')])
+        ]));
+      });
+    }
+    /* تسجيل يدوي: شكوى مباشرة على أي سؤال */
+    var idInp = el('input', { type: 'text', placeholder: 'نص السؤال أو رقمه', 'data-fkey': 'qlog:id', style: 'margin-top:10px;width:100%' });
+    card.appendChild(idInp);
+    card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        var res = Q.log(state, idInp.value, 'complaint', { at: nowISO() });
+        if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+        saveNow();
+        render();
+        toast('اتسجلت شكوى — السؤال اتقاعد');
+      } }, [document.createTextNode('سجل شكوى مباشرة')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () {
+        var res = Q.log(state, idInp.value, 'unclear', { at: nowISO() });
+        if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+        saveNow();
+        render();
+        toast(res.retired ? 'السؤال اتقاعد' : 'اتسجل «مش واضح» (' + ar(res.fails) + ' من ' + ar(Q.WINDOW) + ')');
+      } }, [document.createTextNode('سجل مش واضح')])
+    ]));
+    return card;
+  }
+
+  function trainersCard() {
+    var T = window.RakzaTrainers;
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'المدربين' }),
+      el('p', { class: 'hint', text: 'كل تبديل مدرب بيتسجل بسببه. المدرب اللي بيتغيّر ' + ar(2) + ' مرات بيخرج من الترشيح لوحده — بالعدّاد والسبب، مش برأي حد. التاريخ مابيتحذفش.' })
+    ]);
+    if (!T) return card;
+    T.normalise(state);
+    var sum = T.summary(state);
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'الملخص' }),
+      el('div', { text: sum.line })
+    ]));
+
+    state.trainers.forEach(function (t) {
+      var st = T.status(t);
+      var box = el('div', { class: 'card', style: 'margin-top:10px;background:var(--card-2)', 'data-no-i18n': '1' }, [
+        el('div', { style: 'font-weight:600', text: t.name + (st.excluded ? ' — مش بيترشح' : '') }),
+        el('div', { class: 'hint', text: st.line }),
+        el('div', { class: 'hint', text: 'التخصصات: ' + (t.specialties.length ? t.specialties.map(function (x) { return (window.RakzaPlanFile ? RakzaPlanFile.dimAr(x) : x); }).join('، ') : 'مش محددة') })
+      ]);
+      if (t.switches.length) {
+        t.switches.slice(-3).forEach(function (sw) {
+          box.appendChild(el('div', { class: 'hint', text: fmtDate(sw.at) + ' — ' + sw.reason }));
+        });
+      }
+      var reasonInp = el('input', { type: 'text', placeholder: 'سبب التبديل (إجباري)', 'data-fkey': 'trainer:reason:' + t.id, style: 'margin-top:8px;width:100%' });
+      box.appendChild(reasonInp);
+      box.appendChild(el('button', { class: 'btn', type: 'button', style: 'margin-top:8px', onclick: function () {
+        var res = T.recordSwitch(state, t.id, { at: nowISO(), reason: reasonInp.value });
+        if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+        saveNow();
+        render();
+        toast(res.excluded ? 'اتسجل — المدرب خرج من الترشيح' : 'اتسجل تبديل رقم ' + ar(res.count));
+      } }, [document.createTextNode('سجل تبديل')]));
+      card.appendChild(box);
+    });
+
+    var nameInp = el('input', { type: 'text', placeholder: 'اسم المدرب', 'data-fkey': 'trainer:new', style: 'margin-top:10px;width:100%' });
+    card.appendChild(nameInp);
+    card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
+      el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+        var res = T.add(state, { name: nameInp.value });
+        if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
+        saveNow();
+        render();
+        toast('اتضاف المدرب');
+      } }, [document.createTextNode('ضيف مدرب')])
+    ]));
+    return card;
+  }
+
+  function planFileCard(rec, R, answers) {
+    var PF = window.RakzaPlanFile;
+    if (!PF) return el('div');
+    var pf = PF.build(R, answers || {}, { settings: planSettings(), at: nowISO() });
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'ملف التدريب' }),
+      el('p', { class: 'hint', text: 'ده اللي بيتسلّم للعميل. التقرير ملحق داخلي. كل رقم هنا محسوب بالكود، والملف بيعدّي على فئة «تصميم التدريب» في المكتبة قبل ما يتكتب.' })
+    ]);
+
+    var sp = pf.diagnosis.trainerSpec;
+    card.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+      el('div', { class: 'qhelp-head', text: 'التشخيص اللي بيتكتب منه التدريب' }),
+      el('div', { text: 'الساعات الفاضية في الأسبوع: ' + pf.diagnosis.freeHoursWeek.label }),
+      el('div', { text: 'الحالة المطلوب الوصول لها: ' + pf.diagnosis.requiredState.text }),
+      el('div', { text: 'المدرب المطلوب: ' + (sp.specialty.join('، ') || 'مش محدد') + ' · طبع ' + sp.temperament.kind + ' · جنس ' + sp.gender.value + ' · أقصى سعر ساعة ' + PF.money(sp.maxHourlyRate) + ' جنيه' })
+    ]));
+
+    pf.tracks.forEach(function (t) {
+      var box = el('div', { class: 'card', style: 'margin-top:10px;background:var(--card-2)', 'data-no-i18n': '1' }, [
+        el('h2', { text: t.name }),
+        el('div', { text: PF.dtxt(t.days) + ' مكثفة × ' + PF.htxt(t.hoursPerDay) + ' في اليوم · البريك ' + PF.arN(t.breakMinutes) + ' دقيقة مش محسوب · إجمالي ' + PF.htxt(t.totalHours) + ' (' + PF.htxt(t.intensiveHours) + ' مكثفة + ' + PF.htxt(t.followUp.hours) + ' متابعة)' }),
+        el('div', { text: 'نظري ' + PF.arN(t.theoryPct) + '٪ · عملي ' + PF.arN(t.practicePct) + '٪ · متابعة ' + PF.wtxt(t.followUp.weeks) + '، جلسة ' + PF.arN(t.followUp.minutesPerSession) + ' دقيقة' }),
+        el('div', { style: 'margin-top:6px', text: 'الحالة النهائية: ' + t.state.map(function (x) { return x.text; }).join(' · ') })
+      ]);
+      var moneyLine = (t.price === null)
+        ? 'السعر متوقف — سعر الساعة مش متحدد (التسعير محمّد هيقرره)'
+        : ('السعر ' + PF.money(t.price) + ' جنيه · سقف ساعة المدرب ' + (t.trainerMaxRate === null ? 'مش متحدد' : PF.money(t.trainerMaxRate)) +
+           ' · ' + (t.margin === null || t.marginPct === null
+             ? 'الهامش مش متحدد — سقف ساعة المدرب مش متحدد'
+             : 'هامش إجمالي ' + PF.money(t.margin) + ' جنيه (' + PF.arN(t.marginPct) + '٪)'));
+      box.appendChild(el('div', { style: 'margin-top:6px;font-weight:600', text: moneyLine }));
+      box.appendChild(el('div', { class: 'hint', text: pf.money.note }));
+      var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        var html = PF.toHtml(pf, { clientName: rec.name || '', trackId: t.id });
+        var gate = clientGate('training-file', html);
+        if (!gate.ok) return;
+        api.reportPdf(html, 'rakza-training-' + (rec.name || 'client') + '-' + t.id).then(function (r) {
+          if (r && r.ok) toast('اتحفظ: ' + r.path); else toast('مش قادر أحفظ PDF');
+        });
+      } }, [document.createTextNode('احفظ المسار PDF')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        var txt = PF.trackText(t, pf);
+        var g2 = clientGate('training-txt', txt);
+        if (!g2.ok) return;
+        api.saveBackup(txt, '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ TXT للعميل')]));
+      bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+        api.saveBackup(PF.trackText(t, pf, { mode: 'internal' }), '.txt').then(function (r) { if (r && r.ok) toast('اتحفظ: ' + r.path); });
+      } }, [document.createTextNode('احفظ TXT داخلي')]));
+      box.appendChild(bar);
+      card.appendChild(box);
+    });
+
+    var g = pf.design;
+    var gateLine = pf.deliverable
+      ? 'قابل للتسليم: عدّى فئة تصميم التدريب (' + ar((g && g.applied || []).length) + ' قاعدة اتطبقت).'
+      : 'مش قابل للتسليم: ' + ar((g && g.violations || []).length) + ' مخالفة تصميم.';
+    var gateCard = el('div', { class: 'qhelp', 'data-no-i18n': '1', style: 'margin-top:10px' }, [
+      el('div', { class: 'qhelp-head', text: 'فئة تصميم التدريب' }),
+      el('div', { text: gateLine })
+    ]);
+    ((g && g.violations) || []).forEach(function (v) { gateCard.appendChild(el('div', { text: 'مخالفة: ' + v.text + ' — ' + (v.rules || []).join('، ') })); });
+    card.appendChild(gateCard);
+    return card;
+  }
+
+  /* ---------------- الإعدادات ---------------- */
+  function rollbackPack(version) {
+    modalOpen({
+      title: 'ترجع لمكتبة ' + version + '؟',
+      text: 'البرنامج بيستبدل ملف المكتبة بالنسخة دي وبيفتح تاني لوحده. التحليل هيشتغل بالنسخة اللي تختارها، وممكن ترجع للتانية من نفس الشاشة.',
+      bar: false,
+      actions: [
+        { label: 'ارجع للنسخة دي', primary: true, onClick: function () {
+          modalClose();
+          api.pack.rollback(version).then(function (r) {
+            if (r && r.ok) {
+              toast('رجعت لمكتبة ' + version + ' — البرنامج بيفتح تاني');
+              api.relaunch();
+            } else {
+              toast('مش قادر أرجع: ' + ((r && r.error) || 'سبب غير معروف'));
+            }
+          });
+        } },
+        { label: 'إلغاء', onClick: modalClose }
+      ]
+    });
+  }
+
+  /* ---------------- المكتبة اللي بتكبر (الحاصد) ---------------- */
+  var Hv = window.RakzaHarvest;
+  var pasteDraft = { abstract: '', doi: '', title: '', year: '', qid: '', opt: '', sample: 'companies', result: null };
+
+  function harvestStore() {
+    state.harvest = Hv.normaliseStore(state.harvest);
+    return state.harvest;
+  }
+  function harvestQuestions() {
+    var map = {}, list = [];
+    (template().sections || []).forEach(function (sec) {
+      (sec.questions || []).forEach(function (q) {
+        if (!q.options || !q.options.length || map[q.id]) return;
+        map[q.id] = { id: q.id, q: q.q, dim: q.dim, options: q.options.slice() };
+        list.push(map[q.id]);
+      });
+    });
+    return { map: map, list: list };
+  }
+  function harvestSave(store, msg) {
+    state.harvest = store;
+    save();
+    if (msg) toast(msg);
+    render();
+  }
+  /* وسم المصدر: مين كتب الصياغة، ومن أنهي جملة، وبنهي نسخة موديل. */
+  function originLine(x) {
+    if (!x) return '';
+    if (x.origin === 'model' || (x.model && x.model.used)) {
+      return 'صياغة موديل: ' + (x.model.name || 'موديل محلي') + (x.model.version ? (' ' + x.model.version) : '') +
+        (x.model.at ? (' · ' + fmtDate(x.model.at)) : '') + ' · الرقم والجملة من الورقة نفسها';
+    }
+    return 'مصدر مباشر: اقتباس حرفي من الورقة، والموديل مش دخل فيها';
+  }
+  function gateLine(item) {
+    if (!item || !item.gateId) return (item && (item.gateReason || item.gate)) || '';
+    return 'البوابة ' + ar(item.gateId) + ': ' + (Hv.GATES[item.gateId] || '') + ' — ' + (item.gateReason || '');
+  }
+  function switchRow(title, hint, on, onClick) {
+    var row = el('div', { class: 'chips', style: 'margin-top:12px;align-items:flex-start' });
+    row.appendChild(el('button', { class: 'btn' + (on ? ' btn-primary' : ''), type: 'button', onclick: onClick }, [document.createTextNode(on ? 'شغال' : 'مقفول')]));
+    row.appendChild(el('div', { style: 'flex:1' }, [
+      el('div', { class: 'name', text: title }),
+      el('div', { class: 'hint', text: hint })
+    ]));
+    return row;
+  }
+  function hSel(options, value, onChange) {
+    var box = el('select', { style: 'padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px;max-width:100%' });
+    options.forEach(function (o) {
+      var op = el('option', { value: o[0], text: o[1] });
+      if (String(o[0]) === String(value)) op.selected = true;
+      box.appendChild(op);
+    });
+    box.addEventListener('change', function () { onChange(box.value); });
+    return box;
+  }
+  function hInp(placeholder, value, onInput, wide) {
+    var i = el('input', { type: 'text', placeholder: placeholder, style: 'padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px;' + (wide ? 'width:100%;' : 'width:150px;') });
+    i.value = value || '';
+    i.addEventListener('input', function () { onInput(i.value); });
+    return i;
+  }
+  function harvestQueueRow(item, store) {
+    var box = el('div', { class: 'qhelp', 'data-no-i18n': '1' });
+    var src = item.source || {};
+    box.appendChild(el('div', { class: 'qhelp-head', text: (src.title || 'ورقة من غير عنوان') + (src.year ? ' · ' + src.year : '') + (src.doi ? ' · ' + src.doi : '') }));
+    box.appendChild(el('div', { class: 'q-label', style: 'margin-top:6px', text: '«' + (item.quote || '') + '»' }));
+    box.appendChild(el('div', { class: 'hint', text: gateLine(item) }));
+    if (item.condition) box.appendChild(el('div', { class: 'hint', text: 'المحور: ' + dimName(item.dim) + ' · الشرط: ' + item.condition }));
+    box.appendChild(el('div', { class: 'hint', text: originLine(item) }));
+    if (item.why) box.appendChild(el('div', { class: 'q-label', style: 'margin-top:4px', text: 'السبب: ' + item.why }));
+    var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
+    var picked = item.condition || '';
+    var pickedSample = item.sample || '';
+    if (!item.condition) {
+      /* رقم من ورقة بيتكلم عن المحور بس مش مركّب على اختيار: هو اللي يختار الشرط قبل ما تدخل. */
+      var qopts = (harvestQuestions().map[item.qid] || {}).options || [];
+      if (qopts.length) {
+        bar.appendChild(hSel([['', 'اختار الشرط من الفورم']].concat(qopts.map(function (o) { return [o, o]; })), '', function (v) { picked = v; }));
+      }
+    }
+    if (!item.sample) {
+      /* عينة الورقة مش معروفة: هو اللي يقولها قبل ما تدخل، عشان البوابة ٩. */
+      bar.appendChild(hSel([['', 'العينة اللي الورقة اتعملت عليها'],
+        ['companies', 'شركات زي عملائك'], ['individuals', 'أفراد'], ['employees', 'موظفين'],
+        ['general', 'عامة'], ['other', 'مختلفة عن عميلك']], '', function (v) { pickedSample = v; }));
+    }
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      if (!picked) { toast('اختار الشرط الأول، القاعدة من غير شرط مش هتتركب على سؤال'); return; }
+      if (!pickedSample) { toast('قول العينة اللي الورقة اتعملت عليها الأول'); return; }
+      var st2 = harvestStore();
+      (st2.queue || []).forEach(function (x) { if (x.id === item.id) { x.condition = picked; x.sample = pickedSample; } });
+      var r = Hv.approve(st2, item.id, { now: nowISO() });
+      harvestSave(r.store, 'دخلت المكتبة، ومعلَّمة آلي');
+    } }, [document.createTextNode('أضفها بإيدي')]));
+    bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+      var r = Hv.reject(store, item.id, { now: nowISO() });
+      harvestSave(r.store, 'اترفضت، ومسجّلة ٣٠ يوم');
+    } }, [document.createTextNode('ارفض')]));
+    box.appendChild(bar);
+    return box;
+  }
+  function harvestRuleRow(rule, store) {
+    var box = el('div', { class: 'qhelp', 'data-no-i18n': '1' });
+    var src = rule.source || {};
+    var seq = String(rule.id || '').replace(/^auto-/, '');
+    var head = 'قاعدة آلية ' + ar(seq) + ' · ' + dimName(rule.dim) + (rule.condition ? ' · ' + rule.condition : '') +
+      (rule.num !== null && rule.num !== undefined ? ' · ' + ar(rule.num) + (rule.unit || '') : '');
+    box.appendChild(el('div', { class: 'qhelp-head', text: head }));
+    box.appendChild(el('div', { class: 'q-label', style: 'margin-top:6px', text: '«' + (rule.quote || '') + '»' }));
+    box.appendChild(el('div', { class: 'hint', text: 'المصدر: ' + (src.title || '') + (src.year ? ' · ' + src.year : '') + (src.doi ? ' · ' + src.doi : '') }));
+    box.appendChild(el('div', { class: 'hint', text: (rule.byHand ? 'اعتمدتها بإيدك' : 'قاعدة آلية، عدّت البوابات') + ' · اتضافت: ' + fmtDate(rule.at) }));
+    box.appendChild(el('div', { class: 'hint', text: originLine(rule) }));
+    if (rule.why) box.appendChild(el('div', { class: 'q-label', style: 'margin-top:4px', text: 'السبب: ' + rule.why }));
+    var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
+    bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+      var r = Hv.removeRule(store, rule.id, { now: nowISO() });
+      harvestSave(r.store, 'اتشالت، ورجعت الطابور، والسجل محفوظ');
+    } }, [document.createTextNode('شيلها')]));
+    box.appendChild(bar);
+    return box;
+  }
+  function runPasteCheck() {
+    var Q = harvestQuestions();
+    var abstract = String(pasteDraft.abstract || '').trim();
+    if (abstract.length < 80) { toast('الصق الملخص كامل، أقل من كده مش هينفع'); return; }
+    if (!pasteDraft.qid || !pasteDraft.opt) { toast('اختار السؤال والشرط الأول'); return; }
+    var quote = Hv.pickQuote(abstract);
+    var cand = {
+      qid: pasteDraft.qid, condition: pasteDraft.opt, dim: (Q.map[pasteDraft.qid] || {}).dim || '',
+      sample: pasteDraft.sample, quote: quote || '', sourceText: abstract, signal: quote || '', why: '',
+      source: {
+        title: String(pasteDraft.title || '').trim(), publisher: '', year: String(pasteDraft.year || '').trim(),
+        url: 'https://doi.org/' + String(pasteDraft.doi || '').trim(), doi: String(pasteDraft.doi || '').trim()
+      }
+    };
+    var g = Hv.gate(cand, { questions: Q.map, rules: harvestStore().rules });
+    pasteDraft.result = { cand: cand, gate: g, noQuote: !quote };
+    render();
+  }
+  /* ---------------- الباحث التلقائي: الشبكة في العملية الرئيسية، والبوابات هنا ---------------- */
+  function hvEnabledSources(store) {
+    return ((store || harvestStore()).settings.sources || []).filter(function (s) { return s.on; }).map(function (s) { return s.id; });
+  }
+  function hvPushConfig() {
+    if (!api.harvest || !api.harvest.config) return;
+    var store = harvestStore();
+    try {
+      api.harvest.config({ on: !!store.settings.on, sources: hvEnabledSources(store) }).catch(function () {});
+    } catch (e) {}
+  }
+  function hvLastBlock() {
+    var store = harvestStore();
+    var day = Hv.dayKey(nowISO());
+    var list = (store.log && store.log[day]) || [];
+    var box = el('div', { style: 'margin-top:10px' });
+    if (!list.length) {
+      box.appendChild(el('p', { class: 'hint', text: 'لسه مفيش دورة بحث. افتح مصدر تحت واضغط «جرّب دلوقتي»، والدورة بتاخد أقل من دقيقة.' }));
+      return box;
+    }
+    var l = list[list.length - 1];
+    box.appendChild(el('div', { class: 'hint', 'data-no-i18n': '1',
+      text: 'آخر دورة: ' + ar(l.papers) + ' ورقة · ' + ar(l.sentences) + ' جملة فيها رقم · دخلت المكتبة ' + ar(l.accept) +
+        ' · طابور المراجعة ' + ar(l.queue) + ' · اتوقف ' + ar((l.reject || 0) + (l.noQuestion || 0)) }));
+    if (l.sources) {
+      box.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.75', text: l.sources }));
+    }
+    (l.fails || []).forEach(function (f) {
+      var row = el('div', { class: 'hint', style: 'margin-top:2px' });
+      row.appendChild(el('span', { text: 'مصدر مش راضي يرد: ' }));
+      row.appendChild(el('span', { text: f.note || 'المصدر مش راضي يرد دلوقتي' }));
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function harvestNetCard() {
+    var store = harvestStore();
+    var srcs = store.settings.sources || [];
+    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'البحث في المكتبات العلمية' }),
+      el('p', { class: 'hint', text: 'أربع مكتبات بس: OpenAlex، Crossref، PubMed، arXiv. البرنامج بيسألهم بكلمات مواضيع عامة من مكتبتنا (زي «win rate» و«sales cycle»)، ومفيش اسم عميل ولا إجابة ولا نص من ملفاته بيطلع من الجهاز. كل ورقة بتترشح لازم تعدي البوابات التسعة، واللي بيعدي بيستنى مراجعتك.' })
+    ]);
+    srcs.forEach(function (src) {
+      var hint = src.url + (src.count ? (' · ' + ar(src.count) + ' ورقة اتقرأت') : '');
+      c.appendChild(switchRow('مصدر: ' + src.name, hint, !!src.on, function () {
+        var s2 = harvestStore();
+        (s2.settings.sources || []).forEach(function (x) { if (x.id === src.id) x.on = !x.on; });
+        if (!hvEnabledSources(s2).length) s2.settings.on = false;
+        harvestSave(s2, null);
+        hvPushConfig();
+      }));
+    });
+    var row = el('div', { class: 'chips', style: 'margin-top:12px' });
+    row.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { hvRunNow(true); } }, [document.createTextNode('جرّب دلوقتي')]));
+    c.appendChild(row);
+    c.appendChild(hvLastBlock());
+    return c;
+  }
+  function hvRunNow(force) {
+    if (!api.harvest || !api.harvest.run) { toast('البحث مش متاح في النسخة دي'); return; }
+    var store = harvestStore();
+    if (!hvEnabledSources(store).length) { toast('افتح مصدر واحد على الأقل الأول'); return; }
+    toast('بيبحث في المكتبات… أقل من دقيقة');
+    api.harvest.run({ force: !!force }).then(function (r) {
+      if (r && r.ok) return;
+      var code = r && r.error;
+      toast(code === 'ceiling' ? 'وصلت سقف دورات النهاردة، نكمل بكره'
+        : code === 'busy' ? 'فيه دورة شغالة دلوقتي'
+        : code === 'battery' ? 'الجهاز على البطارية، بوصل الشاحن وأكمل'
+        : 'الدورة ماجاتش بنتيجة، المحاولة الجاية بعد نص ساعة');
+    }).catch(function () { toast('الدورة ماجاتش بنتيجة، المحاولة الجاية بعد نص ساعة'); });
+  }
+  /* كل ورقة بتوصل من العملية الرئيسية بتتفحص هنا بالبوابات، والمخزن هنا هو المصدر الوحيد. */
+  function hvModelReady() {
+    return !!(llmStatus && llmStatus.enabled && llmStatus.phase === 'ready');
+  }
+  function hvParseModel(text) {
+    var m = String(text || '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { var o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
+  }
+  async function hvPhrase(cands, Q, now) {
+    if (!hvModelReady() || !api.llm || !api.llm.phrase) return 0;
+    var used = 0;
+    for (var i = 0; i < cands.length && used < 3; i++) {
+      try {
+        var r = await api.llm.phrase({ quote: cands[i].quote, question: (Q.map[cands[i].qid] || {}).q || '' });
+        if (!r || !r.ok) continue;
+        var j = hvParseModel(r.text);
+        if (!j || j.num === null || j.num === undefined) continue;
+        cands[i].model = { used: true, name: (llmStatus.model || {}).name || '', version: (llmStatus.model || {}).quant || '', at: now, num: Number(j.num) };
+        cands[i].why = String(j.why || '');
+        used++;
+      } catch (e) {}
+    }
+    return used;
+  }
+  function hvScreenPapers(payload) { hvScreenPapersAsync(payload); return null; }
+  async function hvScreenPapersAsync(payload) {
+    if (!payload || !Array.isArray(payload.papers)) return null;
+    var store = harvestStore();
+    var Q = harvestQuestions();
+    var now = nowISO();
+    var t = { papers: payload.papers.length, sentences: 0, noQuestion: 0, accept: 0, queue: 0, reject: 0, hold: 0, model: 0 };
+    var cands = [];
+    payload.papers.forEach(function (p) {
+      Hv.quoteCandidates(p.abstract).forEach(function (quote) {
+        t.sentences++;
+        var n = Hv.numberIn(quote) || {};
+        var map = Hv.mapToQuestion(n.num, n.unit, Q.list, quote);
+        if (!map) {
+          /* الرقم بيتكلم عن موضوع سؤال عندنا بس مش واقع في اختيار من اختياراته:
+             مفيش قبول، بتروح طابور المراجعة ببوابة ٥ (٥ في الدورة بالكتير). */
+          map = Hv.mapToDimension(n.num, n.unit, Q.list, quote);
+          if (!map || t.queue >= 5) { t.noQuestion++; return; }
+        }
+        var cand = {
+          qid: map.qid, condition: map.condition, dim: map.dim, sample: '', quote: quote,
+          sourceText: p.abstract, signal: quote.slice(0, 90), why: '',
+          source: { title: p.title, publisher: p.publisher, year: p.year, url: p.url, doi: p.doi || '', pmid: p.pmid || '', arxiv: p.arxiv || '' }
+        };
+        cands.push(cand);
+      });
+    });
+    t.model = await hvPhrase(cands, Q, now);
+    cands.forEach(function (cand) {
+      var res = Hv.accept(store, cand, { questions: Q.map, now: now });
+      store = res.store;
+      if (res.action === 'accept') t.accept++;
+      else if (res.action === 'queue') t.queue++;
+      else if (res.action === 'reject') t.reject++;
+      else t.hold++;
+    });
+    var day = Hv.dayKey(now);
+    store.log = store.log || {};
+    store.log[day] = (store.log[day] || []).concat([{
+      at: now, topic: payload.topic || '', papers: t.papers, sentences: t.sentences,
+      accept: t.accept, queue: t.queue, reject: t.reject, noQuestion: t.noQuestion,
+      sources: (payload.log || []).map(function (l) { return l.source + ':' + (l.ok ? l.got : 'x'); }).join(' '),
+      fails: (payload.log || []).filter(function (l) { return l && !l.ok; }).map(function (l) { return { id: l.source, note: String(l.note || '') }; })
+    }]).slice(-30);
+    (payload.log || []).forEach(function (l) {
+      if (!l || !l.ok) return;
+      (store.settings.sources || []).forEach(function (src) {
+        if (src.id === l.source) { src.count = (Number(src.count) || 0) + (Number(l.got) || 0); src.lastAt = now; }
+      });
+    });
+    state.harvest = store;
+    save();
+    var msg = (t.accept || t.queue)
+      ? ('الحاصد: ' + ar(t.accept) + ' قاعدة جديدة، ' + ar(t.queue) + ' مستنية مراجعتك')
+      : ('الحاصد: ' + ar(t.papers) + ' ورقة، مفيش حاجة عدّت البوابات');
+    toast(msg);
+    if (view === 'library') render();
+    return t;
+  }
+
+  /* ---------------- الموديل المحلي: مفتاح، والحالة، والتنزيل بدوسة ---------------- */
+  var llmStatus = null, llmProgress = 0, llmBusy = false, llmWhat = '';
+  function llmRefresh() {
+    if (!api.llm || !api.llm.status) return;
+    api.llm.status().then(function (st) {
+      var before = llmStatus && llmStatus.phase;
+      llmStatus = st || null;
+      if (view === 'library' && before !== (st && st.phase)) render();
+    }).catch(function () {});
+  }
+  function llmPhaseText(st) {
+    if (!st) return 'بنسأل الموديل…';
+    var map = {
+      'off': 'مقفول. البرنامج شغال بالطريقة العادية (قوالب وطابور مراجعة) زي ما هو.',
+      'no-model-record': 'بيانات الموديل مش متسجلة في النسخة دي.',
+      'no-runner': 'مشغّل الموديل مش متسجل في النسخة دي.',
+      'needs-runner': 'المشغّل محتاج يتنزّل (٢٤.٥ ميجا) قبل الموديل. تقدر تنزّله من هنا، أو تحط ملف الموديل في فولدره وتدوس تاني.',
+      'downloading-runner': 'بيتنزّل المشغّل…',
+      'downloading-model': 'بيتنزّل الموديل…',
+      'needs-download': 'ملف الموديل مش موجود في الفولدر. تقدر تحطه بنفسك، أو تنزّله من هنا.',
+      'stopped': 'الموديل جاهز على الجهاز، وبيشتغل أول ما تحتاجه.',
+      'ready': 'الموديل شغال على الجهاز.',
+      'error': st.error || 'حصلت مشكلة في الموديل.'
+    };
+    return map[st.phase] || '';
+  }
+  function gb(n) { return ar((Number(n) / 1073741824).toFixed(1)) + ' جيجا'; }
+  /* حجم بالميجا لو أقل من جيجا، عشان ٢٤.٥ ميجا ما تطلعش 0.0 جيجا */
+  function sizeText(n) {
+    var v = Number(n) || 0;
+    if (v > 0 && v < 1073741824) return ar(Math.round(v / 1048576)) + ' ميجا';
+    return gb(v);
+  }
+  /* ---------- الموديلات اللي على الجهاز: قايمة، اختيار، وبصمة ---------- */
+  var llmModels = null, llmCheck = null, llmHashPct = 0, llmCmp = null, llmCmpBusy = false, llmCmpSec = 0, llmCmpTimer = null;
+  function llmModelsRefresh() {
+    if (!api.llm || !api.llm.models) return;
+    api.llm.models().then(function (r) {
+      llmModels = r || null;
+      llmCheck = (r && r.check) || null;
+      if (view === 'library') render();
+    }).catch(function () {});
+  }
+  function fileSizeText(n) {
+    var v = Number(n) || 0;
+    if (v >= 1073741824) return ar((v / 1073741824).toFixed(2)) + ' جيجا';
+    return ar(Math.round(v / 1048576)) + ' ميجا';
+  }
+  function secsText(ms) { return ar((Number(ms) || 0) / 1000) + ' ثانية'; }
+  function modelPickCard() {
+    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'الموديلات اللي على الجهاز' })]);
+    var dirLine = (llmModels && llmModels.dir) ? llmModels.dir : '';
+    c.appendChild(el('p', { class: 'hint', text: 'الفولدر: ' + dirLine }));
+    c.appendChild(el('p', { class: 'hint', text: 'البرنامج بيعرض ملفات .gguf اللي في الفولدر ده بس. مفيش تنزيل من هنا، ومفيش تبديل تلقائي لموديل جديد ينزل: اللي تختاره هو اللي بيشتغل، وده بيفضل زي ما هو لحد ما تغيّره بنفسك.' }));
+    var chosen = llmModels && llmModels.chosen;
+    if (chosen) {
+      var box = el('div', { style: 'margin:8px 0' });
+      var crow = el('div', { class: 'chips', style: 'flex-wrap:wrap' });
+      crow.appendChild(el('span', { class: 'pill', text: 'شغال دلوقتي' }));
+      crow.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: chosen.fileName }));
+      box.appendChild(crow);
+      box.appendChild(el('div', { class: 'hint', text: 'الحجم: ' + fileSizeText(chosen.bytes) + ' · اتختار في ' + String(chosen.pickedAt || '').slice(0, 16).replace('T', ' ') }));
+      box.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;font-size:11px;opacity:.75', text: 'sha256 ' + String(chosen.sha256 || '') }));
+      box.appendChild(el('div', { class: 'hint', text: 'البصمة دي البرنامج حسبها بنفسه أول ما اخترت الملف. الموديل ملوش أي رأي في أي حكم ولا أي رقم: الأحكام من مكتبة القواعد، والأرقام من إجابات العميل.' }));
+      c.appendChild(box);
+    } else {
+      c.appendChild(el('p', { class: 'hint', text: 'لسه مفيش موديل مختار. البرنامج شغال عادي من غيره.' }));
+    }
+    if (llmCheck && llmCheck.state === 'changed') {
+      var warn = el('div', { class: 'chips', style: 'margin:8px 0;flex-wrap:wrap' });
+      warn.appendChild(el('span', { class: 'pill', style: 'background:var(--danger);color:var(--on-accent)', text: 'البصمة اتغيرت' }));
+      warn.appendChild(el('span', { class: 'grow', text: 'الملف اللي في الفولدر اتغير بعد ما اخترته (الحجم أو وقت التعديل مختلف، والبصمة الجديدة مش زي المحفوظة). مش هيشتغل غير لما تدوس «أكد إن ده الملف الصح».' }));
+      warn.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmChoose(llmCheck.fileName); } }, [document.createTextNode('أكد إن ده الملف الصح')]));
+      c.appendChild(warn);
+      c.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;font-size:11px', text: 'was ' + String(llmCheck.was || '').slice(0, 24) + '… · now ' + String(llmCheck.now || '').slice(0, 24) + '…' }));
+    }
+    var list = (llmModels && llmModels.models) || [];
+    if (!list.length) {
+      c.appendChild(el('p', { class: 'hint', text: 'مفيش أي ملف .gguf في الفولدر. حطّ الملفات في الفولدر ده وارجع للشاشة، وهتظهر هنا كلها.' }));
+    } else {
+      var rows = el('div', { style: 'margin-top:8px' });
+      list.forEach(function (m) {
+        var row = el('div', { class: 'chips', style: 'margin:6px 0;flex-wrap:wrap' });
+        row.appendChild(el('span', { class: 'pill', text: m.chosen ? 'المختار' : (m.registered ? 'مسجل في النسخة' : 'ملف على الجهاز') }));
+        row.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: m.fileName }));
+        row.appendChild(el('span', { class: 'hint', text: fileSizeText(m.bytes) }));
+        if (!m.chosen) {
+          row.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { llmChoose(m.fileName); } }, [document.createTextNode('اختار الموديل ده')]));
+        }
+        rows.appendChild(row);
+      });
+      c.appendChild(rows);
+    }
+    if (llmHashPct) c.appendChild(el('p', { class: 'hint', text: 'بحسب البصمة: ' + ar(llmHashPct) + '٪ — الملف بيتقرا مرة واحدة بس، بعد كده بنقارن الحجم ووقت التعديل.' }));
+    var chosenBytes = chosen ? Number(chosen.bytes) || 0 : 0;
+    if (chosenBytes > 6 * 1073741824) {
+      c.appendChild(el('p', { class: 'hint', text: 'الموديل ده كبير (' + fileSizeText(chosenBytes) + '): التوليد ممكن ياخد دقيقة أو أكتر على الأجهزة المتوسطة. الشاشة بتوريك عدّاد الثواني وهو شغال، مش بتسكت.' }));
+    }
+    var cmpBar = el('div', { class: 'chips', style: 'margin-top:10px;flex-wrap:wrap' });
+    var canCmp = list.length >= 2 && !llmCmpBusy;
+    cmpBar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', disabled: canCmp ? null : 'disabled', onclick: function () { llmCompareRun(); } }, [document.createTextNode('قارن موديلين على نفس النص')]));
+    cmpBar.appendChild(el('span', { class: 'hint', text: list.length >= 2 ? 'بيشتغلوا واحد ورا التاني، مش مع بعض، عشان الرام.' : 'محتاج موديلين على الأقل في الفولدر.' }));
+    c.appendChild(cmpBar);
+    if (llmCmpBusy) {
+      c.appendChild(el('div', { class: 'hint', id: 'cmpTick', text: 'شغال… عدّى ' + ar(llmCmpSec) + ' ثانية' }));
+      c.appendChild(el('p', { class: 'hint', text: 'الموديل الكبير ممكن ياخد دقيقة أو أكتر. سيب الشاشة مفتوحة، العداد بيتحرك لوحده.' }));
+    }
+    if (llmCmp && llmCmp.rows && llmCmp.rows.length) {
+      c.appendChild(el('h3', { text: 'نتيجة المقارنة' }));
+      if (llmCmp.error) c.appendChild(el('p', { class: 'hint', text: llmCmp.error }));
+      llmCmp.rows.forEach(function (r) {
+        var box = el('div', { style: 'margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px' });
+        box.appendChild(el('div', { class: 'chips', style: 'flex-wrap:wrap' }, [
+          el('span', { class: 'pill', dir: 'ltr', text: r.fileName }),
+          el('span', { class: 'pill', text: fileSizeText(r.bytes) }),
+          el('span', { class: 'pill', text: r.error ? 'فشل' : secsText(r.ms) })
+        ]));
+        box.appendChild(el('p', { class: 'hint', text: r.error ? ('السبب: ' + r.error) : ('الناتج: ' + (r.text || '(فاضي)')) }));
+        c.appendChild(box);
+      });
+      c.appendChild(el('p', { class: 'hint', text: 'الاختيار بإيدك: البرنامج مش بيبدّل الموديل لوحده بعد المقارنة.' }));
+    }
+    return c;
+  }
+  function llmChoose(fileName) {
+    if (!api.llm || !api.llm.chooseModel) { toast('اختيار الموديل مش متاح في النسخة دي'); return; }
+    llmHashPct = 1; render();
+    api.llm.chooseModel(fileName).then(function (r) {
+      llmHashPct = 0;
+      if (r && r.ok) { toast('الموديل اتختار واتحسبت بصمته'); llmModelsRefresh(); }
+      else { toast((r && r.error) || 'مش قادر أختار الملف'); }
+      render();
+    }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
+  }
