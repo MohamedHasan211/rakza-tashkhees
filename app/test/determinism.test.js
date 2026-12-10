@@ -2,11 +2,12 @@
    خط التشخيص كامل بيتشغّل مرتين على نفس المدخل، والتالت على نفس المدخل بترتيب أسئلة مختلف.
    المقارنة عميقة على الناتج كله من غير أي تطبيع. لو اختلف أي حقل، الاختبار بيفشل ويسمّي الحقل.
    الحقلين الوحيدين اللي بيعتمدوا على الساعة هما معرّف الاختبار ووقت إنشائه، وبيتبعتوا ثابتين من هنا. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 const MODS = ['library.js', 'purpose.js', 'definition.js', 'signals.js', 'engine.js', 'rules.js',
   'training.js', 'design.js', 'planfile.js', 'bench.js', 'followq.js', 'synthesis.js', 'roast.js',
   'reports.js', 'test.js', 'posts.js', 'qlog.js', 'progress.js', 'history.js'];
