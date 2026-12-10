@@ -1237,11 +1237,20 @@ if (!gotLock) {
     log('second-instance: focusing the running window');
     if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   });
-  const marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log });
-  ipcMain.handle('marsad:status', function () { return marsad.status(); });
-  ipcMain.handle('marsad:start', function () { return marsad.start(); });
-  ipcMain.handle('marsad:stop', function () { return marsad.stop(); });
-  app.on('will-quit', function () { try { marsad.stop(); } catch (e) {} });
+  /* مرصد موديول جوه البرنامج، بس لو ناقص من الباكدج ما يوقّعش البرنامج كله:
+     بنحمي الـ require، ولو الموديول مش موجود مرصد بيتعطّل بهدوء والبرنامج بيفتح عادي. */
+  let marsad = null;
+  try {
+    marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log });
+  } catch (e) {
+    log('marsad disabled: ' + String(e && e.message || e));
+    marsad = null;
+  }
+  const marsadOff = { ok: false, disabled: true, why: 'مرصد مش متاح في النسخة دي' };
+  ipcMain.handle('marsad:status', function () { return marsad ? marsad.status() : marsadOff; });
+  ipcMain.handle('marsad:start', function () { return marsad ? marsad.start() : marsadOff; });
+  ipcMain.handle('marsad:stop', function () { return marsad ? marsad.stop() : marsadOff; });
+  app.on('will-quit', function () { try { if (marsad) marsad.stop(); } catch (e) {} });
 
   app.whenReady().then(function () {
     log('app ready');
