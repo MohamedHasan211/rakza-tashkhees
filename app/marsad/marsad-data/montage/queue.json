@@ -1,0 +1,42 @@
+{
+  "jobs": [
+    {
+      "id": "job-mxhlkfh9-fcy1u",
+      "kind": "local-video",
+      "state": "done",
+      "stage": "done",
+      "done": {
+        "probe": "2026-12-10T13:32:57.356Z",
+        "captions": "2026-12-10T13:32:57.357Z",
+        "scenes": "2026-12-10T13:32:58.000Z",
+        "motion": "2026-12-10T13:32:59.350Z",
+        "timeline": "2026-12-10T13:32:59.351Z"
+      },
+      "artifacts": {
+        "captions": "/tmp/cap1.srt",
+        "segments": "/downloads/rakza-app/marsad/marsad-data/montage/text/job-mxhlkfh9-fcy1u/segments.json",
+        "scenes": "/downloads/rakza-app/marsad/marsad-data/montage/text/job-mxhlkfh9-fcy1u/scenes.json",
+        "motion": "/downloads/rakza-app/marsad/marsad-data/montage/text/job-mxhlkfh9-fcy1u/motion.json",
+        "timeline": "/downloads/rakza-app/marsad/marsad-data/montage/text/job-mxhlkfh9-fcy1u/timeline.json"
+      },
+      "reason": "",
+      "attempts": 1,
+      "createdAt": "2026-12-10T13:32:57.309Z",
+      "updatedAt": "2026-12-10T13:32:59.357Z",
+      "source": "/tmp/cap1.mp4",
+      "sourceUrl": "https://site-one.example/video",
+      "meta": {
+        "duration": 40,
+        "width": 1280,
+        "height": 720,
+        "hasVideo": true,
+        "hasAudio": true,
+        "source": "/tmp/cap1.mp4"
+      },
+      "gate": {
+        "pooled": 3,
+        "rejected": 1
+      }
+    }
+  ]
+}
