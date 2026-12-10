@@ -37,6 +37,21 @@ contextBridge.exposeInMainWorld('rakza', {
     openLink: (url) => ipcRenderer.invoke('google:open-link', url)
   },
 
+  llm: {
+    status: () => ipcRenderer.invoke('llm:status'),
+    set: (on) => ipcRenderer.invoke('llm:set', !!on),
+    plan: () => ipcRenderer.invoke('llm:plan'),
+    verify: () => ipcRenderer.invoke('llm:verify'),
+    download: () => ipcRenderer.invoke('llm:download'),
+    pickDir: () => ipcRenderer.invoke('llm:pick-dir'),
+    phrase: (req) => ipcRenderer.invoke('llm:phrase', req || {}),
+    onProgress: (cb) => {
+      const fn = (evt, data) => cb(data);
+      ipcRenderer.on('llm:progress', fn);
+      return () => ipcRenderer.removeListener('llm:progress', fn);
+    }
+  },
+
   harvest: {
     config: (cfg) => ipcRenderer.invoke('harvest:config', cfg || {}),
     status: () => ipcRenderer.invoke('harvest:status'),
