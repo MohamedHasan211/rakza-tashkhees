@@ -1,53 +1,14 @@
-
-  function testsOf(rec) {
-    if (!Array.isArray(rec.tests)) rec.tests = [];
-    return rec.tests;
-  }
-
-  function analysisOf(rec) {
-    try { return window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO() }) : null; } catch (e) { return null; }
-  }
-
-  function dimName(id) {
-    var m = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
-    return m[id] || id;
-  }
-
-  /* ---------------- متابعة: أسئلة + فويس نوتس ---------------- */
-  function followOf(rec) {
-    if (!rec.follow || typeof rec.follow !== 'object') rec.follow = { questions: [], notes: [], review: [], text: '', pulledAt: null };
-    var f = rec.follow;
-    if (!Array.isArray(f.questions)) f.questions = [];
-    if (!Array.isArray(f.notes)) f.notes = [];
-    if (!Array.isArray(f.review)) f.review = [];
-    return f;
-  }
-
-  /* أسئلة المتابعة بتتولّد من نتايج الفورم والتحليل — مفيش تخمين ومفيش كلام تسويقي */
   function followQuestionsFrom(rec) {
     var R = analysisOf(rec) || {};
-    var out = [];
-    var seen = {};
-    (R.verdicts || []).forEach(function (v) {
-      var name = v.name || dimName(v.dim);
-      if (!name || seen[name]) return;
-      seen[name] = true;
-      var ev = (v.evidence || [])[0];
-      out.push('في «' + name + '»: آخر ٣ مرات حصل إيه بالظبط؟' + (ev && ev.value ? ' إجابتك في الفورم كانت «' + ev.value + '»، وعايز مثال حقيقي.' : ''));
+    var FQ = window.RakzaFollowQ;
+    if (!FQ) return [];
+    var byName = { 'المنتج والسعر': 'offer', 'الفريق': 'team', 'طريقة البيع': 'process', 'المشكلة': 'problem', 'الأرقام': 'money', 'العميل وقراره': 'buyer' };
+    var gaps = ((R.gaps && R.gaps.dimsWithoutEvidence) || []).map(function (d) {
+      var id = typeof d === 'string' ? (byName[d] || d) : (d && (d.dim || d.id));
+      return { dim: id, value: (d && (d.value || d.answer)) || '' };
     });
-    ((R.gaps && R.gaps.dimsWithoutEvidence) || []).forEach(function (d) {
-      var name = dimName(d);
-      if (!name || seen[name]) return;
-      seen[name] = true;
-      out.push('في «' + name + '»: آخر مرة عملت إيه؟ عايز موقف واحد بكلامك.');
-    });
-    (R.conflicts || []).forEach(function (c) {
-      if (c && c.text) out.push('محتاج توضيح في نقطة: ' + c.text + ' — إيه الصح عندك؟');
-    });
-    out.push('كام ساعة في الأسبوع تقدر تخصصها للتدريب؟');
-    out.push('فاضل كام أسبوع قبل ما تحتاج النتيجة تبان؟');
-    out.push('إيه أهم حاجة عايز تتغير في شغلك بعد التدريب؟');
-    return out;
+    var qs = FQ.build({ verdicts: R.verdicts || [], gaps: gaps, conflicts: R.conflicts || [] });
+    return qs.map(function (q) { return q.text; });
   }
 
   function followBuildText(rec) {
@@ -1325,11 +1286,28 @@
     });
     s.appendChild(grid);
 
+    /* شرط الانتقال للتحليل: لازم يكون فيه حكم واحد على الأقل طلع من قاعدة اشتغلت على إجابة.
+       إجابة واحدة مابتكفيش، ولازم تكون الإجابة دي شغّلت قاعدة من المكتبة. */
+    var Rnow = analysisOf(rec);
+    var nVerdicts = (Rnow && Rnow.verdicts || []).length;
+    var whyBlocked = '';
+    if (!nVerdicts) {
+      whyBlocked = p.done
+        ? ('التحليل مقفول: اتجاوب ' + ar(p.done) + ' من ' + ar(p.req) + ' سؤال، ومفيش ولا إجابة شغّلت قاعدة من المكتبة. كمّل الإجابات اللي عليها القواعد.')
+        : ('التحليل مقفول: مفيش ولا إجابة متسجلة. اتجاوب ' + ar(p.req) + ' سؤال مطلوب الأول.');
+    }
     var bar = el('div', { class: 'stepbar' });
     bar.appendChild(el('button', {
-      class: 'big-btn', type: 'button',
-      onclick: function () { saveNow(); view = 'result'; render(); }
-    }, [document.createTextNode('خلصت — شوف التحليل')]));
+      class: 'big-btn', type: 'button', 'data-gate': 'result',
+      disabled: nVerdicts ? null : 'disabled',
+      onclick: function () {
+        if (!nVerdicts) { toast(whyBlocked); return; }
+        saveNow(); view = 'result'; render();
+      }
+    }, [document.createTextNode(nVerdicts ? 'خلصت — شوف التحليل' : 'التحليل مقفول — محتاج إجابة تشغّل قاعدة')]));
+    if (whyBlocked) {
+      bar.appendChild(el('p', { class: 'hint', 'data-no-i18n': '1', 'data-gate-why': 'result', text: whyBlocked }));
+    }
     bar.appendChild(el('div', { class: 'side' }, [
       el('button', { class: 'btn', type: 'button', onclick: function () { view = 'home'; render(); } }, [document.createTextNode('العملاء')])
     ]));
