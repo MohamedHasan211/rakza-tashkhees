@@ -29,7 +29,7 @@ const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
 
 const UI_DIR = path.join(__dirname, 'ui');
-const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'pack.json'];
+const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'purpose.js', 'definition.js', 'script.js', 'gender.js', 'pack.json'];
 let uiProblems = [];
 
 function esc(t) {
@@ -84,6 +84,12 @@ const MODELS = {
     label: 'دقيق (٣.١ جيجا)',
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin',
     bytes: 3095033483
+  },
+  base: {
+    file: 'ggml-base.bin',
+    label: 'أسرع (٠.١٥ جيجا)',
+    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+    bytes: 147951465
   },
   small: {
     file: 'ggml-small.bin',
@@ -863,6 +869,26 @@ ipcMain.handle('llm:pick-dir', async function () {
   llmCache = { dir: null, inst: null };
   return { ok: true, dir: dir, status: llm().status() };
 });
+ipcMain.handle('llm:compose', async function (evt, req) {
+  req = req || {};
+  const name = String(req.clientName || '').trim();
+  const known = String(req.known || '').trim();
+  const fem = String(req.gender || '') === 'f';
+  const senderFem = String(req.senderGender || 'm') === 'f';
+  const prompt = 'اكتب رسالة واتساب قصيرة بالعربي المصري لعميل' + (name ? ' اسمه ' + name : '') + '.' +
+    (fem ? ' العميل ست، فكل الخطاب والضمائر والأفعال بصيغة المؤنث.' : ' العميل راجل، فكل الخطاب بصيغة المذكر.') +
+    (senderFem ? ' كاتب الرسالة ست، فصيغة المتكلم مؤنث (عايزة، محتاجة).' : ' كاتب الرسالة راجل، فصيغة المتكلم مذكر (عايز، محتاج).') + '\n' +
+    (known ? 'المعلومات المعروفة عنه: ' + known + '\n' : '') +
+    'الرسالة بتطلب منه يبعت تسجيل صوتي دقيقتين يجاوب فيه خمس أسئلة: مجاله، خبرته ومستواه، شغله اليومي، حجم شغله، وبيبيع لمين.\n' +
+    'الأسئلة بصيغة العميل ومختصرة، والأسلوب ودّي ومباشر من غير مقدمات طويلة.\n' +
+    'رد بالرسالة بس، من غير أي شرح ولا عناوين.';
+  try {
+    const r = await llm().complete(prompt);
+    return { ok: true, text: String(r.text || '').trim() };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+});
 ipcMain.handle('llm:phrase', async function (evt, req) {
   req = req || {};
   const prompt = 'الجملة من ورقة علمية: "' + String(req.quote || '') + '".\n' +
@@ -1145,6 +1171,12 @@ if (!gotLock) {
     log('second-instance: focusing the running window');
     if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   });
+  const marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log });
+  ipcMain.handle('marsad:status', function () { return marsad.status(); });
+  ipcMain.handle('marsad:start', function () { return marsad.start(); });
+  ipcMain.handle('marsad:stop', function () { return marsad.stop(); });
+  app.on('will-quit', function () { try { marsad.stop(); } catch (e) {} });
+
   app.whenReady().then(function () {
     log('app ready');
     ensureDirs();
@@ -1152,9 +1184,10 @@ if (!gotLock) {
     const packNow = readPackFrom(UI_DIR);
     log('pack ' + (packNow.version || 'missing') + ' · ' + (packNow.rulesTotal || 0) + ' rules · signature ' + (packNow.sigOk ? 'ok' : 'FAILED') + ' · hash ' + (packNow.hashOk ? 'ok' : 'MISMATCH'));
     createWindow();
+    try { marsad.start(); } catch (e) { log('marsad start failed: ' + e); }
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+                              }
