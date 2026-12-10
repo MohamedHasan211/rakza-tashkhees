@@ -89,7 +89,12 @@ window.RakzaTest = (function () {
     if (!dims.length) {
       (R.dims || []).forEach(function (d) { if (d.count > 0 && dims.indexOf(d.id) === -1) dims.push(d.id); });
     }
-    if (!dims.length) dims = ['offer', 'process'];
+    /* مفيش أحكام = مفيش أسئلة اختبار. مفيش محور افتراضي. */
+    if (!dims.length) {
+      var none = { id: opts.id || ('test-' + Date.now().toString(36)), at: opts.at || new Date().toISOString(), version: VERSION, dims: [], items: [] };
+      none.reason = 'مفيش حكم واحد في التحليل، فمفيش سؤال اختبار يتكتب. اعمل التحليل الأول.';
+      return none;
+    }
     var items = [];
     dims.forEach(function (dim) {
       var pool = BANK[dim] || [];
@@ -97,9 +102,10 @@ window.RakzaTest = (function () {
         items.push({ id: it.id, dim: dim, q: it.q, options: it.options.slice(), correct: it.correct, why: it.why, source: it.source });
       });
     });
+    /* المعرّف والوقت بيتحددوا من بره لو اتبعتوا (الاختبارات بتستخدم ده)، وإلا من الساعة */
     return {
-      id: 'test-' + Date.now().toString(36),
-      at: new Date().toISOString(),
+      id: opts.id || ('test-' + Date.now().toString(36)),
+      at: opts.at || new Date().toISOString(),
       version: VERSION,
       dims: dims,
       items: items
