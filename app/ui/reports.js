@@ -29,6 +29,9 @@ window.RakzaReports = (function () {
 
   var LEVEL_NAMES = ['مبتدئ', 'متوسط', 'متقدم'];
 
+  var DIM_AR = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
+  function dimAr(d) { return DIM_AR[d] || d; }
+
   function fmt(kind, n) {
     var T = window.RakzaTraining;
     if (T) {
@@ -86,6 +89,22 @@ window.RakzaReports = (function () {
       date: (opts.at || new Date().toISOString()).slice(0, 10),
       pack: { version: (R && R.version) || '', date: (R && R.packDate) || '', rules: (R && R.rulesTotal) || 0 },
       methods: (R && R.methods) || null,
+      /* سطر التحويل: أي موديل حوّل، وكام مقطع اترفض — بيظهر في التقرير الداخلي */
+      transcribe: (function () {
+        var f = rec && rec.follow;
+        if (!f || !Array.isArray(f.notes) || !f.notes.length) return null;
+        var models = {};
+        var ms = 0;
+        f.notes.forEach(function (n) {
+          var label = n && n.model ? String(n.model) : 'غير معروف';
+          if (n && n.sizeMismatch) label += ' — الملف اللي في مكانه مقاسه ' + Math.round(Number(n.modelBytes || 0) / 1048576) + ' ميجا بدل ' + Math.round(Number(n.expectedBytes || 0) / 1048576) + ' ميجا';
+          if (n && n.fellBack) label += ' (المطلوب ' + String(n.requestedModel || '') + '، نزل تلقائي: ' + String(n.fallbackReason || '').slice(0, 80) + ')';
+          models[label] = (models[label] || 0) + 1;
+          ms += Number(n.ms || 0);
+        });
+        var rejected = (f.review || []).filter(function (rv) { return rv && rv.rejected; }).length;
+        return { models: Object.keys(models).map(function (k) { return k + ' (' + models[k] + ')'; }).join('، '), ms: ms, rejected: rejected, notes: f.notes.length };
+      })(),
       goal: (rec.answers && rec.answers.q_goal) || '',
       verdicts: (R && R.verdicts || []).map(function (v) {
         return {
@@ -220,14 +239,18 @@ window.RakzaReports = (function () {
       if (rep.diffs && rep.diffs.length) {
         out.push('  فحص الاتساق: ' + arNum(rep.diffs.length) + ' حكم اتغيّر بين التحليلات:');
         rep.diffs.forEach(function (d) {
-          var line = d.kind === 'changed' ? ('اتغيّر «' + d.dim + '»: ' + d.from + ' ← ' + d.to)
-            : d.kind === 'new' ? ('ظهر حكم في «' + d.dim + '»: ' + d.to)
-            : d.kind === 'gone' ? ('اتشال حكم «' + d.dim + '»: ' + d.from)
-            : ('الاختبار غيّر «' + d.dim + '»: ' + d.from + ' ← ' + d.to);
+          var line = d.kind === 'changed' ? ('اتغيّر «' + dimAr(d.dim) + '»: ' + d.from + ' ← ' + d.to)
+            : d.kind === 'new' ? ('ظهر حكم في «' + dimAr(d.dim) + '»: ' + d.to)
+            : d.kind === 'gone' ? ('اتشال حكم «' + dimAr(d.dim) + '»: ' + d.from)
+            : ('الاختبار غيّر «' + dimAr(d.dim) + '»: ' + d.from + ' ← ' + d.to);
           out.push('   • ' + line + (d.why ? ' — ' + d.why : ''));
         });
       } else {
         out.push('  فحص الاتساق: مفيش حكم اتغيّر بين التحليلات.');
+      }
+      if (rep.transcribe) {
+        out.push('  التحويل تم بموديل ' + (rep.transcribe.models || 'غير معروف') + ' · ' + arNum(rep.transcribe.notes) + ' فويس نوت · ' + arNum(Math.round(rep.transcribe.ms / 1000)) + ' ثانية إجمالي، والمقاطع اللي اترفضت عددها ' + arNum(rep.transcribe.rejected) + '.');
+        if (rep.transcribe.rejected) out.push('  المقاطع المرفوضة مش محسوبة على إنها كلام العميل، ومش داخلة التحليل ولا خطة التدريب.');
       }
       if (rep.analysisUsed.conflicts) out.push('  تناقض بين المتابعة والفورم: ' + arNum(rep.analysisUsed.conflicts) + ' نقطة.');
       if (rep.analysisUsed.test) out.push('  الاختبار: ' + arNum(rep.analysisUsed.test.pct) + '٪ (' + arNum(rep.analysisUsed.test.correct) + ' من ' + arNum(rep.analysisUsed.test.total) + ') — دخل ترتيب الجلسات.');
