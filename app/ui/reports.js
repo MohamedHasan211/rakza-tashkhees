@@ -16,7 +16,7 @@ window.RakzaReports = (function () {
     clientName: true,
     date: true,
     goal: true,          /* الهدف اللي هو نفسه كتبه في الفورم */
-    competencies: ['name', 'level', 'quote'],   /* اسم الكفاءة، مستواه، وجملة من كلامه */
+    competencies: ['name', 'level', 'quote', 'question'],   /* اسم الكفاءة، مستواه، السؤال اللي اتسأله، وجملة من كلامه */
     plan: ['sessions', 'minutes', 'weeks', 'startNote', 'practiceShare'],
     homework: true,
     signature: true
@@ -37,6 +37,22 @@ window.RakzaReports = (function () {
       if (kind === 'n' && T.arN) return T.arN(n);
     }
     return String(n);
+  }
+
+  /* نص السؤال من المفتاح: التقرير بيتكلم بالمتن اللي العميل شافه، مش بكود داخلي */
+  function qText(qid) {
+    var id = String(qid || '');
+    if (!id) return '';
+    var E = window.RakzaEngine;
+    if (E && E.BANK) {
+      for (var i = 0; i < E.BANK.length; i++) { if (E.BANK[i].id === id) return String(E.BANK[i].q); }
+    }
+    var L = window.RakzaLib;
+    if (L && L.questions) {
+      var q = L.questions[id];
+      if (q && q.q) return String(q.q);
+    }
+    return id;
   }
 
   function levelWord(score) {
@@ -60,7 +76,7 @@ window.RakzaReports = (function () {
       verdicts: (R && R.verdicts || []).map(function (v) {
         return {
           dim: v.name, headline: v.headline, why: v.why, source: v.source, confidence: v.confidence,
-          evidence: (v.evidence || []).map(function (e) { return { q: e.q, a: String(e.value) }; })
+          evidence: (v.evidence || []).map(function (e) { return { q: qText(e.q), qid: e.q, a: String(e.value) }; })
         };
       }),
       conflicts: (R && R.conflicts || []).map(function (c) { return { id: c.id, text: c.text }; }),
@@ -86,6 +102,7 @@ window.RakzaReports = (function () {
       var ev = (v.evidence || [])[0];
       comps.push({
         name: v.name,
+        question: ev ? qText(ev.q) : '',
         quote: ev ? String(ev.value) : ''
       });
     });
@@ -187,7 +204,7 @@ window.RakzaReports = (function () {
     out.push('');
     out.push('اللي اتقاس (من إجاباتك):');
     rep.competencies.forEach(function (c) {
-      out.push('• ' + c.name + (c.quote ? ': ' + c.quote : ''));
+      out.push('• ' + c.name + (c.question ? '\n   سؤالك: ' + c.question : '') + (c.quote ? '\n   إجابتك: ' + c.quote : ''));
     });
     if (rep.plan) {
       out.push('');
@@ -235,7 +252,9 @@ window.RakzaReports = (function () {
     if (isClient) {
       body.push('<section><h2>اللي اتقاس (من إجاباتك)</h2><ul>');
       (rep.competencies || []).forEach(function (c) {
-        body.push('<li><b>' + esc(c.name) + '</b>' + (c.quote ? ': ' + esc(c.quote) : '') + '</li>');
+        body.push('<li><b>' + esc(c.name) + '</b>' +
+          (c.question ? '<br><span class="q">سؤالك: ' + esc(c.question) + '</span>' : '') +
+          (c.quote ? '<br><span class="a">إجابتك: ' + esc(c.quote) + '</span>' : '') + '</li>');
       });
       body.push('</ul></section>');
       if (rep.plan) {
@@ -304,6 +323,7 @@ window.RakzaReports = (function () {
   }
 
   return {
+    qText: qText,
     VERSION: VERSION,
     CLIENT_ALLOW: CLIENT_ALLOW,
     FORBIDDEN_WORDS: FORBIDDEN_WORDS,
