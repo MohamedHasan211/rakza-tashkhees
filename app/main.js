@@ -2,7 +2,7 @@
    البيانات في فولدر بيانات البرنامج، والصوت بيتحول لمكتوب على الجهاز بـ whisper.cpp. */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -712,6 +712,93 @@ ipcMain.handle('google:open-link', function (evt, url) {
     return { ok: false, error: 'bad url' };
   }
   return shell.openExternal(u).then(function () { return { ok: true }; }).catch(function (e) { return { ok: false, error: e.message }; });
+});
+
+/* ---------- الحاصد: البحث التلقائي في المكتبات العلمية ----------
+   أربع عناوين بس، وكلها بيانات منظمة. اللي بيطلع من الجهاز: كلمات مواضيع عامة من مكتبتنا.
+   مفيش اسم عميل ولا إجابة ولا نص من ملفاته. الدورة بتحصل بس على الكهربا والجهاز مش مستخدم،
+   كل نص ساعة، وبسقف تشغيلات في اليوم. أي مصدر بيفشل بيتخطى بسطر في السجل، مش مودال. */
+const harvestnet = require('./harvestnet.js');
+const HV_EVERY_MS = 30 * 60 * 1000;
+const HV_IDLE_SEC = 90;
+const HV_RUNS_DAY = 8;
+
+const hv = { on: false, sources: [], topicIndex: 0, day: '', runs: 0, timer: null, busy: false, last: null };
+
+function hvToday() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function hvNote(msg) { log('harvest: ' + msg); }
+function hvSend(payload) {
+  if (win && !win.isDestroyed()) { try { win.webContents.send('harvest:papers', payload); } catch (e) {} }
+}
+
+async function hvRun(reason) {
+  if (hv.busy) return { ok: false, error: 'busy' };
+  if (!hv.sources.length) return { ok: false, error: 'no sources' };
+  if (hv.day !== hvToday()) { hv.day = hvToday(); hv.runs = 0; }
+  if (hv.runs >= HV_RUNS_DAY) return { ok: false, error: 'ceiling' };
+  hv.busy = true;
+  try {
+    const topic = harvestnet.TOPICS[hv.topicIndex % harvestnet.TOPICS.length];
+    hv.topicIndex = (hv.topicIndex + 1) % harvestnet.TOPICS.length;
+    hv.runs++;
+    const r = await harvestnet.runOnce({ sources: hv.sources.slice(), perSource: 20, topic: topic });
+    hv.last = { at: new Date().toISOString(), topic: topic, papers: r.papers.length, requests: r.requests, log: r.log, reason: reason };
+    hvNote('run ' + hv.runs + '/' + HV_RUNS_DAY + ' (' + reason + ') topic="' + topic + '" papers=' + r.papers.length + ' requests=' + r.requests +
+      ' ' + (r.log || []).map(function (l) { return l.source + ':' + (l.ok ? l.got : 'x'); }).join(' '));
+    hvSend({ topic: topic, papers: r.papers, log: r.log, at: hv.last.at, reason: reason });
+    return { ok: true, papers: r.papers.length, topic: topic, runs: hv.runs };
+  } catch (e) {
+    hvNote('run failed: ' + String(e && e.message || e));
+    return { ok: false, error: String(e && e.message || e) };
+  } finally {
+    hv.busy = false;
+  }
+}
+
+function hvTick() {
+  if (!hv.on || hv.busy || !hv.sources.length) return;
+  try {
+    if (powerMonitor.isOnBatteryPower()) { hvNote('skip: on battery'); return; }
+    if (powerMonitor.getSystemIdleTime() < HV_IDLE_SEC) { hvNote('skip: machine in use'); return; }
+  } catch (e) {}
+  hvRun('auto');
+}
+
+function hvConfigure(cfg) {
+  cfg = cfg || {};
+  if (typeof cfg.on === 'boolean') hv.on = cfg.on;
+  if (Array.isArray(cfg.sources)) {
+    const known = ['openalex', 'crossref', 'pubmed', 'arxiv'];
+    hv.sources = cfg.sources.map(function (x) { return String(x); }).filter(function (x) { return known.indexOf(x) !== -1; });
+  }
+  const shouldRun = hv.on && hv.sources.length > 0;
+  if (shouldRun && !hv.timer) hv.timer = setInterval(hvTick, HV_EVERY_MS);
+  if (!shouldRun && hv.timer) { clearInterval(hv.timer); hv.timer = null; }
+  return hvState();
+}
+
+function hvState() {
+  let onBattery = null, idle = null;
+  try { onBattery = powerMonitor.isOnBatteryPower(); idle = powerMonitor.getSystemIdleTime(); } catch (e) {}
+  return {
+    ok: true, on: hv.on, sources: hv.sources.slice(), runsToday: hv.runs, runsCap: HV_RUNS_DAY,
+    nextInMs: hv.timer ? HV_EVERY_MS : null, onBattery: onBattery, idleSeconds: idle,
+    last: hv.last ? { at: hv.last.at, topic: hv.last.topic, papers: hv.last.papers, reason: hv.last.reason } : null
+  };
+}
+
+ipcMain.handle('harvest:config', function (evt, cfg) { return hvConfigure(cfg); });
+ipcMain.handle('harvest:status', function () { return hvState(); });
+ipcMain.handle('harvest:run', async function (evt, opts) {
+  const force = !!(opts && opts.force);
+  if (!force) {
+    if (!hv.on) return { ok: false, error: 'off' };
+    try {
+      if (powerMonitor.isOnBatteryPower()) return { ok: false, error: 'battery' };
+      if (powerMonitor.getSystemIdleTime() < HV_IDLE_SEC) return { ok: false, error: 'in use' };
+    } catch (e) {}
+  }
+  return hvRun(force ? 'manual' : 'auto');
 });
 
 function probeRenderer() {
