@@ -5,7 +5,7 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const ROOT = path.join(__dirname, '..');
+const ROOT = P.root;
 const SC = process.env.SCENARIO || 'full';
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-gpu');
