@@ -76,15 +76,20 @@ jobs:
         run: |
           node build/assemble-ui.js
           node build/assemble-ui.js --check
-      - name: Download ffmpeg (static Windows build)
+      - name: Download ffmpeg (LGPL static Windows build)
         shell: pwsh
         run: |
           # ffmpeg/ffprobe بينزلوا وقت البناء بس وبيتحطوا في الحزمة — مفيش أي تنزيل وقت التشغيل
-          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
-          $shaFile = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip.sha256'
-          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip -UseBasicParsing
-          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256' -OutFile $shaFile -UseBasicParsing
-          $want = ((Get-Content $shaFile -Raw) -split '\s+')[0].ToLower()
+          # بيلد LGPL (من غير x264) عشان التوزيع، والبصمة بتتحقق من نفس النسخة
+          $name = 'ffmpeg-master-latest-win64-lgpl.zip'
+          $base = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest'
+          $zip = Join-Path $env:RUNNER_TEMP $name
+          $shaFile = Join-Path $env:RUNNER_TEMP 'ffmpeg-checksums.sha256'
+          Invoke-WebRequest -Uri "$base/$name" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "$base/checksums.sha256" -OutFile $shaFile -UseBasicParsing
+          $line = Get-Content $shaFile | Where-Object { $_ -match [regex]::Escape($name) } | Select-Object -First 1
+          if (-not $line) { throw "checksums.sha256 has no entry for $name" }
+          $want = ($line -split '\s+')[0].ToLower()
           $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if ($want -ne $got) { throw "ffmpeg zip sha256 mismatch: $got != $want" }
           Write-Host "ffmpeg zip sha256 OK: $got"
