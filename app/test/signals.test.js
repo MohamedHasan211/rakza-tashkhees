@@ -1,10 +1,11 @@
 /* اختبار إشارات العميل: كل إشارة بجملة حرفية من كلامه */
+const P = require('./_paths');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const ctx = { window: {}, console: console };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'signals.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(P.uiDir, 'signals.js'), 'utf8'), ctx);
 const S = ctx.window.RakzaSignals;
 
 let pass = 0, fail = 0;
