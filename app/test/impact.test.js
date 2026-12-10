@@ -2,11 +2,12 @@
    بنشغّل نفس خط التشخيص كامل مرتين: مرة بالموديول، ومرة وهو مستبدل بستَب بيرجّع فاضي.
    لو الناتج طلع حرف بحرف زي ما هو، يبقى الموديول مالوش أثر → الاختبار بيفشل وباسم الموديول.
    الاختبار ده بيمنع إن حد يضيف مكتبة «ديكور»: مكتبة مش بتغيّر ناتج = بيلد أحمر. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 const MODS = ['library.js', 'purpose.js', 'definition.js', 'signals.js', 'engine.js', 'rules.js',
   'training.js', 'design.js', 'planfile.js', 'bench.js', 'followq.js', 'synthesis.js', 'roast.js',
   'reports.js', 'test.js', 'posts.js', 'qlog.js', 'progress.js', 'history.js', 'video.js'];
@@ -62,7 +63,7 @@ function pipeline(ctx) {
   out.posts = (ctx.RakzaPosts.build({ analyses: [{ rec: rec, analysis: an }] }) || []).length;
   out.test = (ctx.RakzaTest.build(an) || {}).items.length;
   out.fq = (ctx.RakzaFollowQ.build({ verdicts: an.verdicts }) || []).map(function (x) { return x.text; });
-  out.roast = (ctx.RakzaRoast.items({ analysis: an }) || []).length;
+  out.roast = (ctx.RakzaRoast.items({ analysis: an, synthesis: ctx.RakzaSynthesis.build(an), answers: answers }) || []).length;
   out.synth = (ctx.RakzaSynthesis.build(an) || {}).agreement;
   out.design = (ctx.RakzaDesign.gate() || {}).accepted.length;
   out.bench = ctx.RakzaBench.compare({ rows: [{ type: 'owner', size: 'small', dim: 'deals', min: 1, max: 3, source: 'x' }] },
