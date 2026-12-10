@@ -10,3 +10,6 @@ build/out/
 vendor/whisper/whisper-cli
 # ui.js ناتج بيتجمّع من ui/_parts — مش مصدر
 /ui/ui.js
+# المفتاح الخاص لتوقيع حزمة القواعد — عمره ما يدخل المستودع
+signing/pack-key.json
+.rakza-signing/
