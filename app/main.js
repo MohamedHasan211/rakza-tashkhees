@@ -537,9 +537,11 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
 
 ipcMain.handle('backup:save', async function (evt, payload) {
   const stamp = new Date().toISOString().slice(0, 10);
+  /* الاسم اللي الكارت بيطلبه (لو موجود) بدل الاسم العام — عشان اسم الملف ما يتكررش */
+  const asked = String((payload && payload.name) || '').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
   const r = await dialog.showSaveDialog(win, {
     title: 'احفظ نسخة احتياطية',
-    defaultPath: path.join(app.getPath('documents'), 'rakza-backup-' + stamp + (payload && payload.ext || '.json')),
+    defaultPath: path.join(app.getPath('documents'), (asked || ('rakza-backup-' + stamp)) + (payload && payload.ext || '.json')),
     filters: [{ name: payload && payload.ext === '.csv' ? 'CSV' : 'JSON', extensions: [String((payload && payload.ext || '.json').replace('.', ''))] }]
   });
   if (r.canceled || !r.filePath) return { ok: false, canceled: true };
@@ -1266,4 +1268,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+     }
