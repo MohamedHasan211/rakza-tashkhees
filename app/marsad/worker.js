@@ -1,0 +1,250 @@
+/* مرصد — العملية اللي بتشتغل في الباك جراوند.
+   بتشتغل لوحدها، بتسجل نبضة، وبتسجل كل مرحلة خلصت. لو اتقفلت أو وقعت، الشغل يكمل من آخر مرحلة.
+   التشغيل: node worker.js <مجلد البيانات> [مرة واحدة|دائم] */
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const { Store } = require('./store');
+const ing = require('./ingest');
+const res = require('./resources');
+
+const ARG = process.argv[2] || path.join(process.cwd(), 'marsad-data');
+const ONCE = (process.argv[3] || '') === 'once';
+const roleMod = require('./role');
+const ROLE = /\.json$/.test(ARG) ? roleMod.ensureRoleDirs(roleMod.loadRole(ARG)) : null;
+const ROOT = ROLE ? ROLE.root : ARG;
+const roleCfg = ROLE || {};
+const store = new Store(ROLE || ROLE === null && ARG);
+const LIBRARY = ROLE ? ROLE.libraryFile : path.join(ROOT, 'items.json');
+
+let stopping = false;
+let currentId = null;
+
+function log(obj) {
+  process.stdout.write(JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n');
+}
+
+process.on('SIGTERM', function () {
+  stopping = true;
+  log({ event: 'stop-requested', job: currentId });
+  ing.killAll();
+  store.heartbeat({ state: 'stopped', job: currentId });
+  process.exit(0);
+});
+process.on('SIGINT', function () { process.emit('SIGTERM'); });
+
+const beat = setInterval(function () {
+  if (!stopping) store.heartbeat({ state: currentId ? 'working' : 'idle', job: currentId });
+}, 5000);
+store.heartbeat({ state: 'idle', job: null });
+
+/* قبل أي مرحلة تقيلة: لو الجهاز مشغول، بنستنى ونبطّأ — ومابنفشلش الشغلانة أبدًا.
+   بعد ٦ محاولات بنكمّل بالراحة (عشان الشغل مايتجمدش للأبد) ونسجل إننا كمّلنا تحت حمل. */
+async function waitForRoom(label, jobId) {
+  const CAP = (roleCfg && roleCfg.dailyCapMinutes) || 180;
+  const capState = res.capped(ROOT, CAP);
+  if (capState.capped) {
+    store.updateJob(jobId, { state: 'capped', reason: 'وصل السقف اليومي ' + capState.capMinutes + ' دقيقة' });
+    log({ event: 'capped', job: jobId, usedMinutes: capState.usedMinutes, capMinutes: capState.capMinutes });
+    return false;
+  }
+  for (let i = 0; i < 6; i++) {
+    const b = res.busy((roleCfg && roleCfg.loadThreshold) || 0.7);
+    if (!b.busy) return true;
+    const WAIT = parseInt(process.env.MARSAD_BACKOFF_SEC || '15', 10) * 1000;
+    log({ event: 'backoff', job: jobId, stage: label, load1: b.load1, cores: b.cores, ratio: b.ratio, waitSec: WAIT / 1000, attempt: i + 1 });
+    store.heartbeat({ state: 'waiting-load', job: jobId, ratio: b.ratio });
+    await new Promise(function (r) { setTimeout(r, WAIT); });
+  }
+  log({ event: 'proceed-under-load', job: jobId, stage: label });
+  return true;
+}
+
+function stageDone(job, name, artifacts) {
+  const done = Object.assign({}, job.done);
+  done[name] = new Date().toISOString();
+  const arts = Object.assign({}, job.artifacts, artifacts || {});
+  store.updateJob(job.id, { done: done, artifacts: arts, stage: name });
+}
+
+async function processJob(job) {
+  currentId = job.id;
+  store.updateJob(job.id, { state: 'running', stage: job.stage || 'probe', attempts: (job.attempts || 0) + 1 });
+  const src = job.source;
+  const textDir = path.join(ROOT, 'text', job.id);
+  fs.mkdirSync(textDir, { recursive: true });
+  const frameDir = path.join(ROOT, 'frames', job.id);
+  fs.mkdirSync(frameDir, { recursive: true });
+  const wav = path.join(ROOT, 'media', job.id + '.wav');
+
+  let meta = job.meta;
+  if (!job.done.probe) {
+    meta = await ing.probe(src);
+    meta.source = src;
+    store.updateJob(job.id, { meta: meta });
+    stageDone(job, 'probe', {});
+    job = store.getJob(job.id);
+    log({ event: 'stage', job: job.id, stage: 'probe', duration: meta.duration, size: meta.width + 'x' + meta.height, audio: meta.hasAudio });
+  }
+
+  if (!(await waitForRoom('probe', job.id))) { currentId = null; return; }
+  let segs = [];
+  const capFile = job.captions || ing.findCaptionsFor(src);
+  if (capFile) {
+    if (!job.done.captions) {
+      segs = ing.parseCaptions(capFile);
+      fs.writeFileSync(path.join(textDir, 'segments.json'), JSON.stringify(segs, null, 2));
+      stageDone(job, 'captions', { captions: capFile, segments: path.join(textDir, 'segments.json') });
+      job = store.getJob(job.id);
+      log({ event: 'stage', job: job.id, stage: 'captions', file: path.basename(capFile), segments: segs.length, model: 'none' });
+    } else {
+      segs = JSON.parse(fs.readFileSync(path.join(textDir, 'segments.json'), 'utf8'));
+    }
+  } else if (meta.hasAudio && ing.config.WHISPER_BIN) {
+    if (!job.done.audio) {
+      await ing.extractAudio(src, wav);
+      stageDone(job, 'audio', { wav: wav });
+      job = store.getJob(job.id);
+      log({ event: 'stage', job: job.id, stage: 'audio' });
+    }
+    if (!job.done.transcribe) {
+      const t0 = Date.now();
+      segs = await ing.transcribe(wav, path.join(textDir, 'transcript'));
+      fs.writeFileSync(path.join(textDir, 'segments.json'), JSON.stringify(segs, null, 2));
+      stageDone(job, 'transcribe', { segments: path.join(textDir, 'segments.json') });
+      job = store.getJob(job.id);
+      log({ event: 'stage', job: job.id, stage: 'transcribe', segments: segs.length, ms: Date.now() - t0 });
+    } else {
+      segs = JSON.parse(fs.readFileSync(path.join(textDir, 'segments.json'), 'utf8'));
+    }
+  }
+
+  if (!(await waitForRoom('scenes', job.id))) { currentId = null; return; }
+  if (!job.done.scenes) {
+    const sc = await ing.scenes(src, meta.duration);
+    fs.writeFileSync(path.join(textDir, 'scenes.json'), JSON.stringify(sc, null, 2));
+    stageDone(job, 'scenes', { scenes: path.join(textDir, 'scenes.json') });
+    job = store.getJob(job.id);
+    log({ event: 'stage', job: job.id, stage: 'scenes', count: sc.length });
+  }
+  const sceneList = JSON.parse(fs.readFileSync(path.join(textDir, 'scenes.json'), 'utf8'));
+
+  const MEASURES = (ROLE && ROLE.measures && ROLE.measures.length) ? ROLE.measures : ['captions','transcript','scenes','ocr','motion'];
+  const wants = function (m) { return MEASURES.indexOf(m) >= 0; };
+  let motions = [];
+  if (wants('motion') && !job.done.motion) {
+    if (!(await waitForRoom('motion', job.id))) { currentId = null; return; }
+    motions = await ing.motion(src);
+    fs.writeFileSync(path.join(textDir, 'motion.json'), JSON.stringify(motions));
+    stageDone(job, 'motion', { motion: path.join(textDir, 'motion.json') });
+    job = store.getJob(job.id);
+    log({ event: 'stage', job: job.id, stage: 'motion', points: motions.length });
+  } else if (wants('motion')) {
+    motions = JSON.parse(fs.readFileSync(path.join(textDir, 'motion.json'), 'utf8'));
+  }
+
+  const ocrPath = path.join(textDir, 'ocr.json');
+  if (!wants('ocr')) { fs.writeFileSync(ocrPath, '{}'); }
+  else if (!job.done.ocr) {
+    const ocrByScene = {};
+    const limit = Math.min(sceneList.length, ing.config.OCR_MAX_FRAMES);
+    for (let i = 0; i < limit; i++) {
+      if (stopping) break;
+      const s = sceneList[i];
+      const png = path.join(frameDir, 'scene-' + String(i).padStart(4, '0') + '.png');
+      await ing.grabFrame(src, s.start + 0.1, png);
+      ocrByScene[s.id] = await ing.ocr(png);
+      store.heartbeat({ state: 'working', job: job.id, ocr: i + 1 + '/' + limit });
+    }
+    fs.writeFileSync(ocrPath, JSON.stringify(ocrByScene, null, 2));
+    stageDone(job, 'ocr', { ocr: ocrPath, frames: frameDir });
+    job = store.getJob(job.id);
+    log({ event: 'stage', job: job.id, stage: 'ocr', frames: limit });
+  }
+  const ocrByScene = wants('ocr') ? JSON.parse(fs.readFileSync(ocrPath, 'utf8')) : {};
+
+  if (!job.done.timeline) {
+    const tl = ing.buildTimeline(meta, sceneList, segs, motions, ocrByScene);
+    const tlPath = path.join(textDir, 'timeline.json');
+    fs.writeFileSync(tlPath, JSON.stringify(tl, null, 2));
+    stageDone(job, 'timeline', { timeline: tlPath });
+    log({ event: 'stage', job: job.id, stage: 'timeline', scenes: tl.scenes.length, coverageGap: tl.coverageGap });
+  }
+
+  // بوابة القبول: البند يدخل لو مصدره موجود + مش متعارض + مصدرين مستقلين. غير كده مرفوض أو بركة انتظار.
+  const gate = require('./gate');
+  const tl = JSON.parse(fs.readFileSync(path.join(textDir, 'timeline.json'), 'utf8'));
+  const sourcesPath = path.join(ROOT, 'sources.json');
+  let registry = [];
+  try { registry = JSON.parse(fs.readFileSync(sourcesPath, 'utf8')); } catch (e) { registry = []; }
+  const decisionLog = [];
+  const seen = {};
+  // نسخة منسوخة على مستوى المصدر: لو نص الفيديو كله شبه نص مصدر موجود، المصدر ده مابيأكدش حاجة.
+  const jobText = segs.map(function (s) { return s.text; }).join(' ');
+  const docsByUrl = {};
+  registry.forEach(function (r) { docsByUrl[r.url] = (docsByUrl[r.url] || '') + ' ' + r.text; });
+  const blockedUrls = [];
+  Object.keys(docsByUrl).forEach(function (u) {
+    const j = gate.jaccard(jobText, docsByUrl[u]);
+    if (j >= 0.85) blockedUrls.push(u);
+  });
+  if (blockedUrls.length) log({ event: 'syndicated-copy', job: job.id, of: blockedUrls, jobTextLen: jobText.length });
+  tl.scenes.forEach(function (s) {
+    const text = (s.transcript || s.ocr || '').trim();
+    if (!text) return;
+    const url = job.sourceUrl || src;
+    const cand = { id: job.id + '#' + s.id, url: url, author: job.author || '', text: text };
+    if (seen[cand.id]) return;
+    seen[cand.id] = true;
+    const res = gate.gate(cand, registry, { blockedUrls: blockedUrls });
+    if (blockedUrls.length && res.state !== 'escalate') {
+      res.state = 'rejected';
+      res.reasons = ['نسخة منسوخة من مصدر موجود (' + blockedUrls[0] + ') — مصدر واحد مش اتنين'];
+    }
+    decisionLog.push({ scene: s.id, start: s.start, end: s.end, text: text.slice(0, 200), state: res.state, reasons: res.reasons, independence: res.independence });
+    if (res.state === 'accepted' || res.state === 'escalate') {
+      store.addItem({
+        jobId: job.id, source: url, sceneId: s.id, start: s.start, end: s.end,
+        quote: text.slice(0, 400), transcript: s.transcript, ocr: s.ocr,
+        state: res.state, reasons: res.reasons, corroborators: res.corroborators || []
+      });
+    }
+    registry.push({ id: cand.id, url: url, author: cand.author, text: text, jobId: job.id, sceneId: s.id, state: res.state });
+    if (res.state === 'rejected' && blockedUrls.length) registry.pop();   // النسخة المنسوخة مش بتضيف حاجة للمصادر
+  });
+  fs.writeFileSync(sourcesPath, JSON.stringify(registry, null, 2));
+  const gatePath = path.join(textDir, 'gate.json');
+  fs.writeFileSync(gatePath, JSON.stringify(decisionLog, null, 2));
+  const used = res.noteHeavy(ROOT, (Date.now() - (job.__t0 || Date.now())) / 1000);
+  const counts = decisionLog.reduce(function (a, d) { a[d.state] = (a[d.state] || 0) + 1; return a; }, {});
+  log({ event: 'gate', job: job.id, counts: counts });
+  const needsHim = (counts.escalate || 0) > 0;
+  store.updateJob(job.id, { state: needsHim ? 'awaiting_review' : 'done', stage: 'done', reason: '', gate: counts });
+  log({ event: 'job-finished', job: job.id, state: needsHim ? 'awaiting_review' : 'done' });
+  currentId = null;
+}
+
+(async function main() {
+  log({ event: 'worker-started', root: ROOT, once: ONCE });
+  for (;;) {
+    if (stopping) break;
+    const job = store.nextJob();
+    if (!job) {
+      if (ONCE) break;
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      continue;
+    }
+    try {
+      await processJob(job);
+    } catch (e) {
+      store.updateJob(job.id, { state: 'failed', reason: String(e && e.message || e).slice(0, 400) });
+      log({ event: 'job-failed', job: job.id, reason: String(e && e.message || e).slice(0, 300) });
+      currentId = null;
+      if (ONCE) break;
+    }
+    if (ONCE) break;
+  }
+  clearInterval(beat);
+  store.heartbeat({ state: 'stopped', job: null });
+  log({ event: 'worker-exited' });
+})();
