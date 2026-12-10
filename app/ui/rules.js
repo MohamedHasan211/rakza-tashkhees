@@ -280,6 +280,8 @@ window.RakzaRules = (function () {
       if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return;
       if (!referenced[qid]) answeredNoRule.push(qid);
     });
+    /* الترتيب مش من ترتيب الإجابات: نفس المدخل بترتيب مختلف لازم يطلع نفس الناتج حرف بحرف */
+    answeredNoRule.sort();
 
     var emptyDims = dims.filter(function (d) { return d.count === 0; }).map(function (d) { return d.name; });
 
