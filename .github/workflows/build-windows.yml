@@ -62,6 +62,9 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/llm | Out-Null
           Copy-Item app/*.js,app/package.json Rakza/resources/app/
+          New-Item -ItemType Directory -Force Rakza/resources/app/marsad | Out-Null
+          Copy-Item app/marsad/* Rakza/resources/app/marsad/ -Recurse -Force
+          if (Test-Path app/marsad-supervisor.js) { Copy-Item app/marsad-supervisor.js Rakza/resources/app/ }
           Copy-Item app/ui/* Rakza/resources/app/ui/ -Recurse -Force
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
@@ -82,6 +85,21 @@ jobs:
           foreach ($f in $refs) {
             $p = "Rakza/resources/app/ui/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p (referenced in index.html)" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          # مرصد جزء من البرنامج: ملفاته لازم تبقى في الباكدج
+          foreach ($f in @('app/marsad-supervisor.js')) {
+            if (Test-Path $f) {
+              $p = "Rakza/resources/app/marsad-supervisor.js"
+              if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+              if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+            } else { throw "Missing from the repo: $f" }
+          }
+          if (!(Test-Path "app/marsad")) { throw "Missing from the repo: app/marsad" }
+          Get-ChildItem app/marsad -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring((Resolve-Path "app/marsad").Path.Length).TrimStart('\')
+            $p = "Rakza/resources/app/marsad/$rel"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
           }
           Get-ChildItem app/*.js | ForEach-Object {
