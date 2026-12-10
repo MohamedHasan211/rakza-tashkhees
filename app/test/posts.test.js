@@ -1,9 +1,11 @@
 /* posts.test.js — مولّد البوستات: من التشخيصات، من غير أسماء عملاء ولا فلوس، وبيعدّي نقطة العبور. */
+const PATHS = require('./_paths');
+const path = require('path');
 'use strict';
 const assert = require('assert');
 global.window = {};
-require('../ui/crossing.js');
-require('../ui/posts.js');
+require(path.join(PATHS.uiDir, 'crossing.js'));
+require(path.join(PATHS.uiDir, 'posts.js'));
 const P = window.RakzaPosts;
 let n = 0;
 function ok(c, m) { assert.ok(c, m); n++; }
