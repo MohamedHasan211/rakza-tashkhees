@@ -3,11 +3,12 @@
    ٢) كل سؤال في بنك الأسئلة لازم يتختار لما كلام العميل فيه كلماته.
    ٣) كل قاعدة تصميم مقبولة لازم يكون ليها أثر: تتشال → الحكم على الملف يتغيّر.
    اللي مالوش أثر بيطلع بالاسم، والبيلد بيبقى أحمر. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 function fresh(mods) {
   const ctx = { console: { log: function () {}, error: function () {}, warn: function () {} } };
   const store = {};
