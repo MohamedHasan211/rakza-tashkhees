@@ -1838,6 +1838,63 @@
   }
 
   /* ---------------- التقرير ---------------- */
+  /* ---------------- تتبّع الأرقام ----------------
+     كل رقم في التقرير الداخلي ليه سطر: جاي من إجابة أنهي سؤال، وبأنهي قاعدة ومصدر.
+     الأرقام بتتاخد من نفس اللي التحليل والخطة حسبوه، مش من حساب تاني. */
+  var TRACE_INPUTS = [
+    ['sessionMinutes', 'c_session_len', 'مدة الجلسة'],
+    ['hoursWeek', 'c_hours_week', 'ساعاته في الأسبوع'],
+    ['deadlineWeeks', 'c_deadline', 'الموعد اللي عايز النتيجة فيه']
+  ];
+  function traceCard(rec, R, plan) {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'تتبّع الأرقام' }),
+      el('p', { class: 'hint', text: 'كل رقم في التقرير، جنبه السؤال اللي جاله والإجابة اللي اتبنى عليها. لو الرقم افتراضي أو ناقص، مكتوب كده.' })
+    ]);
+    var rows = el('ul', { class: 'why-list' });
+    function row(text) { rows.appendChild(el('li', { text: text })); }
+    function qText(qid) {
+      var q = findQuestion(qid);
+      if (!q && Engine && Engine.BANK) q = Engine.BANK.filter(function (x) { return x.id === qid; })[0];
+      return q ? String(q.q) : String(qid);
+    }
+    function aText(qid) { var v = (rec.answers || {})[qid]; return v === undefined || v === null || v === '' ? 'مفيش إجابة' : String(v); }
+
+    var fired = (R && R.fired) || [];
+    row('إشارات التحليل: ' + ar(fired.length) + (fired.length ? ' — ' + fired.map(function (f) { return f.dim; }).filter(function (d, i, a) { return a.indexOf(d) === i; }).map(dimName).join('، ') : ''));
+
+    ((R && R.verdicts) || []).forEach(function (v) {
+      row(dimName(v.dim) + ': ' + ar((v.signals || []).length) + ' إشارة — الحكم «' + (v.headline || '') + '»');
+      (v.signals || []).forEach(function (sig) {
+        (sig.evidence || []).forEach(function (e) {
+          row('   • ' + (sig.signal || sig.id) + ' ← ' + qText(e.q) + ' ← إجابته: ' + String(e.value === undefined || e.value === null || e.value === '' ? 'مفيش إجابة' : e.value));
+        });
+        if (!(sig.evidence || []).length) row('   • ' + (sig.signal || sig.id) + ' ← مفيش إجابة مسجّلة، فالإشارة مش مبنية على حاجة');
+      });
+    });
+    if (!((R && R.verdicts) || []).length) row('مفيش حكم لسه، فمفيش رقم اتبنى على إشارة.');
+
+    if (plan && plan.ctx) {
+      var ctx = plan.ctx, raw = ctx.raw || {};
+      TRACE_INPUTS.forEach(function (t) {
+        var key = t[0], qid = t[1], label = t[2];
+        var val = ctx[key];
+        var from = (raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== null && raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== undefined)
+          ? 'من إجابته على: ' + qText(qid) + ' ← ' + aText(qid)
+          : 'افتراضي، ومفيش إجابة على: ' + qText(qid);
+        var unit = key === 'sessionMinutes' ? ' دقيقة' : (key === 'hoursWeek' ? ' ساعة' : (key === 'deadlineWeeks' ? ' أسبوع' : ''));
+        row(label + ': ' + (val === null || val === undefined ? 'مش محدد' : ar(val) + unit) + ' — ' + from);
+      });
+      row('عدد الجلسات: ' + ar((plan.sessions || []).length) + ' — من عدد المحاور اللي فيها إشارة (' + ar(((R && R.verdicts) || []).length) + ') ومدة الجلسة فوق');
+      if ((ctx.missing || []).length) row('ناقص عشان الخطة تتحسب بالظبط: ' + ctx.missing.join('، '));
+      if ((plan.arithmetic || []).length) row('الحساب: ' + plan.arithmetic[0]);
+    } else {
+      row('مفيش خطة محسوبة، فمفيش أرقام وقت.');
+    }
+    card.appendChild(rows);
+    return card;
+  }
+
   function screenReport() {
     var rec = current();
     var s = el('div', { class: 'screen' });
@@ -1863,6 +1920,7 @@
       }
     }
 
+    if (reportKind !== 'client' && R) s.appendChild(traceCard(rec, R, plan));
     var page = el('div', { class: 'card report-page', 'data-no-i18n': '1', dir: 'rtl' }, [
       el('pre', { class: 'report-pre', text: text })
     ]);
@@ -1979,8 +2037,27 @@
     box.appendChild(el('div', { class: 'hint', text: gateLine(item) }));
     if (item.condition) box.appendChild(el('div', { class: 'hint', text: 'المحور: ' + dimName(item.dim) + ' · الشرط: ' + item.condition }));
     var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
+    var picked = item.condition || '';
+    var pickedSample = item.sample || '';
+    if (!item.condition) {
+      /* رقم من ورقة بيتكلم عن المحور بس مش مركّب على اختيار: هو اللي يختار الشرط قبل ما تدخل. */
+      var qopts = (harvestQuestions().map[item.qid] || {}).options || [];
+      if (qopts.length) {
+        bar.appendChild(hSel([['', 'اختار الشرط من الفورم']].concat(qopts.map(function (o) { return [o, o]; })), '', function (v) { picked = v; }));
+      }
+    }
+    if (!item.sample) {
+      /* عينة الورقة مش معروفة: هو اللي يقولها قبل ما تدخل، عشان البوابة ٩. */
+      bar.appendChild(hSel([['', 'العينة اللي الورقة اتعملت عليها'],
+        ['companies', 'شركات زي عملائك'], ['individuals', 'أفراد'], ['employees', 'موظفين'],
+        ['general', 'عامة'], ['other', 'مختلفة عن عميلك']], '', function (v) { pickedSample = v; }));
+    }
     bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
-      var r = Hv.approve(store, item.id, { now: nowISO() });
+      if (!picked) { toast('اختار الشرط الأول، القاعدة من غير شرط مش هتتركب على سؤال'); return; }
+      if (!pickedSample) { toast('قول العينة اللي الورقة اتعملت عليها الأول'); return; }
+      var st2 = harvestStore();
+      (st2.queue || []).forEach(function (x) { if (x.id === item.id) { x.condition = picked; x.sample = pickedSample; } });
+      var r = Hv.approve(st2, item.id, { now: nowISO() });
       harvestSave(r.store, 'دخلت المكتبة، ومعلَّمة آلي');
     } }, [document.createTextNode('أضفها بإيدي')]));
     bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
@@ -2026,6 +2103,133 @@
     pasteDraft.result = { cand: cand, gate: g, noQuote: !quote };
     render();
   }
+  /* ---------------- الباحث التلقائي: الشبكة في العملية الرئيسية، والبوابات هنا ---------------- */
+  function hvEnabledSources(store) {
+    return ((store || harvestStore()).settings.sources || []).filter(function (s) { return s.on; }).map(function (s) { return s.id; });
+  }
+  function hvPushConfig() {
+    if (!api.harvest || !api.harvest.config) return;
+    var store = harvestStore();
+    try {
+      api.harvest.config({ on: !!store.settings.on, sources: hvEnabledSources(store) }).catch(function () {});
+    } catch (e) {}
+  }
+  function hvLastBlock() {
+    var store = harvestStore();
+    var day = Hv.dayKey(nowISO());
+    var list = (store.log && store.log[day]) || [];
+    var box = el('div', { style: 'margin-top:10px' });
+    if (!list.length) {
+      box.appendChild(el('p', { class: 'hint', text: 'لسه مفيش دورة بحث. افتح مصدر تحت واضغط «جرّب دلوقتي»، والدورة بتاخد أقل من دقيقة.' }));
+      return box;
+    }
+    var l = list[list.length - 1];
+    box.appendChild(el('div', { class: 'hint', 'data-no-i18n': '1',
+      text: 'آخر دورة: ' + ar(l.papers) + ' ورقة · ' + ar(l.sentences) + ' جملة فيها رقم · دخلت المكتبة ' + ar(l.accept) +
+        ' · طابور المراجعة ' + ar(l.queue) + ' · اتوقف ' + ar((l.reject || 0) + (l.noQuestion || 0)) }));
+    if (l.sources) {
+      box.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.75', text: l.sources }));
+    }
+    (l.fails || []).forEach(function (f) {
+      var row = el('div', { class: 'hint', style: 'margin-top:2px' });
+      row.appendChild(el('span', { dir: 'ltr', text: f.id + ': ' }));
+      row.appendChild(el('span', { text: f.note || 'المصدر مش راضي يرد دلوقتي' }));
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function harvestNetCard() {
+    var store = harvestStore();
+    var srcs = store.settings.sources || [];
+    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'البحث في المكتبات العلمية' }),
+      el('p', { class: 'hint', text: 'أربع مكتبات بس: OpenAlex، Crossref، PubMed، arXiv. البرنامج بيسألهم بكلمات مواضيع عامة من مكتبتنا (زي «win rate» و«sales cycle»)، ومفيش اسم عميل ولا إجابة ولا نص من ملفاته بيطلع من الجهاز. كل ورقة بتترشح لازم تعدي البوابات التسعة، واللي بيعدي بيستنى مراجعتك.' })
+    ]);
+    srcs.forEach(function (src) {
+      var hint = src.url + (src.count ? (' · ' + ar(src.count) + ' ورقة اتقرأت') : '');
+      c.appendChild(switchRow('مصدر: ' + src.name, hint, !!src.on, function () {
+        var s2 = harvestStore();
+        (s2.settings.sources || []).forEach(function (x) { if (x.id === src.id) x.on = !x.on; });
+        if (!hvEnabledSources(s2).length) s2.settings.on = false;
+        harvestSave(s2, null);
+        hvPushConfig();
+      }));
+    });
+    var row = el('div', { class: 'chips', style: 'margin-top:12px' });
+    row.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { hvRunNow(true); } }, [document.createTextNode('جرّب دلوقتي')]));
+    c.appendChild(row);
+    c.appendChild(hvLastBlock());
+    return c;
+  }
+  function hvRunNow(force) {
+    if (!api.harvest || !api.harvest.run) { toast('البحث مش متاح في النسخة دي'); return; }
+    var store = harvestStore();
+    if (!hvEnabledSources(store).length) { toast('افتح مصدر واحد على الأقل الأول'); return; }
+    toast('بيبحث في المكتبات… أقل من دقيقة');
+    api.harvest.run({ force: !!force }).then(function (r) {
+      if (r && r.ok) return;
+      var code = r && r.error;
+      toast(code === 'ceiling' ? 'وصلت سقف دورات النهاردة، نكمل بكره'
+        : code === 'busy' ? 'فيه دورة شغالة دلوقتي'
+        : code === 'battery' ? 'الجهاز على البطارية، بوصل الشاحن وأكمل'
+        : 'الدورة ماجاتش بنتيجة، المحاولة الجاية بعد نص ساعة');
+    }).catch(function () { toast('الدورة ماجاتش بنتيجة، المحاولة الجاية بعد نص ساعة'); });
+  }
+  /* كل ورقة بتوصل من العملية الرئيسية بتتفحص هنا بالبوابات، والمخزن هنا هو المصدر الوحيد. */
+  function hvScreenPapers(payload) {
+    if (!payload || !Array.isArray(payload.papers)) return null;
+    var store = harvestStore();
+    var Q = harvestQuestions();
+    var now = nowISO();
+    var t = { papers: payload.papers.length, sentences: 0, noQuestion: 0, accept: 0, queue: 0, reject: 0, hold: 0 };
+    payload.papers.forEach(function (p) {
+      Hv.quoteCandidates(p.abstract).forEach(function (quote) {
+        t.sentences++;
+        var n = Hv.numberIn(quote) || {};
+        var map = Hv.mapToQuestion(n.num, n.unit, Q.list, quote);
+        if (!map) {
+          /* الرقم بيتكلم عن موضوع سؤال عندنا بس مش واقع في اختيار من اختياراته:
+             مفيش قبول، بتروح طابور المراجعة ببوابة ٥ (٥ في الدورة بالكتير). */
+          map = Hv.mapToDimension(n.num, n.unit, Q.list, quote);
+          if (!map || t.queue >= 5) { t.noQuestion++; return; }
+        }
+        var cand = {
+          qid: map.qid, condition: map.condition, dim: map.dim, sample: '', quote: quote,
+          sourceText: p.abstract, signal: quote.slice(0, 90), why: '',
+          source: { title: p.title, publisher: p.publisher, year: p.year, url: p.url, doi: p.doi || '', pmid: p.pmid || '', arxiv: p.arxiv || '' }
+        };
+        var res = Hv.accept(store, cand, { questions: Q.map, now: now });
+        store = res.store;
+        if (res.action === 'accept') t.accept++;
+        else if (res.action === 'queue') t.queue++;
+        else if (res.action === 'reject') t.reject++;
+        else t.hold++;
+      });
+    });
+    var day = Hv.dayKey(now);
+    store.log = store.log || {};
+    store.log[day] = (store.log[day] || []).concat([{
+      at: now, topic: payload.topic || '', papers: t.papers, sentences: t.sentences,
+      accept: t.accept, queue: t.queue, reject: t.reject, noQuestion: t.noQuestion,
+      sources: (payload.log || []).map(function (l) { return l.source + ':' + (l.ok ? l.got : 'x'); }).join(' '),
+      fails: (payload.log || []).filter(function (l) { return l && !l.ok; }).map(function (l) { return { id: l.source, note: String(l.note || '') }; })
+    }]).slice(-30);
+    (payload.log || []).forEach(function (l) {
+      if (!l || !l.ok) return;
+      (store.settings.sources || []).forEach(function (src) {
+        if (src.id === l.source) { src.count = (Number(src.count) || 0) + (Number(l.got) || 0); src.lastAt = now; }
+      });
+    });
+    state.harvest = store;
+    save();
+    var msg = (t.accept || t.queue)
+      ? ('الحاصد: ' + ar(t.accept) + ' قاعدة جديدة، ' + ar(t.queue) + ' مستنية مراجعتك')
+      : ('الحاصد: ' + ar(t.papers) + ' ورقة، مفيش حاجة عدّت البوابات');
+    toast(msg);
+    if (view === 'library') render();
+    return t;
+  }
+
   function screenLibrary() {
     var store = harvestStore();
     var st = Hv.stats(store, nowISO());
@@ -2058,10 +2262,11 @@
         harvestSave(s2, s2.settings.reviewEverything ? 'المكتبة مش هتتغير غير بموافقتك' : 'اللي بيعدي البوابات هيدخل لوحده');
       }));
     sw.appendChild(switchRow('الباحث التلقائي',
-      'لسه مش متوصل بالنت في النسخة دي. المفتاح بيسجل اختيارك، والتشغيل التلقائي على المكتبات العلمية هيتوصل بعد ما توافق على العناوين اللي البرنامج هيكلمها.',
+      'لو شغال: البرنامج بيسأل المكتبات اللي فتحتها تحت، على الكهربا والجهاز مش مستخدم، كل نص ساعة. مفيش أي حاجة عن عميل بتطلع من الجهاز، ومفيش ورقة بتدخل التحليل من غير مراجعتك.',
       st.on, function () {
         var s2 = harvestStore(); s2.settings.on = !s2.settings.on;
         harvestSave(s2, s2.settings.on ? 'مسجّل: الباحث التلقائي شغال' : 'مسجّل: الباحث التلقائي مقفول');
+        hvPushConfig();
       }));
     var ceilRow = el('div', { class: 'chips', style: 'margin-top:12px;align-items:flex-start' });
     ceilRow.appendChild(hInp('٢٠', String(st.ceiling), function (v) {
@@ -2075,6 +2280,7 @@
     ]));
     sw.appendChild(ceilRow);
     s.appendChild(sw);
+    s.appendChild(harvestNetCard());
 
     var pc = el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'افحص ملخص ورقة' }),
@@ -3260,6 +3466,10 @@
     var lbBtn = document.getElementById('btn-library');
     if (lbBtn) lbBtn.addEventListener('click', function () { view = 'library'; render(); });
 
+    if (api.harvest && api.harvest.onPapers) {
+      api.harvest.onPapers(function (payload) { hvScreenPapers(payload); });
+    }
+
     api.onProgress(function (p) {
       if (!p) return;
       if (p.phase === 'download' && p.total) {
@@ -3288,6 +3498,7 @@
       if (ust && ust.status === 'rollback') toast('التحديث الأخير مرجعش صح، فرجّعنا النسخة اللي قبله والبرنامج شغال زي ما كان.');
       else if (ust && ust.status === 'ok') toast('اتحدّث البرنامج لآخر نسخة.');
     } catch (e) {}
+    hvPushConfig();
     render();
     updCheck(false);
   }
