@@ -3,11 +3,12 @@
    ٢) كلام مافيهوش ولا كلمة من المكتبة → مفيش فورم خالص (رفض بسبب مكتوب).
    ٣) مفيش حكم → مفيش سؤال اختبار.
    ٤) مرصد مابيكتبش مكتبة (اتشالت) — مفيش addItem في العامل، والدور مش بيطلب مكتبة. */
+const P = require('./_paths');
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const UI = path.join(__dirname, '..', 'ui');
+const UI = P.uiDir;
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
@@ -47,15 +48,17 @@ const DEF = { field: 'ببيع مضخات', experience: '٥ سنين', daily: '�
   const none = T.build({ verdicts: [], dims: [] });
   ok(none.items.length === 0, 'اختبار من غير أحكام طلّع ' + none.items.length + ' سؤال');
   ok(typeof none.reason === 'string' && none.reason.indexOf('مفيش حكم') >= 0, 'مفيش سبب مكتوب للاختبار الفاضي');
-  const some = T.build({ verdicts: [{ dim: 'offer' }], dims: [] });
+  const some = T.build({ verdicts: [{ dim: 'offer', evidence: [{ q: 'q_offer_price_vs', value: 'أغلى' }] }], dims: [] });
   ok(some.items.length > 0, 'اختبار بحكم واحد مفيش فيه أسئلة');
+  ok(some.items.every(function (it) { return it.from && it.from.q && it.from.value; }), 'سؤال اختبار من غير مرجع للإجابة');
+  ok(T.build({ verdicts: [{ dim: 'offer' }], dims: [] }).items.length === 0, 'حكم من غير دليل طلّع أسئلة اختبار');
 }
 
 /* ---------- ٤: مرصد ---------- */
 {
-  const worker = fs.readFileSync(path.join(__dirname, '..', 'marsad', 'worker.js'), 'utf8');
+  const worker = fs.readFileSync(path.join(P.marsadDir, 'worker.js'), 'utf8');
   ok(worker.indexOf('addItem(') < 0, 'عامل مرصد لسه بيكتب مكتبة (addItem)');
-  const role = fs.readFileSync(path.join(__dirname, '..', 'marsad', 'role.js'), 'utf8');
+  const role = fs.readFileSync(path.join(P.marsadDir, 'role.js'), 'utf8');
   ok(role.indexOf("REQUIRED = ['name', 'storage', 'browserProfile']") >= 0, 'ملف الدور لسه بيطلب مكتبة');
 }
 
