@@ -1,0 +1,160 @@
+/* راكزا — ملف الألوان الوحيد. كل لون في البرنامج بيتحدد من هنا وبس.
+   البديل بيتم بتغيير data-theme على <html> (١ إلى ٤) — مفيش أي لون ثابت في ui.css ولا في الكود. */
+
+:root{   /* زعفران وعسل */
+  --ink:#2E2415;
+  --ink-soft:#5c5448;
+  --muted:#7E6A45;
+  --line:#e1d9c6;
+  --line-strong:#cdc6b4;
+  --bg:#FAF1DC;
+  --card:#fefdfa;
+  --card-2:#fdf9ef;
+  --hover:#fcf7ec;
+  --chip:#fcf5e6;
+  --tag:#fcf6e8;
+  --track:#ebe3cf;
+  --track-2:#e1d9c6;
+  --accent:#7E5A12;
+  --accent-dark:#674a0f;
+  --accent-soft:#F5E7C4;
+  --accent-soft-2:#fcf7ec;
+  --accent-line:#cec0a5;
+  --accent-2:#8C3B22;
+  --accent-2-ink:#7b341e;
+  --accent-muted:#c5b594;
+  --accent-muted-2:#dbd1bd;
+  --accent-muted-3:#b29c71;
+  --on-accent:#ffffff;
+  --danger:#96201F;
+  --danger-soft:#f4e4d1;
+  --danger-line:#e6c7b6;
+  --warn:#8A5B00;
+  --warn-soft:#f1e5ca;
+  --warn-line:#dbc79e;
+  --ok:#6E5C3A;
+  --ok-soft:#efe5cf;
+  --shadow:0 1px 2px rgba(46,36,21,.05), 0 10px 28px rgba(46,36,21,.06);
+  --shadow-lg:0 20px 60px rgba(46,36,21,.25);
+  --overlay:rgba(46,36,21,.42);
+  --divider:rgba(46,36,21,.08);
+}
+
+:root[data-theme="2"]{   /* طيني وقرميدي */
+  --ink:#33211A;
+  --ink-soft:#60524c;
+  --muted:#856354;
+  --line:#e0d5cc;
+  --line-strong:#ccc2ba;
+  --bg:#F9EDE3;
+  --card:#fefcfb;
+  --card-2:#fcf7f2;
+  --hover:#fcf5f0;
+  --chip:#fbf2eb;
+  --tag:#fbf3ed;
+  --track:#eadfd5;
+  --track-2:#e0d5cc;
+  --accent:#A44A28;
+  --accent-dark:#863d21;
+  --accent-soft:#F7E3D7;
+  --accent-soft-2:#fcf5f0;
+  --accent-line:#dcbaad;
+  --accent-2:#7A2F2A;
+  --accent-2-ink:#6b2925;
+  --accent-muted:#d6ae9e;
+  --accent-muted-2:#e6ccc3;
+  --accent-muted-3:#c8927e;
+  --on-accent:#ffffff;
+  --danger:#96201F;
+  --danger-soft:#f3e1d7;
+  --danger-line:#e5c4bc;
+  --warn:#8A5B00;
+  --warn-soft:#f0e1d1;
+  --warn-line:#dac4a3;
+  --ok:#6B4A34;
+  --ok-soft:#eee0d5;
+  --shadow:0 1px 2px rgba(51,33,26,.05), 0 10px 28px rgba(51,33,26,.06);
+  --shadow-lg:0 20px 60px rgba(51,33,26,.25);
+  --overlay:rgba(51,33,26,.42);
+  --divider:rgba(51,33,26,.08);
+}
+
+:root[data-theme="3"]{   /* توتي ووردي */
+  --ink:#2F2026;
+  --ink-soft:#5d5156;
+  --muted:#82666F;
+  --line:#e2d7d9;
+  --line-strong:#cec4c6;
+  --bg:#FBEFF1;
+  --card:#fefdfd;
+  --card-2:#fdf8f9;
+  --hover:#fdf6f7;
+  --chip:#fcf4f5;
+  --tag:#fcf5f6;
+  --track:#ece1e3;
+  --track-2:#e2d7d9;
+  --accent:#A3305C;
+  --accent-dark:#86274b;
+  --accent-soft:#F7E1E8;
+  --accent-soft-2:#fdf6f7;
+  --accent-line:#dcb0c1;
+  --accent-2:#96621A;
+  --accent-2-ink:#845617;
+  --accent-muted:#d6a2b6;
+  --accent-muted-2:#e5c5d1;
+  --accent-muted-3:#c8839d;
+  --on-accent:#ffffff;
+  --danger:#96201F;
+  --danger-soft:#f5e3e4;
+  --danger-line:#e7c6c7;
+  --warn:#8A5B00;
+  --warn-soft:#f2e3de;
+  --warn-line:#dbc6ae;
+  --ok:#6B4A55;
+  --ok-soft:#efe2e5;
+  --shadow:0 1px 2px rgba(47,32,38,.05), 0 10px 28px rgba(47,32,38,.06);
+  --shadow-lg:0 20px 60px rgba(47,32,38,.25);
+  --overlay:rgba(47,32,38,.42);
+  --divider:rgba(47,32,38,.08);
+}
+
+:root[data-theme="4"]{   /* بنفسجي ويرجواني */
+  --ink:#2A2130;
+  --ink-soft:#59525e;
+  --muted:#77697F;
+  --line:#ddd7db;
+  --line-strong:#cac4c7;
+  --bg:#F6EFF3;
+  --card:#fefdfd;
+  --card-2:#fbf8fa;
+  --hover:#faf6f8;
+  --chip:#f9f4f7;
+  --tag:#f9f5f7;
+  --track:#e7e1e4;
+  --track-2:#ddd7db;
+  --accent:#6B3A78;
+  --accent-dark:#583062;
+  --accent-soft:#EFE2F3;
+  --accent-soft-2:#faf6f8;
+  --accent-line:#c7b4cc;
+  --accent-2:#A35E22;
+  --accent-2-ink:#8f531e;
+  --accent-muted:#bca6c2;
+  --accent-muted-2:#d6c8d9;
+  --accent-muted-3:#a689ae;
+  --on-accent:#ffffff;
+  --danger:#96201F;
+  --danger-soft:#f0e3e6;
+  --danger-line:#e3c6c9;
+  --warn:#8A5B00;
+  --warn-soft:#ede3e0;
+  --warn-line:#d8c6af;
+  --ok:#5C4A63;
+  --ok-soft:#eae2e7;
+  --shadow:0 1px 2px rgba(42,33,48,.05), 0 10px 28px rgba(42,33,48,.06);
+  --shadow-lg:0 20px 60px rgba(42,33,48,.25);
+  --overlay:rgba(42,33,48,.42);
+  --divider:rgba(42,33,48,.08);
+}
+
+:root[data-theme=""]{ }
