@@ -7,7 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const P = require('./paths');
+let P;
+try { P = require('./paths'); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 const root = P.root;
 const src = path.join(P.uiDir, 'ui.js');
 const dir = P.partsDir;
