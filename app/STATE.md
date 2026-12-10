@@ -444,3 +444,17 @@
 | الاختبارات | ٢٧/٢٧ ملف · `test/screens.js` ٩ تحققات (بره `run.js` زي ما هي) · `ui.js` مطابق للبصمة (365830 بايت) |
 | سكرين شوت | `proof-stage2.png` من نفس الكوميت: عميل بإشارتين، سؤالين مرحلة تانية، وكل سؤال جنبه «متولّد من إشارة في إجاباته» |
 | ملاحظة للمالك | `signing/pack-key.json` (المفتاح الخاص) **متتبَّع في git** رغم إن `signing/NOTES.md` بيقول «never upload». أي دفع للريبو بيطلع المفتاح معاه. محتاج قرار: يتشال من التتبع + مفتاح جديد، ولا يفضل |
+
+## ٢٧) جولة ٨:٣٢ م — تدوير مفتاح التوقيع + تفرض تطابق الحزمة
+
+| البند | الحالة |
+| --- | --- |
+| المفتاح القديم | `signing/pack-key.json` كان **متتبَّع في git** ومكتوب في NOTES «never upload». المفتاح القديم (keyId `rakza-pack-1`) لازم يتعامل كمسرَّب: اتحرك بره الريبو لـ `~/.rakza-signing/pack-key-OLD-leaked-2026-12-10.json` وقيمته بقت صفر بعد التدوير. **التاريخ ماتلمسش** |
+| المفتاح الجديد | `~/.rakza-signing/pack-key.json` (keyId `rakza-pack-2`، صلاحية 600) — بره الريبو. `signing/pack-key.json` اتشال من التتبع (`git rm --cached`) واتضاف لـ `.gitignore` مع `.rakza-signing/` |
+| `signing/sign-pack.js` | بيقرا `RAKZA_PACK_KEY` ولو مش موجود `~/.rakza-signing/pack-key.json`. لو الملف مش هناك: رسالة عربي و`exit 1`، مش بيدوّر في الريبو خالص |
+| المفتاح العام | `MCowBQYDK2VwAyEARO+NzCcvPTS+LcDPGfJclCmUcOP6RE5Mu6yhnpFdBXc=` في `main.js` (`PACK_PUB_B64`) و`signing/verify-pack.js` (`PUB_B64`) و`signing/pack-key.pub.b64` |
+| `test/pack.test.js` | ١٢ تحقق: بيشغّل `signing/verify-pack.js` نفسه، وأرقام الحزمة (٣٧/٧/٣) ضد rules.js، والإصدار ضد changelog، والمفتاح الخاص مش متتبَّع ومش موجود جوّه الريبو ومغطّى بـ .gitignore، والمفتاح العام واحد في التلات أماكن |
+| إثبات إن الفحص بيعضّ | لمست `ui/rules.js` سطر → `verify-pack.js` رجّع «الحزمة اتغيّرت بعد التوقيع» و`exit 1`؛ رجّعت الملف → «الحزمة سليمة وموقّعة» و`exit 0` |
+| أمر الوركفلو | `node signing/verify-pack.js` — سطر واحد، قبل تجميع الـzip. وكمان `node test/run.js` بقى بيفشل محلياً من `pack.test.js` |
+| ملاحظة تثبيت | أي نسخة قديمة متثبتة عند محمّد فيها المفتاح العام القديم، فهي هترفض الحزمة الجديدة («التوقيع مش مطابق»). لازم يثبّت البيلد الجديد مرة واحدة |
+| الاختبارات | ٢٨/٢٨ ملف |
