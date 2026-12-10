@@ -135,7 +135,6 @@ jobs:
           Copy-Item app/marsad/* Rakza/resources/app/marsad/ -Recurse -Force
           if (Test-Path app/marsad-supervisor.js) { Copy-Item app/marsad-supervisor.js Rakza/resources/app/ }
           Copy-Item app/ui/* Rakza/resources/app/ui/ -Recurse -Force
-          Copy-Item ui/ui.js Rakza/resources/app/ui/ui.js -Force
           Copy-Item engine.js,library.js Rakza/resources/app/ui/
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
