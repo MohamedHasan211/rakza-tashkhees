@@ -8,10 +8,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const root = path.join(__dirname, '..');
-const dir = path.join(root, 'ui', '_parts');
-const out = path.join(root, 'ui', 'ui.js');
+const P = require('./paths');
+const root = P.root;
+const dir = P.partsDir;
 const shaFile = path.join(dir, 'ui.sha256');
+/* الملف الناتج بيتكتب في كل مجلد ui موجود: النسخة اللي الوركفلو بينسخ منها (app/ui)
+   والنسخة اللي بنشتغل عليها (ui). غير كده الملف القديم بيفضل في الباكدج. */
+const outs = (P.uiDirs.length ? P.uiDirs : [P.uiDir]).map(d => path.join(d, 'ui.js'));
+const out = outs[0];
 const checkOnly = process.argv.indexOf('--check') >= 0;
 
 const parts = fs.readdirSync(dir).filter(f => /^ui\.\d+\.txt$/.test(f)).sort((a, b) => {
@@ -35,9 +39,13 @@ const sha = crypto.createHash('sha256').update(buf).digest('hex');
 const want = fs.readFileSync(shaFile, 'utf8').trim();
 
 if (checkOnly) {
-  const now = fs.existsSync(out) ? crypto.createHash('sha256').update(fs.readFileSync(out)).digest('hex') : null;
-  if (now !== want) { console.error('ui.js مش مطابق: ' + now + ' ≠ ' + want); process.exit(1); }
-  console.log('ui.js مطابق للبصمة (' + buf.length + ' بايت)');
+  let bad = 0;
+  outs.forEach(o => {
+    const now = fs.existsSync(o) ? crypto.createHash('sha256').update(fs.readFileSync(o)).digest('hex') : null;
+    if (now !== want) { console.error('ui.js مش مطابق: ' + o + ' — ' + now + ' ≠ ' + want); bad++; }
+  });
+  if (bad) process.exit(1);
+  console.log('ui.js مطابق للبصمة (' + buf.length + ' بايت) في ' + outs.length + ' مكان');
   process.exit(0);
 }
 
@@ -45,5 +53,5 @@ if (sha !== want) {
   console.error('الأجزاء مش بتطلع نفس البصمة: ' + sha + ' ≠ ' + want + ' — مفيش كتابة');
   process.exit(1);
 }
-fs.writeFileSync(out, buf);
-console.log('ui.js اتكتب: ' + buf.length + ' بايت من ' + parts.length + ' أجزاء — sha256 ' + sha);
+outs.forEach(o => { fs.mkdirSync(path.dirname(o), { recursive: true }); fs.writeFileSync(o, buf); });
+console.log('ui.js اتكتب: ' + buf.length + ' بايت من ' + parts.length + ' أجزاء — sha256 ' + sha + ' — ' + outs.join(' · '));
