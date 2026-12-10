@@ -2274,7 +2274,7 @@
   }
 
   /* ---------------- الموديل المحلي: مفتاح، والحالة، والتنزيل بدوسة ---------------- */
-  var llmStatus = null, llmProgress = 0, llmBusy = false;
+  var llmStatus = null, llmProgress = 0, llmBusy = false, llmWhat = '';
   function llmRefresh() {
     if (!api.llm || !api.llm.status) return;
     api.llm.status().then(function (st) {
@@ -2289,7 +2289,9 @@
       'off': 'مقفول. البرنامج شغال بالطريقة العادية (قوالب وطابور مراجعة) زي ما هو.',
       'no-model-record': 'بيانات الموديل مش متسجلة في النسخة دي.',
       'no-runner': 'مشغّل الموديل مش متسجل في النسخة دي.',
-      'needs-runner': 'المشغّل محتاج يتنزّل (٢٤.٥ ميجا) قبل الموديل.',
+      'needs-runner': 'المشغّل محتاج يتنزّل (٢٤.٥ ميجا) قبل الموديل. تقدر تنزّله من هنا، أو تحط ملف الموديل في فولدره وتدوس تاني.',
+      'downloading-runner': 'بيتنزّل المشغّل…',
+      'downloading-model': 'بيتنزّل الموديل…',
       'needs-download': 'ملف الموديل مش موجود في الفولدر. تقدر تحطه بنفسك، أو تنزّله من هنا.',
       'stopped': 'الموديل جاهز على الجهاز، وبيشتغل أول ما تحتاجه.',
       'ready': 'الموديل شغال على الجهاز.',
@@ -2297,7 +2299,13 @@
     };
     return map[st.phase] || '';
   }
-  function gb(n) { return (Number(n) / 1073741824).toFixed(1) + ' جيجا'; }
+  function gb(n) { return ar((Number(n) / 1073741824).toFixed(1)) + ' جيجا'; }
+  /* حجم بالميجا لو أقل من جيجا، عشان ٢٤.٥ ميجا ما تطلعش 0.0 جيجا */
+  function sizeText(n) {
+    var v = Number(n) || 0;
+    if (v > 0 && v < 1073741824) return ar(Math.round(v / 1048576)) + ' ميجا';
+    return gb(v);
+  }
   function harvestModelCard() {
     var st = llmStatus;
     var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
@@ -2315,15 +2323,20 @@
         rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left', text: (st.model.name || '') + ' ' + (st.model.quant || '') + ' · ' + gb(st.model.bytes) }));
         rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.7;font-size:11px', text: 'sha256 ' + String(st.model.sha256 || '').slice(0, 24) + '…' }));
       }
-      if (st.phase === 'needs-download') {
+      if (st.phase === 'needs-runner' || st.phase === 'needs-download') {
+        var needRunner = !!(st.runner && st.runner.recorded && !st.runner.installed);
+        var needModel = st.phase === 'needs-download';
+        var btnLabel = needRunner && needModel ? ('نزّل اللي ناقص (' + sizeText((st.runner || {}).bytes || 0) + ' + ' + sizeText((st.model || {}).bytes || 0) + ')')
+          : needRunner ? ('نزّل المشغّل (' + sizeText((st.runner || {}).bytes || 0) + ')')
+          : ('نزّل الموديل (' + sizeText((st.model || {}).bytes || 0) + ')');
         var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
-        bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmDownload(); } }, [document.createTextNode('نزّل الموديل (' + gb((st.model || {}).bytes || 0) + ')')]));
+        bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmDownload(needRunner && !needModel ? 'runner' : (needModel ? 'model' : 'auto')); } }, [document.createTextNode(btnLabel)]));
         bar.appendChild(el('span', { class: 'pill', text: 'فاضي على الجهاز: ' + gb(st.free || 0) }));
         rows.appendChild(bar);
         rows.appendChild(el('p', { class: 'hint', text: 'مش هينزل حاجة غير لما تدوس. بعد التنزيل بيتحقق من الحجم والبصمة، ولو مش مطابقة بيتمسح ومش بيتحمّل.' }));
       }
       if (llmBusy || llmProgress) {
-        rows.appendChild(el('div', { class: 'hint', text: 'بيتنزّل: ' + ar(llmProgress) + '٪' }));
+        rows.appendChild(el('div', { class: 'hint', text: (llmWhat === 'runner' ? 'بيتنزّل المشغّل: ' : 'بيتنزّل الموديل: ') + ar(llmProgress) + '٪' }));
       }
       if (st.phase === 'needs-runner' || st.phase === 'stopped' || st.phase === 'ready' || st.phase === 'error') {
         var b2 = el('div', { class: 'chips', style: 'margin-top:8px' });
@@ -2340,12 +2353,12 @@
     }
     return c;
   }
-  function llmDownload() {
+  function llmDownload(what) {
     if (!api.llm || !api.llm.download) { toast('التنزيل مش متاح في النسخة دي'); return; }
-    llmBusy = true; llmProgress = 0; render();
-    api.llm.download().then(function (r) {
+    llmBusy = true; llmProgress = 0; llmWhat = what || 'auto'; render();
+    api.llm.download(llmWhat).then(function (r) {
       llmBusy = false; llmProgress = 0;
-      if (r && r.ok) toast('الموديل اتنزل واتحقق منه');
+      if (r && r.ok) toast('اتنزل واتحقق منه');
       else toast((r && r.message) || 'التنزيل مكملش');
       llmRefresh(); render();
     }).catch(function () { llmBusy = false; llmProgress = 0; toast('التنزيل مكملش'); render(); });
@@ -3589,7 +3602,11 @@
     if (lbBtn) lbBtn.addEventListener('click', function () { view = 'library'; render(); });
 
     if (api.llm && api.llm.onProgress) {
-      api.llm.onProgress(function (p) { llmProgress = (p && p.pct) || 0; if (view === 'library') render(); });
+      api.llm.onProgress(function (p) {
+        if (p && p.what) llmWhat = p.what;
+        llmProgress = p && typeof p.pct === 'number' ? p.pct : Math.min(99, Math.round(((p && p.received) || 0) / Math.max(1, (p && p.total) || 1) * 100));
+        if (view === 'library') render();
+      });
     }
     llmRefresh();
 
