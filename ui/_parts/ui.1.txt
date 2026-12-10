@@ -1710,3 +1710,30 @@
   /* ---------------- ٥. الاختبار المخصصّ ---------------- */
   var testDraft = null; /* {clientId, test, answers, score} */
   var mapDraft = null; /* {recId, formId, items, resp, picks} — شاشة مطابقة أسئلة الفورم */
+
+  function testsOf(rec) {
+    if (!Array.isArray(rec.tests)) rec.tests = [];
+    return rec.tests;
+  }
+
+  function analysisOf(rec) {
+    try { return window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO() }) : null; } catch (e) { return null; }
+  }
+
+  function dimName(id) {
+    var m = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
+    return m[id] || id;
+  }
+
+  /* ---------------- متابعة: أسئلة + فويس نوتس ---------------- */
+  function followOf(rec) {
+    if (!rec.follow || typeof rec.follow !== 'object') rec.follow = { questions: [], notes: [], review: [], text: '', pulledAt: null };
+    var f = rec.follow;
+    if (!Array.isArray(f.questions)) f.questions = [];
+    if (!Array.isArray(f.notes)) f.notes = [];
+    if (!Array.isArray(f.review)) f.review = [];
+    return f;
+  }
+
+  /* أسئلة المتابعة: كل سؤال مبني على كلام العميل نفسه ومقتبس منه، وبيسأل عن حاجة واحدة.
+     التوليد في followq.js (مختبر)، وأقصى عدد ٣ أسئلة في المرة. */
