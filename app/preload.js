@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld('rakza', {
     download: (what) => ipcRenderer.invoke('llm:download', what || 'auto'),
     pickDir: () => ipcRenderer.invoke('llm:pick-dir'),
     phrase: (req) => ipcRenderer.invoke('llm:phrase', req || {}),
+    models: () => ipcRenderer.invoke('llm:models'),
+    chooseModel: (fileName) => ipcRenderer.invoke('llm:choose-model', fileName),
+    compare: (req) => ipcRenderer.invoke('llm:compare', req || {}),
     onProgress: (cb) => {
       const fn = (evt, data) => cb(data);
       ipcRenderer.on('llm:progress', fn);
