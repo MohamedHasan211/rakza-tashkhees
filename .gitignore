@@ -13,3 +13,6 @@ vendor/whisper/whisper-cli
 # المفتاح الخاص لتوقيع حزمة القواعد — عمره ما يدخل المستودع
 signing/pack-key.json
 .rakza-signing/
+
+# ui.js في نسخة الريبو ناتج بيتجمّع من الأجزاء — مش مصدر
+/app/ui/ui.js
