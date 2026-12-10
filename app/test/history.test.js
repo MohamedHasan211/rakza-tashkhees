@@ -1,6 +1,8 @@
 /* مقارنة تشخيصين لنفس العميل عبر الزمن */
+const P = require('./_paths');
+const path = require('path');
 global.window = global.window || {};
-require('../ui/history.js');
+require(path.join(P.uiDir, 'history.js'));
 var H = window.RakzaHistory;
 var fails = 0;
 function ok(c, n) { if (c) console.log('ok  ' + n); else { console.log('FAIL ' + n); fails++; } }
