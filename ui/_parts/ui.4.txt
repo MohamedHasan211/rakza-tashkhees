@@ -317,6 +317,20 @@
       ])
     ]);
     s.appendChild(langCard);
+
+    /* شكل الألوان: مفتاح واحد — الاختيار بيحفظ نفسه وبيغيّر سمة على <html> بس */
+    if (window.RakzaTheme) {
+      var themeCard = el('div', { class: 'card' }, [
+        el('h2', { text: 'شكل الألوان' }),
+        el('p', { class: 'hint', text: '٤ نسخ، كلها بنفس الترتيب ونفس المقاسات — الألوان بس. الاختيار بيتحفظ على الجهاز.' }),
+        el('div', { class: 'chips', style: 'margin-top:10px' }, window.RakzaTheme.ids().map(function (id) {
+          var on = window.RakzaTheme.get() === id;
+          return el('button', { class: 'btn' + (on ? ' btn-primary' : ''), type: 'button',
+            onclick: function () { window.RakzaTheme.set(id); render(); } }, [document.createTextNode(window.RakzaTheme.name(id))]);
+        }))
+      ]);
+      s.appendChild(themeCard);
+    }
     updCheck(false);
     s.appendChild(updateCard());
 
@@ -1366,7 +1380,7 @@
 
     var preview = el('textarea', {
       readonly: true, rows: '3',
-      style: 'width:100%;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:13px;color:#5b6675;background:#f8fafc'
+      style: 'width:100%;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;margin-top:10px;font-family:inherit;font-size:13px;color:var(--muted);background:var(--card-2)'
     });
     preview.value = formDescription();
     card.appendChild(preview);
