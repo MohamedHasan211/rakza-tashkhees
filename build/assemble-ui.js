@@ -19,6 +19,17 @@ const parts = fs.readdirSync(dir).filter(f => /^ui\.\d+\.txt$/.test(f)).sort((a,
 });
 if (!parts.length) { console.error('مفيش أجزاء في ui/_parts'); process.exit(1); }
 
+/* حارس: كل جزء لازم ينتهي بسطر واحد بس. محرّر جيت هاب بيشيل السطر الفاضي،
+   ولو حصل ده من غير ما نعرف، البصمة بتتغير من غير ما حد يفهم ليه. */
+parts.forEach(f => {
+  const b = fs.readFileSync(path.join(dir, f));
+  const tail = b.slice(-2).toString('latin1');
+  if (!b.slice(-1).equals(Buffer.from('\n')) || tail === '\n\n') {
+    console.error('الجزء ' + f + ' لازم ينتهي بسطر واحد بس (لقيت ' + JSON.stringify(tail) + ')');
+    process.exit(1);
+  }
+});
+
 const buf = Buffer.concat(parts.map(f => fs.readFileSync(path.join(dir, f))));
 const sha = crypto.createHash('sha256').update(buf).digest('hex');
 const want = fs.readFileSync(shaFile, 'utf8').trim();
