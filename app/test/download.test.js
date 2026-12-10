@@ -1,11 +1,12 @@
 /* اختبار تنزيل الموديل: بيقطع النت في النص، ويتأكد إنه بيكمّل من حيث وقف
    (طلب Range) وإن المقاس النهائي مطابق. الكود اللي بيتاخد هو نفسه اللي في main.js. */
+const P = require('./_paths');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const src = fs.readFileSync(P.mainFile, 'utf8');
 const start = src.indexOf('function download(url, dest, onProgress, expectedBytes) {');
 const tail = '  })();\n}\n';
 const end = src.indexOf(tail, start) + tail.length;
