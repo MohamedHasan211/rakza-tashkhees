@@ -39,6 +39,48 @@ function freeBytes(dir) {
   catch (e) { return null; }
 }
 
+/* فك ضغط الزيب: على ويندوز بنجرب tar المدمج وبعده PowerShell، وعلى لينكس/ماك unzip. */
+function extractZip(zipPath, destDir) {
+  const { spawnSync } = require('child_process');
+  const tries = [];
+  if (process.platform === 'win32') {
+    tries.push(['tar', ['-xf', zipPath, '-C', destDir]]);
+    tries.push(['powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath \'' + zipPath + '\' -DestinationPath \'' + destDir + '\' -Force']]);
+  } else {
+    tries.push(['unzip', ['-o', '-q', zipPath, '-d', destDir]]);
+    tries.push(['tar', ['-xf', zipPath, '-C', destDir]]);
+  }
+  for (let i = 0; i < tries.length; i++) {
+    try {
+      const r = spawnSync(tries[i][0], tries[i][1], { windowsHide: true, timeout: 120000 });
+      if (r && r.status === 0) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+/* تنزيل بيتابع التحويلات (Hugging Face وGitHub بيحوّلوا على سيرفر تاني) بحد أقصى ٥ تحويلات. */
+function fetchStream(url, onRes, hops, extraHeaders) {
+  hops = hops || 0;
+  if (hops > 5) return Promise.reject(new Error('too many redirects'));
+  const headers = Object.assign({ 'User-Agent': 'Rakza/1.0 (+mailto:rakzaegypt@gmail.com)' }, extraHeaders || {});
+  return new Promise(function (resolve, reject) {
+    const req = https.get(url, { headers: headers }, function (res) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        let next = '';
+        try { next = new URL(res.headers.location, url).toString(); } catch (e) { return reject(new Error('bad redirect')); }
+        return fetchStream(next, onRes, hops + 1, extraHeaders).then(resolve, reject);
+      }
+      if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      onRes(res);
+      resolve(res);
+    });
+    req.setTimeout(120000, function () { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
+
 function createLocalModel(opts) {
   opts = opts || {};
   const dir = opts.dir || __dirname;
@@ -51,7 +93,9 @@ function createLocalModel(opts) {
   function fileName(m) { return (m && (m.fileName || (m.url || '').split('/').pop())) || 'model.gguf'; }
   function modelPathFor(m) { return path.join(modelDir(), fileName(m)); }
   let modelPath = modelPathFor(pickModel(meta, opts.ramGb || 0));
-  const binPath = path.join(dir, 'llama-server' + (process.platform === 'win32' ? '.exe' : ''));
+  const binName = 'llama-server' + (process.platform === 'win32' ? '.exe' : '');
+  const binPath = path.join(dir, binName);
+  function binInstalled() { return fs.existsSync(binPath) || fs.existsSync(path.join(dir, 'llama-server.exe')); }
 
   const st = { enabled: false, phase: 'off', model: null, error: '', port: 0, token: '', pid: 0, progress: 0, used: 0, lastAt: null };
 
@@ -101,12 +145,14 @@ function createLocalModel(opts) {
     const v = verify({});
     const have = v.bytes || 0;
     const binRecorded = !!meta.runtime && !!meta.runtime.binUrl;
-    const binOk = binRecorded && fs.existsSync(binPath);
+    const binOk = binRecorded && binInstalled();
     const modelOk = !!model && (v.state === 'ok' || v.state === 'hashing');
     let phase = 'off';
     if (st.enabled) {
       if (!model) phase = 'no-model-record';
       else if (!binRecorded) phase = 'no-runner';
+      else if (st.phase === 'downloading-runner') phase = 'downloading-runner';
+      else if (st.phase === 'downloading-model') phase = 'downloading-model';
       else if (!binOk) phase = 'needs-runner';
       else if (!modelOk) phase = 'needs-download';
       else if (st.phase === 'ready') phase = 'ready';
@@ -116,7 +162,7 @@ function createLocalModel(opts) {
     if (st.enabled && opts.stub) phase = 'ready';
     return {
       enabled: st.enabled, phase: phase, model: model ? { id: model.id, label: model.label, name: model.name, bytes: Number(model.bytes), sha256: model.sha256, url: model.url, source: model.source } : null,
-      runner: { ok: binOk, recorded: binRecorded, installed: fs.existsSync(binPath), url: (meta.runtime && meta.runtime.binUrl) || '',
+      runner: { ok: binOk, recorded: binRecorded, installed: binInstalled(), url: (meta.runtime && meta.runtime.binUrl) || '',
         bytes: Number((meta.runtime && meta.runtime.binBytes) || 0), sha256: (meta.runtime && meta.runtime.binSha256) || '' },
       have: have, free: freeBytes(dataDir), needFree: Number(limits.needFreeBytes || 0),
       progress: st.progress, port: st.port, used: st.used, lastAt: st.lastAt, error: st.error
@@ -146,8 +192,8 @@ function createLocalModel(opts) {
       try { file = fs.createWriteStream(part); } catch (e) { return resolve({ ok: false, code: 'io', message: String(e.message) }); }
       const h = crypto.createHash('sha256');
       let got = 0;
-      const req = https.get(p.url, { headers: { 'User-Agent': 'Rakza/1.0 (+mailto:rakzaegypt@gmail.com)' } }, function (res) {
-        if (res.statusCode !== 200) { file.close(); try { fs.unlinkSync(part); } catch (e) {} return resolve({ ok: false, code: 'http', message: 'HTTP ' + res.statusCode }); }
+      st.phase = 'downloading-model';
+      fetchStream(p.url, function (res) {
         res.on('data', function (d) {
           got += d.length; h.update(d);
           st.progress = p.bytes ? Math.min(99, Math.round(got / p.bytes * 100)) : 0;
@@ -164,13 +210,58 @@ function createLocalModel(opts) {
             }
             try { fs.renameSync(part, modelPath); } catch (e) { return resolve({ ok: false, code: 'io', message: String(e.message) }); }
             st.progress = 100;
+            st.phase = '';
             log('model downloaded and verified');
             resolve({ ok: true, bytes: got, sha256: digest });
           });
         });
+      }).catch(function (e) {
+        st.phase = 'error'; st.error = String(e && e.message || e);
+        try { file.close(); fs.unlinkSync(part); } catch (x) {}
+        resolve({ ok: false, code: 'net', message: String(e.message) });
       });
-      req.setTimeout(120000, function () { req.destroy(new Error('timeout')); });
-      req.on('error', function (e) { try { file.close(); fs.unlinkSync(part); } catch (x) {} resolve({ ok: false, code: 'net', message: String(e.message) }); });
+    });
+  }
+
+  /* تنزيل المشغّل (٢٤.٥ ميجا) وفك ضغطه جوه فولدر البرنامج. بيتحقق من البصمة قبل الفك. */
+  function downloadRunner(onProgress) {
+    const rt = meta.runtime || {};
+    if (!rt.binUrl) return Promise.resolve({ ok: false, code: 'no-runner', message: 'المشغّل مش متسجل في النسخة دي.' });
+    if (binInstalled()) return Promise.resolve({ ok: true, already: true });
+    const zipPath = path.join(dir, 'runner.zip');
+    return new Promise(function (resolve) {
+      let file = null;
+      try { file = fs.createWriteStream(zipPath); } catch (e) { return resolve({ ok: false, code: 'io', message: String(e.message) }); }
+      const h = crypto.createHash('sha256');
+      let got = 0;
+      st.phase = 'downloading-runner';
+      fetchStream(rt.binUrl, function (res) {
+        res.on('data', function (d) { got += d.length; h.update(d); if (onProgress) onProgress({ received: got, total: Number(rt.binBytes || 0) }); });
+        res.pipe(file);
+        file.on('finish', function () {
+          file.close(function () {
+            const digest = h.digest('hex');
+            if (rt.binSha256 && digest !== rt.binSha256) {
+              try { fs.unlinkSync(zipPath); } catch (e) {}
+              return resolve({ ok: false, code: 'sha256', message: 'بصمة المشغّل مش مطابقة، اتمسح الملف.' });
+            }
+            const okZip = extractZip(zipPath, dir);
+            if (!okZip || !binInstalled()) {
+              st.phase = 'error'; st.error = 'فك ضغط المشغّل مكملش';
+              try { fs.unlinkSync(zipPath); } catch (e) {}
+              return resolve({ ok: false, code: 'unzip', message: 'فك ضغط المشغّل مكملش' });
+            }
+            try { fs.unlinkSync(zipPath); } catch (e) {}
+            st.phase = '';
+            log('runner installed');
+            resolve({ ok: true, bytes: got });
+          });
+        });
+      }).catch(function (e) {
+        st.phase = 'error'; st.error = String(e && e.message || e);
+        try { file.close(); fs.unlinkSync(zipPath); } catch (x) {}
+        resolve({ ok: false, code: 'net', message: String(e.message) });
+      });
     });
   }
 
@@ -253,10 +344,10 @@ function createLocalModel(opts) {
 
   return {
     status: status, plan: plan, download: download, start: start, stop: stop, complete: complete,
-    verify: verify, verifyDeep: verifyDeep, modelDir: modelDir, modelPath: function () { return modelPath; },
+    verify: verify, verifyDeep: verifyDeep, modelDir: modelDir, modelPath: function () { return modelPath; }, downloadRunner: downloadRunner,
     setEnabled: function (v) { st.enabled = !!v; if (!st.enabled) stop(); return status(); },
     paths: function () { return { modelPath: modelPath, binPath: binPath, dir: dir }; }
   };
 }
 
-module.exports = { createLocalModel: createLocalModel, pickModel: pickModel, sha256File: sha256File, freeBytes: freeBytes };
+module.exports = { createLocalModel: createLocalModel, pickModel: pickModel, sha256File: sha256File, freeBytes: freeBytes, fetchStream: fetchStream, extractZip: extractZip };
