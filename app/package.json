@@ -8,8 +8,10 @@
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "start": "electron .",
-    "test": "node test/run.js"
+    "start": "node build/assemble-ui.js && electron .",
+    "test": "node test/run.js",
+    "assemble": "node build/assemble-ui.js",
+    "pretest": "node build/assemble-ui.js"
   },
   "devDependencies": {
     "electron": "^45.0.0"
