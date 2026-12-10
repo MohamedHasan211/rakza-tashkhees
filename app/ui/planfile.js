@@ -343,6 +343,9 @@ window.RakzaPlanFile = (function () {
           planFile.warnings.push({ code: 'design-rule', text: 'مخالفة قاعدة تصميم: ' + v.text + ' (' + (v.rules || []).join('، ') + ')' });
         });
       }
+      (planFile.design.unbacked || []).forEach(function (u) {
+        planFile.warnings.push({ code: 'design-unbacked', text: 'بند بلا سند: ' + u.text + ' — ' + u.why + ' (' + (u.rules || []).join('، ') + ')' });
+      });
     } else {
       planFile.design = null;
       planFile.deliverable = false;
@@ -431,7 +434,9 @@ window.RakzaPlanFile = (function () {
     var internal = opts.mode === 'internal';
     var parts = [];
     parts.push('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + esc('ملف التدريب') + '</title>');
-    parts.push('<style>body{font-family:"Segoe UI",Tahoma,sans-serif;direction:rtl;padding:28px;color:#111}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:22px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}h3{font-size:14px;margin:14px 0 4px}ul{margin:4px 0 10px 0;padding-inline-start:20px}li{margin:2px 0;font-size:13px}.meta{color:#666;font-size:12px}.money{font-size:15px;font-weight:600;margin-top:6px}</style></head><body>');
+    /* نفس متغيّرات الثيم: مفيش لون مكتوب هنا */
+    var TB = (typeof window !== 'undefined' && window.RakzaTheme && window.RakzaTheme.rootBlock) ? window.RakzaTheme.rootBlock() : '';
+    parts.push('<style>' + TB + 'body{font-family:"Segoe UI",Tahoma,sans-serif;direction:rtl;padding:28px;color:var(--ink)}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:22px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}h3{font-size:14px;margin:14px 0 4px}ul{margin:4px 0 10px 0;padding-inline-start:20px}li{margin:2px 0;font-size:13px}.meta{color:var(--muted);font-size:12px}.money{font-size:15px;font-weight:600;margin-top:6px}</style></head><body>');
     parts.push('<h1>' + esc(brand) + ' — ملف التدريب</h1>');
     parts.push('<div class="meta">' + esc(opts.clientName || '') + (contact ? ' · ' + esc(contact) : '') + '</div>');
     parts.push('<p style="font-size:13px">الحالة المطلوب الوصول لها: ' + esc(pf.diagnosis.requiredState.text) + '</p>');
