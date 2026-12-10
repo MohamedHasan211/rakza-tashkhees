@@ -37,6 +37,17 @@ contextBridge.exposeInMainWorld('rakza', {
     openLink: (url) => ipcRenderer.invoke('google:open-link', url)
   },
 
+  harvest: {
+    config: (cfg) => ipcRenderer.invoke('harvest:config', cfg || {}),
+    status: () => ipcRenderer.invoke('harvest:status'),
+    run: (opts) => ipcRenderer.invoke('harvest:run', opts || {}),
+    onPapers: (cb) => {
+      const fn = (evt, data) => cb(data);
+      ipcRenderer.on('harvest:papers', fn);
+      return () => ipcRenderer.removeListener('harvest:papers', fn);
+    }
+  },
+
   pack: {
     info: () => ipcRenderer.invoke('pack:info'),
     rollback: (version) => ipcRenderer.invoke('pack:rollback', version)
