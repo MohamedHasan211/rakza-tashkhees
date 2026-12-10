@@ -7,9 +7,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PUB_B64 = 'MCowBQYDK2VwAyEARO+NzCcvPTS+LcDPGfJclCmUcOP6RE5Mu6yhnpFdBXc=';
-const root = path.resolve(__dirname, '..');
-const rulesPath = path.join(root, 'ui', 'rules.js');
-const manPath = path.join(root, 'ui', 'pack.json');
+const P = require('../build/paths');
+const root = P.root;
+const rulesPath = path.join(P.uiDir, 'rules.js');
+const manPath = path.join(P.uiDir, 'pack.json');
 
 const src = fs.readFileSync(rulesPath);
 const text = src.toString('utf8');
