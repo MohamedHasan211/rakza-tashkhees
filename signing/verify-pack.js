@@ -7,7 +7,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PUB_B64 = 'MCowBQYDK2VwAyEARO+NzCcvPTS+LcDPGfJclCmUcOP6RE5Mu6yhnpFdBXc=';
-const P = require('../build/paths');
+let P;
+try { P = require('../build/paths'); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 const root = P.root;
 const rulesPath = path.join(P.uiDir, 'rules.js');
 const manPath = path.join(P.uiDir, 'pack.json');
