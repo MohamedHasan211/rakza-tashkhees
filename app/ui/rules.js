@@ -4,7 +4,7 @@
 window.RakzaRules = (function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var PACK_DATE = '2026-12-09';
 
   var DIMS = [
@@ -21,125 +21,125 @@ window.RakzaRules = (function () {
     /* ---------- المنتج والسعر ---------- */
     { id: 'سعر ١', dim: 'offer', sev: 3, signal: 'بيبيع بالسعر',
       why: 'لو الفرق الوحيد هو السعر، أول واحد ينزل سعر أكتر بياخد العميل، وساعتها الخصم يبقى الحل الوحيد الفاضل.',
-      when: [{ q: 'q_offer_price_vs', in: ['أرخص'] }], source: 'rackham1988' },
+      when: [{ q: 'q_offer_price_vs', in: ['أرخص'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'سعر ٢', dim: 'offer', sev: 3, signal: 'أغلى بدون فرق واضح',
       why: 'السعر الأعلى محتاج فرق واضح ومقنع. من غير الفرق ده كل صفقة بتتحول لتفاوض على السعر.',
-      when: [{ q: 'q_offer_price_vs', in: ['أغلى'] }, { q: 'q_offer_diff', scaleLow: true }], source: 'rackham1988' },
+      when: [{ q: 'q_offer_price_vs', in: ['أغلى'] }, { q: 'q_offer_diff', scaleLow: true }], source: 'rackham1988', method: 'SPIN' },
     { id: 'سعر ٣', dim: 'offer', sev: 3, signal: 'أول رد على «غالي» خصم',
       why: 'اللي بيرد بخصم بيعلم العميل إن السعر مش ثابت، والخصم بيوكل من الربح في كل صفقة جاية.',
-      when: [{ q: 'q_offer_objection', in: ['بقلل السعر'] }], source: 'dixon2011' },
+      when: [{ q: 'q_offer_objection', in: ['بقلل السعر'] }], source: 'dixon2011', method: 'Challenger' },
     { id: 'سعر ٤', dim: 'offer', sev: 2, signal: 'القيمة مش في جملة',
       why: 'لو صاحب الشغل نفسه مش قادر يقول قيمته في جملة، المندوب مش هينقلها والعميل مش هيفتكرها.',
-      when: [{ q: 'q_offer_sentence', in: ['بصعوبة', 'مش بعرف'] }], source: 'rackham1988' },
+      when: [{ q: 'q_offer_sentence', in: ['بصعوبة', 'مش بعرف'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'سعر ٥', dim: 'offer', sev: 2, signal: 'المنافس اللي بياخد منه أرخص',
       why: 'نوع المنافس بيقول التدريب يكون على فين: على شرح القيمة مش على مهارات الإغلاق.',
-      when: [{ q: 'q_offer_competitors', in: ['منافس أرخص'] }], source: 'rackham1988' },
+      when: [{ q: 'q_offer_competitors', in: ['منافس أرخص'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'سعر ٦', dim: 'offer', sev: 1, signal: 'عرض غير ملموس بدون فرق',
       why: 'الخدمات بتتشابه في الوصف، فالمقارنة بتنتهي بالسعر. ده استنتاج من شكل العرض، مش من مصدر.',
-      when: [{ q: 'q_offer_what', in: ['خدمة', 'تدريب واستشارة'] }, { q: 'q_offer_diff', scaleLow: true }], source: null },
+      when: [{ q: 'q_offer_what', in: ['خدمة', 'تدريب واستشارة'] }, { q: 'q_offer_diff', scaleLow: true }], source: null, method: 'غير محددة' },
 
     /* ---------- الفريق ---------- */
     { id: 'فريق ١', dim: 'team', sev: 2, signal: 'البيع كله عليه',
       why: 'مفيش حد تاني بيتعلم من اللي بيحصل، وأي تدريب بيبقى عليه لوحده.',
-      when: [{ q: 'q_team_who', in: ['أنا لوحدي'] }], source: 'rackham1988' },
+      when: [{ q: 'q_team_who', in: ['أنا لوحدي'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'فريق ٢', dim: 'team', sev: 2, signal: 'فريق مبتدئ',
       why: 'نفس المحتوى اللي بيفيد المبتدئ بيضر المحترف، فالمستوى بيحدد المحتوى.',
-      when: [{ q: 'q_team_level', in: ['مبتدئين'] }], source: 'kalyuga2003' },
+      when: [{ q: 'q_team_level', in: ['مبتدئين'] }], source: 'kalyuga2003', method: 'تعلّم الخبرة' },
     { id: 'فريق ٣', dim: 'team', sev: 1, signal: 'فريق محترف',
       why: 'المحترف مش محتاج أساسيات، ومحتاج حالات صعبة. وزن الأساسيات بيقل في الخطة.',
-      when: [{ q: 'q_team_level', in: ['محترفين'] }], source: 'kalyuga2003' },
+      when: [{ q: 'q_team_level', in: ['محترفين'] }], source: 'kalyuga2003', method: 'تعلّم الخبرة' },
     { id: 'فريق ٤', dim: 'team', sev: 2, signal: 'تدريب قبل كده بدون قياس',
       why: 'التدريب اللي مش بيتقاس أثره بيضيع بعد ما يخلص، والمرة الجديدة بتبقى نفس الحكاية.',
-      when: [{ q: 'q_team_training', in: ['مرة', 'أكثر من مرة'] }, { q: 'q_team_measure', scaleLow: true }], source: 'baldwin1988' },
+      when: [{ q: 'q_team_training', in: ['مرة', 'أكثر من مرة'] }, { q: 'q_team_measure', scaleLow: true }], source: 'baldwin1988', method: 'نقل التدريب' },
     { id: 'فريق ٥', dim: 'team', sev: 3, signal: 'الفريق بيسيح',
       why: 'التدريب بيروح مع اللي بيمشي، فالتكلفة بتتكرر كل مرة من الأول.',
-      when: [{ q: 'q_team_turnover', in: ['٣ – ٥', 'أكثر من ٥'] }], source: 'jordan2012' },
+      when: [{ q: 'q_team_turnover', in: ['٣ – ٥', 'أكثر من ٥'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'فريق ٦', dim: 'team', sev: 2, signal: 'مفيش قياس لكل مندوب',
       why: 'اللي مش بيتقاس مش بيتحسن، ومش هتعرف التدريب نفع ولا لأ.',
-      when: [{ q: 'q_team_measure', scaleLow: true }], source: 'jordan2012' },
+      when: [{ q: 'q_team_measure', scaleLow: true }], source: 'jordan2012', method: 'إدارة المبيعات' },
 
     /* ---------- طريقة البيع ---------- */
     { id: 'بيع ١', dim: 'process', sev: 3, signal: 'المتابعة مستنية العميل',
       why: 'أكتر مكان بتضيع فيه الصفقات هو بعد ما السعر يتقال، واللي بيستنى العميل بيفقد أغلبهم.',
-      when: [{ q: 'q_proc_followup_when', in: ['لما العميل يرد', 'مفيش متابعة'] }], source: 'rackham1988' },
+      when: [{ q: 'q_proc_followup_when', in: ['لما العميل يرد', 'مفيش متابعة'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'بيع ٢', dim: 'process', sev: 3, signal: 'محدش مسؤول عن المتابعة',
       why: 'شغل من غير مسؤول بيقع بين الناس، وكل واحد بيفتكر التاني عمله.',
-      when: [{ q: 'q_proc_followup_who', in: ['مفيش حد'] }], source: 'rackham1988' },
+      when: [{ q: 'q_proc_followup_who', in: ['مفيش حد'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'بيع ٣', dim: 'process', sev: 3, signal: 'نسبة فوز ضعيفة',
       why: 'نسبة الفوز هي الرقم الأساسي في أي تشخيص بيع: بتحول الشغل لمشكلة في العرض ولا في الإغلاق.',
-      when: [{ q: 'q_proc_win', in: ['١ – ٢'] }], source: 'jordan2012' },
+      when: [{ q: 'q_proc_win', in: ['١ – ٢'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'بيع ٤', dim: 'process', sev: 2, signal: 'الانسحاب بعد السعر',
       why: 'مكان الانسحاب هو مكان التدريب. مش محتاج تدريب على أول تواصل لو الكل بيسيب بعد السعر.',
-      when: [{ q: 'q_proc_drop', in: ['بعد عرض السعر'] }], source: 'rackham1988' },
+      when: [{ q: 'q_proc_drop', in: ['بعد عرض السعر'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'بيع ٥', dim: 'process', sev: 2, signal: 'مفيش ملف لكل عميل',
       why: 'من غير ملف مكتوب مفيش متابعة منظمة، والشغل بيمشي بالذاكرة والذاكرة بتخون.',
-      when: [{ q: 'q_proc_file', in: ['لأ، كله في دماغي', 'على موبايلات المندوبين'] }], source: 'jordan2012' },
+      when: [{ q: 'q_proc_file', in: ['لأ، كله في دماغي', 'على موبايلات المندوبين'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'بيع ٦', dim: 'process', sev: 2, signal: 'قناة واحدة بس',
       why: 'قناة واحدة معناها مفيش بديل لو وقفت، وكل الخطة معلقة على حاجة واحدة.',
-      when: [{ q: 'q_proc_channels', multiMax: 1 }], source: 'jordan2012' },
+      when: [{ q: 'q_proc_channels', multiMax: 1 }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'بيع ٧', dim: 'process', sev: 2, signal: 'دورة بيع طويلة',
       why: 'طول الدورة بيحدد كام فرصة محتاج في الشهر عشان توصل لهدفك.',
-      when: [{ q: 'q_proc_cycle', in: ['أكثر من ٣ شهور'] }], source: 'jordan2012' },
+      when: [{ q: 'q_proc_cycle', in: ['أكثر من ٣ شهور'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
 
     /* ---------- المشكلة ---------- */
     { id: 'مشكلة ١', dim: 'problem', sev: 3, signal: 'المشكلة في الجذب مش في الإغلاق',
       why: 'دي مشكلة عرض وقنوات، والتدريب على الإغلاق مش هيجيب عملاء مش موجودين.',
-      when: [{ q: 'q_prob_shape', in: ['مفيش عملاء جدد'] }], source: 'rackham1988' },
+      when: [{ q: 'q_prob_shape', in: ['مفيش عملاء جدد'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'مشكلة ٢', dim: 'problem', sev: 3, signal: 'بيقفل بسعر قليل',
       why: 'الصفقات بتتقفل، بس السعر هو اللي بيدفع التمن. التشخيص بيتحول للسعر والقيمة مش للجذب.',
-      when: [{ q: 'q_prob_shape', in: ['بنقفل بسعر قليل'] }], source: 'rackham1988' },
+      when: [{ q: 'q_prob_shape', in: ['بنقفل بسعر قليل'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'مشكلة ٣', dim: 'problem', sev: 1, signal: 'فيه واقعة محددة',
       why: 'الواقعة المحددة أدق من الوصف العام، والتحليل بيعتمد عليها أكتر من الكلام عن النفس.',
-      when: [{ q: 'q_prob_stage', notEmpty: true }], source: 'flanagan1954' },
+      when: [{ q: 'q_prob_stage', notEmpty: true }], source: 'flanagan1954', method: 'الوقائع الحرجة' },
     { id: 'مشكلة ٤', dim: 'problem', sev: 2, signal: 'القرار مش عند اللي بيتكلم',
       why: 'لو القرار عند حد تاني، الشغل مش على مهارة الإقناع، الشغل على الوصول لصاحب القرار.',
-      when: [{ q: 'q_prob_stage', in: ['قرار من فوق'] }], source: 'rackham1988' },
+      when: [{ q: 'q_prob_stage', in: ['قرار من فوق'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'مشكلة ٥', dim: 'problem', sev: 2, signal: 'الأثر كبير',
       why: 'الخسارة اللي بتوجع بتخلي صاحب الشغل جدي في التنفيذ، والتحليل بيرفع أولوية المشكلة.',
-      when: [{ q: 'q_prob_impact', scaleHigh: true }], source: 'tk1979' },
+      when: [{ q: 'q_prob_impact', scaleHigh: true }], source: 'tk1979', method: 'علم القرار' },
     { id: 'مشكلة ٦', dim: 'problem', sev: 2, signal: 'جرّبوا تدريب قبل كده',
       why: 'الحل اللي فشل بيقول إيه اللي متكررش. لو التدريب جرب وضاع، المشكلة في التنفيذ مش في المعرفة.',
-      when: [{ q: 'q_prob_tried', in: ['تدريب'] }], source: 'baldwin1988' },
+      when: [{ q: 'q_prob_tried', in: ['تدريب'] }], source: 'baldwin1988', method: 'نقل التدريب' },
     { id: 'مشكلة ٧', dim: 'problem', sev: 2, signal: 'مفيش نظام خالص',
       why: 'كل حاجة ماشية بالذاكرة، فأول خطوة نظام بسيط مش تدريب.',
-      when: [{ q: 'q_prob_shape', in: ['مفيش نظام خالص'] }], source: 'jordan2012' },
+      when: [{ q: 'q_prob_shape', in: ['مفيش نظام خالص'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
 
     /* ---------- الأرقام ---------- */
     { id: 'أرقام ١', dim: 'money', sev: 1, signal: 'حجم صغير',
       why: 'الحجم الصغير مش محتاج جهاز تدريب كبير؛ محتاج خطوتين بسيطتين. ده اختيار تصميم مش من مصدر.',
-      when: [{ q: 'q_money_revenue', bandLow: true, in: ['أقل من ٥٠ ألف جنيه'] }], source: null },
+      when: [{ q: 'q_money_revenue', bandLow: true, in: ['أقل من ٥٠ ألف جنيه'] }], source: null, method: 'غير محددة' },
     { id: 'أرقام ٢', dim: 'money', sev: 3, signal: 'الهامش مش معروف',
       why: 'اللي مش عارف هامشه بيبقى الخصم عنده أسهل من اللازم، لأن مفيش رقم بيقوله قف.',
-      when: [{ q: 'q_money_margin', in: ['مش عارف'] }], source: 'jordan2012' },
+      when: [{ q: 'q_money_margin', in: ['مش عارف'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'أرقام ٣', dim: 'money', sev: 3, signal: 'هامش رقيق',
       why: 'مع هامش رقيق أي خصم بيوكل من الربح على طول، والتدريب بيتحول لرفع السعر مش لزيادة الخصم.',
-      when: [{ q: 'q_money_margin', in: ['أقل من ١٠٪'] }], source: 'jordan2012' },
+      when: [{ q: 'q_money_margin', in: ['أقل من ١٠٪'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'أرقام ٤', dim: 'money', sev: 2, signal: 'تكلفة العميل الجديد مش معروفة',
       why: 'من غير تكلفة الاكتساب مفيش قرار سعر سليم، ومفيش مقارنة بين القنوات.',
-      when: [{ q: 'q_money_cac', in: ['لأ'] }], source: 'jordan2012' },
+      when: [{ q: 'q_money_cac', in: ['لأ'] }], source: 'jordan2012', method: 'إدارة المبيعات' },
     { id: 'أرقام ٥', dim: 'money', sev: 2, signal: 'مفيش هدف رقمي',
       why: 'الهدف المحدد بيرفع الأداء، والمبهم بيبقى كلام. من غير رقم مفيش قياس.',
-      when: [{ q: 'q_money_target', in: ['مش محدد'] }], source: 'locke2002' },
+      when: [{ q: 'q_money_target', in: ['مش محدد'] }], source: 'locke2002', method: 'الأهداف' },
     { id: 'أرقام ٦', dim: 'money', sev: 1, signal: 'المدى الرقمي محتاج يتبع نوع العميل',
       why: 'المدى بيدي حجم الشغل من غير ما نطلب رقم دقيق، بس حدود المدى محتاجة تتبع نوع العميل والسوق.',
-      when: [{ q: 'q_money_revenue', notEmpty: true }], source: 'tourangeau2000' },
+      when: [{ q: 'q_money_revenue', notEmpty: true }], source: 'tourangeau2000', method: 'علم الاستبيان' },
 
     /* ---------- العميل وقراره ---------- */
     { id: 'عميل ١', dim: 'buyer', sev: 3, signal: 'صاحب القرار مش معروف',
       why: 'غلط تحديد صاحب القرار بيطوّل الصفقة، والكلام بيتقال لحد مالوش قرار.',
-      when: [{ q: 'q_buyer_who', in: ['مش واضح'] }], source: 'rackham1988' },
+      when: [{ q: 'q_buyer_who', in: ['مش واضح'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'عميل ٢', dim: 'buyer', sev: 2, signal: 'التأخير سببه الثقة',
       why: 'لو التأخير ثقة مش سعر، التدريب على الخصم بيضر. المطلوب دليل ومرجع مش تخفيض.',
-      when: [{ q: 'q_buyer_delay', in: ['الثقة فينا'] }], source: 'dixon2011' },
+      when: [{ q: 'q_buyer_delay', in: ['الثقة فينا'] }], source: 'dixon2011', method: 'Challenger' },
     { id: 'عميل ٣', dim: 'buyer', sev: 2, signal: 'التأخير إجراءات جوه الشركة',
       why: 'دي مشكلة مسار وإجراءات، والتدريب على الكلام مش بيحلها.',
-      when: [{ q: 'q_buyer_delay', in: ['إجراءات جوه الشركة'] }], source: 'rackham1988' },
+      when: [{ q: 'q_buyer_delay', in: ['إجراءات جوه الشركة'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'عميل ٤', dim: 'buyer', sev: 1, signal: 'بيبيع لشركات',
       why: 'البيع للشركات أطول وأصحاب قرار أكتر، فالخطة بتختلف عن البيع للأفراد.',
-      when: [{ q: 'q_buyer_type', in: ['شركات'] }], source: 'rackham1988' },
+      when: [{ q: 'q_buyer_type', in: ['شركات'] }], source: 'rackham1988', method: 'SPIN' },
     { id: 'عميل ٥', dim: 'buyer', sev: 3, signal: 'تركيز عالي في عميل واحد',
       why: 'التركيز العالي خطر على الشغل كله: عميل واحد بيمشي بياخد معاه نص الدخل.',
-      when: [{ q: 'q_buyer_concentration', in: ['أكثر من ٥٠٪', 'عندي عميل واحد بس'] }], source: 'jordan2012' }
+      when: [{ q: 'q_buyer_concentration', in: ['أكثر من ٥٠٪', 'عندي عميل واحد بس'] }], source: 'jordan2012', method: 'إدارة المبيعات' }
   ];
 
   /* أزواج التناقض: إجابتين مش بيتركبوا مع بعض → الحكم بيقف ومحتاج توضيح */
@@ -244,6 +244,7 @@ window.RakzaRules = (function () {
       if (!allOk(r.when, answers)) return;
       var hit = {
         id: r.id, dim: r.dim, sev: r.sev, signal: r.signal, why: r.why,
+        method: methodOf(r),
         source: r.source, sourceLabel: sourceLabel(r.source),
         evidence: evidence(r.when, answers)
       };
@@ -305,6 +306,7 @@ window.RakzaRules = (function () {
       version: VERSION,
       packDate: PACK_DATE,
       analyzedAt: opts.at || null,
+      methods: methodCounts(),
       rulesTotal: RULES.length,
       fired: fired,
       dims: dims,
@@ -321,9 +323,25 @@ window.RakzaRules = (function () {
     };
   }
 
+  /* فهرس المنهجيات: كل قاعدة موسومة بالمنهجية اللي جت منها، واللي مش واضحة مكتوب عليها «غير محددة» */
+  var METHODS = ['SPIN', 'Challenger', 'إدارة المبيعات', 'نقل التدريب', 'تعلّم الخبرة', 'الوقائع الحرجة', 'الأهداف', 'علم القرار', 'علم الاستبيان', 'كتابه', 'غير محددة'];
+  function methodOf(rule) {
+    if (!rule) return 'غير محددة';
+    return rule.method || 'غير محددة';
+  }
+  function methodCounts() {
+    var out = {};
+    RULES.forEach(function (r) {
+      var m = methodOf(r);
+      out[m] = (out[m] || 0) + 1;
+    });
+    return out;
+  }
+
   return {
     VERSION: VERSION, PACK_DATE: PACK_DATE,
     DIMS: DIMS, RULES: RULES, PAIRS: PAIRS, CONFIRMS: CONFIRMS,
+    METHODS: METHODS, methodOf: methodOf, methodCounts: methodCounts,
     analyze: analyze, _condOk: condOk
   };
 })();
