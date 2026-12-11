@@ -16,3 +16,13 @@ signing/pack-key.json
 
 # ui.js في نسخة الريبو ناتج بيتجمّع من الأجزاء — مش مصدر
 /app/ui/ui.js
+
+# الوركفلو ملك الpusher — مش بيتشحن في الباندل، ونسخة الشغل بتفضل على القرص
+.github/
+
+# package.json ملك الpusher (رقم النسخة) — بيفضل على القرص للتشغيل، ومش بيتشحن
+/package.json
+/package-lock.json
+
+# بيانات تجربة مرصد — مش بتتشحن جوه البرنامج
+/marsad/marsad-data/
