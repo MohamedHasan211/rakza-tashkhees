@@ -45,6 +45,7 @@ function resolve(opts) {
   const dirs = [
     path.join(appDir, 'vendor', 'ffmpeg'),
     path.join(appDir, 'vendor', 'marsad'),
+    path.join(appDir, 'vendor', 'tesseract'),
     path.join(appDir, 'marsad', 'vendor'),
     userDir ? path.join(userDir, 'marsad', 'bin') : ''
   ];
@@ -63,7 +64,19 @@ function resolve(opts) {
   for (let i = 0; i < wCands.length; i++) { try { if (fs.statSync(wCands[i]).isFile()) { whisper = wCands[i]; break; } } catch (e) {} }
   if (!whisper) whisper = onPath('whisper-cli', env);
 
-  const model = opts.whisperModel && fs.existsSync(opts.whisperModel) ? opts.whisperModel : null;
+  /* الموديل: اللي البرنامج بيستخدمه للفويس نوت، وإلا أي ggml-*.bin في نفس مجلد الموديلات.
+     مرصد مابيطلبش تنزيل تاني لنفس الموديل. */
+  let model = opts.whisperModel && fs.existsSync(opts.whisperModel) ? opts.whisperModel : null;
+  const modelDirs = [opts.whisperModel ? path.dirname(opts.whisperModel) : '', opts.modelsDir || '', env.RAKZA_MODELS_DIR || ''];
+  for (let i = 0; !model && i < modelDirs.length; i++) {
+    if (!modelDirs[i]) continue;
+    let names = [];
+    try { names = fs.readdirSync(modelDirs[i]); } catch (e) { names = []; }
+    const pick = names.filter(function (n) { return /^ggml-.*\.bin$/.test(n); })
+      .map(function (n) { return path.join(modelDirs[i], n); })
+      .filter(function (p) { try { return fs.statSync(p).isFile() && fs.statSync(p).size > 0; } catch (e) { return false; } })[0];
+    if (pick) model = pick;
+  }
 
   const missing = [];
   const where = 'حطّه في: ' + (userDir ? path.join(userDir, 'marsad', 'bin') : 'مجلد bin بتاع مرصد');
@@ -73,10 +86,25 @@ function resolve(opts) {
   if (!whisper) missing.push({ tool: 'whisper', why: 'مفيش محرك تفريغ — من غيره مفيش كلام مكتوب من الصوت.', tried: wCands, fix: where });
   if (!model) missing.push({ tool: 'whisper-model', why: 'موديل التفريغ مش متنزّل — نزّله من إعدادات البرنامج الأول.', tried: [opts.whisperModel || ''], fix: 'إعدادات البرنامج → موديل التحويل → نزّل' });
 
+  /* yt-dlp اختياري: بيفتح الروابط بس. غيابه مايمنعش أي شغلانة ملف،
+     وبيتقال لوحده عشان الشغلانة من رابط تفشل برسالة تسمّيه. */
+  const ytdlp = find('yt-dlp', { dirs: dirs, env: { YT_DLP: env.MARSAD_YTDLP, PATH: env.PATH } });
+  const optionalMissing = [];
+  if (!ytdlp.path) {
+    optionalMissing.push({
+      tool: 'yt-dlp',
+      optional: true,
+      why: 'مفيش أداة تنزيل للروابط. الفيديوهات من جهازك بتشتغل عادي؛ الروابط بس هي اللي بتقف.',
+      fix: 'نزّل ملف yt-dlp المستقل (مش باكيدج بايثون). ' + where,
+      tried: ytdlp.tried
+    });
+  }
   return {
     ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, tesseract: tesseract.path,
     whisper: whisper, whisperModel: model,
+    ytdlp: ytdlp.path,
     missing: missing,
+    optionalMissing: optionalMissing,
     /* التفريغ ممكن بالكابشن لو الملف معاه srt/vtt، فغياب whisper مش بيمنع الشغل كله */
     canRun: !!(ffmpeg.path && ffprobe.path)
   };
@@ -90,6 +118,7 @@ function envFor(bins) {
   if (bins.tesseract) env.MARSAD_TESSERACT = bins.tesseract;
   if (bins.whisper) env.MARSAD_WHISPER_BIN = bins.whisper;
   if (bins.whisperModel) env.MARSAD_WHISPER_MODEL = bins.whisperModel;
+  if (bins.ytdlp) env.MARSAD_YTDLP = bins.ytdlp;
   return env;
 }
 
