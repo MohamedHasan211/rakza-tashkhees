@@ -1410,3 +1410,131 @@
     }
     return card;
   }
+
+  function screenLibrary() {
+    var store = harvestStore();
+    var st = Hv.stats(store, nowISO());
+    var Q = harvestQuestions();
+    var s = el('div', { class: 'screen' });
+
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: 'المكتبة اللي بتكبر' }),
+        el('div', { class: 'sub', text: 'ملخص ورقة علمية بيدخل، البرنامج بيطلع منه الجملة اللي فيها رقم واتجاه، ويحكم عليها بتسع بوابات. اللي تعدي بتدخل المكتبة معلَّمة «آلي» وجنبها الجملة اللي جت منها. اللي تتوقف بتروح طابور مراجعتك. مفيش قاعدة بتوصل لعميل غير لما تعتمدها.' })
+      ])
+    ]));
+
+    var stat = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'الحالة' })]);
+    var pills = el('div', { class: 'pills', style: 'margin-top:6px' });
+    pills.appendChild(el('span', { class: 'pill', text: 'قواعد آلية: ' + ar(st.rules) }));
+    pills.appendChild(el('span', { class: 'pill', text: 'مستنية مراجعتك: ' + ar(st.queue) }));
+    pills.appendChild(el('span', { class: 'pill', text: 'النهاردة: ' + ar(st.today) + ' من ' + ar(st.ceiling) }));
+    stat.appendChild(pills);
+    s.appendChild(stat);
+    s.appendChild(designCard());
+
+    var sw = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'المفاتيح' }),
+      el('p', { class: 'hint', text: 'القواعد الآلية بتتجمع وتتعرض، ولسه مش داخلة التحليل. اللي بعدها: موافقتك على القاعدة، وبعدها تدخل تشخيص العميل.' })
+    ]);
+    sw.appendChild(switchRow('راجع كل حاجة قبل ما تدخل',
+      'لو شغال: البرنامج يجمع ويحكم، ومفيش قاعدة بتدخل المكتبة من غير موافقتك، حتى اللي عدّت البوابات.',
+      st.reviewEverything, function () {
+        var s2 = harvestStore(); s2.settings.reviewEverything = !s2.settings.reviewEverything;
+        harvestSave(s2, s2.settings.reviewEverything ? 'المكتبة مش هتتغير غير بموافقتك' : 'اللي بيعدي البوابات هيدخل لوحده');
+      }));
+    sw.appendChild(switchRow('الباحث التلقائي',
+      'لو شغال: البرنامج بيسأل المكتبات اللي فتحتها تحت، على الكهربا والجهاز مش مستخدم، كل نص ساعة. مفيش أي حاجة عن عميل بتطلع من الجهاز، ومفيش ورقة بتدخل التحليل من غير مراجعتك.',
+      st.on, function () {
+        var s2 = harvestStore(); s2.settings.on = !s2.settings.on;
+        harvestSave(s2, s2.settings.on ? 'مسجّل: الباحث التلقائي شغال' : 'مسجّل: الباحث التلقائي مقفول');
+        hvPushConfig();
+      }));
+    var ceilRow = el('div', { class: 'chips', style: 'margin-top:12px;align-items:flex-start' });
+    ceilRow.appendChild(hInp('٢٠', String(st.ceiling), function (v) {
+      var n = Number(String(v).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }));
+      if (!(n >= 1 && n <= 100)) return;
+      var s2 = harvestStore(); s2.settings.ceiling = n; save();
+    }, false));
+    ceilRow.appendChild(el('div', { style: 'flex:1' }, [
+      el('div', { class: 'name', text: 'السقف اليومي' }),
+      el('div', { class: 'hint', text: 'أقصى عدد قواعد آلية تدخل في اليوم. الباقي بيستنى بكره، ومش بيضغط على المصادر.' })
+    ]));
+    sw.appendChild(ceilRow);
+    s.appendChild(sw);
+    s.appendChild(harvestNetCard());
+    s.appendChild(harvestModelCard());
+    s.appendChild(modelPickCard());
+
+    var pc = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'افحص ملخص ورقة' }),
+      el('p', { class: 'hint', text: 'الصق الملخص زي ما هو، واكتب معرّف الورقة (DOI). البرنامج بيطلع أقوى جملة فيها رقم واتجاه، ويحكم عليها بالبوابات. الاقتباس لازم منسوخ حرفياً من اللي لصقته، مش معاد صياغته.' })
+    ]);
+    var row1 = el('div', { class: 'chips', style: 'margin-top:10px;flex-wrap:wrap' });
+    row1.appendChild(hInp('عنوان الورقة', pasteDraft.title, function (v) { pasteDraft.title = v; }, true));
+    row1.appendChild(hInp('DOI مثال 10.1234/abc', pasteDraft.doi, function (v) { pasteDraft.doi = v; }, false));
+    row1.appendChild(hInp('السنة', pasteDraft.year, function (v) { pasteDraft.year = v; }, false));
+    pc.appendChild(row1);
+    var row2 = el('div', { class: 'chips', style: 'margin-top:10px;flex-wrap:wrap' });
+    row2.appendChild(hSel([['', 'اختار السؤال']].concat(Q.list.map(function (q) { return [q.id, String(q.q).slice(0, 60)]; })), pasteDraft.qid, function (v) {
+      pasteDraft.qid = v; pasteDraft.opt = ''; pasteDraft.result = null; render();
+    }));
+    var optList = (Q.map[pasteDraft.qid] || {}).options || [];
+    row2.appendChild(hSel([['', 'اختار الشرط']].concat(optList.map(function (o) { return [o, o]; })), pasteDraft.opt, function (v) { pasteDraft.opt = v; pasteDraft.result = null; }));
+    row2.appendChild(hSel([['companies', 'العينة: شركات'], ['individuals', 'العينة: أفراد'], ['employees', 'العينة: موظفين'], ['general', 'العينة: عامة'], ['other', 'العينة: مختلفة عن عميلك']], pasteDraft.sample, function (v) { pasteDraft.sample = v; }));
+    pc.appendChild(row2);
+    var ta = el('textarea', { rows: '6', placeholder: 'الصق الملخص هنا', style: 'width:100%;margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px' });
+    ta.value = pasteDraft.abstract;
+    ta.addEventListener('input', function () { pasteDraft.abstract = ta.value; });
+    pc.appendChild(ta);
+    pc.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
+      el('button', { class: 'btn btn-primary', type: 'button', onclick: runPasteCheck }, [document.createTextNode('افحص بالبوابات')])
+    ]));
+    var res = pasteDraft.result;
+    if (res) {
+      var rb = el('div', { class: 'qhelp', style: 'margin-top:10px', 'data-no-i18n': '1' });
+      if (res.noQuote) {
+        rb.appendChild(el('div', { class: 'qhelp-head', text: 'مفيش جملة فيها رقم واتجاه في الملخص ده' }));
+        rb.appendChild(el('div', { class: 'hint', text: 'الورقة دي بتروح طابور المراجعة، مش المكتبة. لو الرقم في جملة تانية، الصق الملخص كامل.' }));
+      } else {
+        rb.appendChild(el('div', { class: 'qhelp-head', text: 'الجملة اللي لقاها' }));
+        rb.appendChild(el('div', { class: 'q-label', text: '«' + res.cand.quote + '»' }));
+        rb.appendChild(el('div', { class: 'hint', text: res.gate.verdict === 'pass' ? 'عدّت البوابات التسعة.' : gateLine({ gateId: res.gate.gateId, gateReason: res.gate.reason }) }));
+        rb.appendChild(el('div', { class: 'chips', style: 'margin-top:8px' }, [
+          el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+            var r = Hv.accept(harvestStore(), res.cand, { questions: Q.map, now: nowISO() });
+            var msg = r.action === 'accept' ? 'دخلت المكتبة، ومعلَّمة آلي'
+              : r.action === 'queue' ? 'راحت طابور المراجعة'
+              : r.action === 'hold' ? 'السقف اتقفل، بتستنى بكره'
+              : r.action === 'reject' ? ('مرفوضة: ' + r.reason) : r.reason;
+            pasteDraft.result = null;
+            harvestSave(r.store, msg);
+          } }, [document.createTextNode('احفظ القرار')])
+        ]));
+      }
+      pc.appendChild(rb);
+    }
+    s.appendChild(pc);
+
+    if (store.queue.length) {
+      var qc = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'محتاج مراجعة (' + ar(store.queue.length) + ')' })]);
+      qc.appendChild(el('p', { class: 'hint', text: 'كل عنصر فيه الجملة زي ما جت، والبوابة اللي وقفته، والمصدر. اللي تضيفه بإيدك بيدخل المكتبة معلَّم آلي برضه.' }));
+      store.queue.slice().reverse().forEach(function (item) { qc.appendChild(harvestQueueRow(item, store)); });
+      s.appendChild(qc);
+    } else {
+      s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'محتاج مراجعة' }),
+        el('p', { class: 'hint', text: 'مفيش حاجة مستنية. أي ورقة تتوقف في بوابة هتظهر هنا بجملتها والسبب.' })
+      ]));
+    }
+
+    var rc = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'قواعد آلية في المكتبة (' + ar(store.rules.length) + ')' })]);
+    if (store.rules.length) {
+      store.rules.slice().reverse().forEach(function (rule) { rc.appendChild(harvestRuleRow(rule, store)); });
+    } else {
+      rc.appendChild(el('p', { class: 'hint', text: 'المكتبة لسه زي ما هي. أول ورقة تعدي البوابات هتظهر هنا.' }));
+    }
+    s.appendChild(rc);
+
+    mainEl.appendChild(s);
+  }
