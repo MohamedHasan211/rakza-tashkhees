@@ -1482,6 +1482,10 @@ if (!gotLock) {
     if (!modPipeline) return modOff;
     return Object.assign({ ok: true }, modPipeline.kill(reason || 'إيقاف من الشاشة'));
   });
+  ipcMain.handle('marsad:mod-resume', function () {
+    if (!modPipeline) return modOff;
+    return Object.assign({ ok: true }, modPipeline.resume());
+  });
 
   ipcMain.handle('marsad:axes', function (evt, jobId) {
     if (!marsadStore) return marsadNoStore;
@@ -1520,4 +1524,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-            }
+}
