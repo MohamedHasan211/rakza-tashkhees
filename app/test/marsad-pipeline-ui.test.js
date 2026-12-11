@@ -43,6 +43,16 @@ ok(/إيقاف فوري/.test(uiBlock), 'مفيش مفتاح إيقاف في ا�
 ok(/api\.marsad\.modKill\(/.test(uiBlock), 'مفتاح الإيقاف مابيروحش لقناة الإيقاف');
 ok(/btn-danger/.test(uiBlock), 'مفتاح الإيقاف مش باين كلون تحذير');
 
+/* ٣ب) مفيش حلقة رسم: الجلب مايعملش render، والشاشة بتجيب مرة واحدة */
+{
+  const g0 = ui.indexOf('function marsadModFetch');
+  const grab = ui.slice(g0, ui.indexOf('function marsadModRefresh', g0));
+  ok(grab.indexOf('render()') < 0, 'marsadModFetch بيعمل render — ده بيعمل حلقة لا نهائية');
+  ok(/if \(!marsadView\.loaded\) marsadRefresh\(\)/.test(ui), 'الشاشة بتجيب في كل رسم من غير حارس');
+  ok(/if \(marsadView\.loaded && !force\) return Promise\.resolve\(\)/.test(ui), 'مفيش حارس ضد الجلب المتكرر');
+  ok(/marsadRefresh\(true\)/.test(ui), 'زرار التحديث مابيجبرش الجلب');
+}
+
 /* ٤) مفيش رقم مخترع */
 ok(/الاختبارات: مش متشغّلة لسه/.test(uiBlock), 'الحالة قبل الاختبارات مابتقولش إنها مش متشغّلة');
 ok(!/الاختبارات: ٠|0 اختبار/.test(uiBlock), 'فيه صفر مخترع للاختبارات');
