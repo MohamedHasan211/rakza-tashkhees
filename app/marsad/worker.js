@@ -243,7 +243,8 @@ async function processJob(job) {
       const outliers = require('./outliers');
       const axesDoc = await analyze.analyse(src, {
         scenes: (tl.scenes || []).map(function (s) { return { id: s.id, start: s.start, end: s.end }; }),
-        segments: segs, coverageGap: tl.coverageGap
+        segments: segs, coverageGap: tl.coverageGap,
+        ocr: ocrByScene, tesseract: ing.config.TESSERACT
       });
       const axesPath = path.join(textDir, 'axes.json');
       fs.writeFileSync(axesPath, JSON.stringify(axesDoc, null, 2));
