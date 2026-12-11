@@ -197,7 +197,8 @@ function createSupervisor(opts) {
       tools: {
         ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe, tesseract: bins.tesseract,
         whisper: bins.whisper, whisperModel: bins.whisperModel,
-        missing: bins.missing, canRun: bins.canRun,
+        ytdlp: bins.ytdlp,
+        missing: bins.missing, optionalMissing: bins.optionalMissing || [], canRun: bins.canRun,
         binDir: path.join(userDir, 'marsad', 'bin')
       },
       readings: readingsSummary()
