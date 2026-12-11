@@ -253,6 +253,18 @@ async function processJob(job) {
       stageDone(job, 'axes', { axes: axesPath, outliers: outPath });
       job = store.getJob(job.id);
       log({ event: 'stage', job: job.id, stage: 'axes', outliers: outDoc.count, notMeasured: outDoc.notMeasured.length });
+
+      /* مرصد يقترح على نفسه من اللي لقاه في الفيديو. الاقتراح مابيلمسش أي ملف،
+         وبيتنفّذ بس لما محمد يفتح التعديل ويضغط «نفّذ». */
+      try {
+        const { createPipeline } = require('./pipeline');
+        const appDir = process.env.MARSAD_APP_DIR || path.resolve(__dirname, '..');
+        const pipe = createPipeline({ dataRoot: ROOT, projectRoot: appDir, enabled: function () { return false; } });
+        const sp = require('./selfpropose').proposeFromAnalysis({ pipeline: pipe, axes: axesDoc, outliers: outDoc, jobId: job.id });
+        log({ event: 'self-proposals', job: job.id, created: sp.created.length, skipped: sp.skipped });
+      } catch (e) {
+        log({ event: 'self-proposals-failed', job: job.id, error: String(e && e.message || e).slice(0, 200) });
+      }
     } catch (e) {
       /* القياس مش بيمنع التحليل كله: بنسجّل الفشل في الشغلانة بدل ما نطلّع صفحة فاضية */
       store.updateJob(job.id, { note: 'قياس المحاور فشل: ' + String(e && e.message || e).slice(0, 200) });
