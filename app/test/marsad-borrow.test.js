@@ -75,7 +75,7 @@ function makeApp(opts) {
 /* ٥) المشرف: status().tools بيقول الحقيقة من غير تشغيل أي عملية */
 {
   const a = makeApp();
-  const sup = require(path.join(PATHS.root, 'marsad-supervisor.js')).createSupervisor({
+  const sup = require(path.join(PATHS.appDir, 'marsad-supervisor.js')).createSupervisor({
     app: { getVersion: function () { return '1.2.15'; } }, userDir: a.user, appDir: a.app, log: function () {},
     whisperModel: path.join(a.models, 'ggml-medium.bin')
   });
@@ -87,12 +87,12 @@ function makeApp(opts) {
 
 /* ٦) الوصلة في main.js: مرصد بياخد نفس موديل الفويس نوت */
 {
-  const m = fs.readFileSync(path.join(PATHS.root, 'main.js'), 'utf8');
+  const m = fs.readFileSync(PATHS.mainFile, 'utf8');
   ok(/whisperModel:\s*marsadModel/.test(m), 'main.js مابيبعتش الموديل للمشرف');
   ok(/modelPath\(chosen\)/.test(m), 'main.js مابيستخدمش مسار الموديل المختار');
   ok(/function firstModelOnDisk/.test(m), 'مفيش رجوع لأول موديل موجود على القرص');
   ok(/firstModelOnDisk\(\)/.test(m), 'الرجوع لأول موديل مش مستخدم');
-  const sup = fs.readFileSync(path.join(PATHS.root, 'marsad-supervisor.js'), 'utf8');
+  const sup = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
   ok(/whisperModel:\s*opts\.whisperModel/.test(sup), 'المشرف مابيوصّلش الموديل للفحص');
 }
 
@@ -101,7 +101,7 @@ function makeApp(opts) {
   const b = fs.readFileSync(path.join(PATHS.marsadDir, 'binaries.js'), 'utf8');
   ok(b.indexOf("path.join(appDir, 'vendor', 'ffmpeg')") >= 0, 'ffmpeg مش من نفس مجلد البرنامج');
   ok(b.indexOf("path.join(appDir, 'vendor', 'tesseract')") >= 0, 'tesseract مش من نفس مجلد البرنامج');
-  const m = fs.readFileSync(path.join(PATHS.root, 'main.js'), 'utf8');
+  const m = fs.readFileSync(PATHS.mainFile, 'utf8');
   ok(/path\.join\(__dirname, 'vendor', 'ffmpeg', exe\)/.test(m), 'البرنامج بيقفل مكان ffmpeg بتاعه — لازم يفضل نفسه');
   ok(!/vendor', 'marsad', 'ffmpeg/.test(b), 'مرصد بيدوّر في نسخة تانية من ffmpeg');
 }
