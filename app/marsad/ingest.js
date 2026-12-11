@@ -180,7 +180,8 @@ function parseCaptions(file) {
 }
 
 function findCaptionsFor(videoPath) {
-  const base = videoPath.replace(/\.[^.]+$/, '');
+  if (!videoPath) return null;
+  const base = String(videoPath).replace(/\.[^.]+$/, '');
   const cands = [base + '.ar.srt', base + '.srt', base + '.ar.vtt', base + '.vtt'];
   for (let i = 0; i < cands.length; i++) {
     try { if (fs.statSync(cands[i]).isFile()) return cands[i]; } catch (e) {}
