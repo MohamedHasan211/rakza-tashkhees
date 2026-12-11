@@ -124,9 +124,25 @@ jobs:
           Get-Pinned 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $teExe 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9' 'tesseract installer'
           $teDir = Join-Path $env:RUNNER_TEMP 'tesseract-unpacked'
           New-Item -ItemType Directory -Force $teDir | Out-Null
-          $p = Start-Process -FilePath $teExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=$teDir") -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "tesseract setup exited $($p.ExitCode)" }
-          if (!(Test-Path (Join-Path $teDir 'tesseract.exe'))) { throw "tesseract.exe not found after unpacking into $teDir" }
+          # /CURRENTUSER: تثبيت للمستخدم الحالي بدون UAC — من غيرها المثبّت بيحاول يرفع الصلاحيات ويعلّق على العامل.
+          # ومهلة صارمة: مفيش انتظار مفتوح. وبنطبع لوج المثبّت لو فشل.
+          $teLog = Join-Path $env:RUNNER_TEMP 'tesseract-install.log'
+          $teArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/LOG=$teLog","/DIR=$teDir")
+          $p = Start-Process -FilePath $teExe -ArgumentList $teArgs -PassThru
+          if (-not $p.WaitForExit(180000)) {
+            try { $p.Kill() } catch {}
+            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
+            throw 'tesseract setup did not exit within 3 minutes - killed it'
+          }
+          Write-Host "tesseract setup exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
+            throw "tesseract setup exited $($p.ExitCode)"
+          }
+          if (!(Test-Path (Join-Path $teDir 'tesseract.exe'))) {
+            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
+            throw "tesseract.exe not found after unpacking into $teDir"
+          }
           New-Item -ItemType Directory -Force vendor/tesseract | Out-Null
           New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
           Copy-Item (Join-Path $teDir 'tesseract.exe') vendor/tesseract/tesseract.exe -Force
