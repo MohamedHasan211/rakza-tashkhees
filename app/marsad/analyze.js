@@ -112,6 +112,19 @@ async function sharpness(file, start, dur) {
 }
 /* لون المشهد من إطار مصغّر ٣٢×٣٢: متوسط اللون + تشبّع حقيقي لكل بكسل + أكبر ٣ ألوان.
    متوسط ١×١ لوحده بيطلع رمادي على أي صورة ملوّنة (المتوسط بيلغي التشبّع)، فده مش رقم صادق. */
+/* الحركة = متوسط درجة الاختلاف بين كل إطار واللي قبله (scene_score من ffmpeg).
+   رقم نسبي جوه نفس الفيديو: بيقارن المشاهد ببعضها، مش بمعيار خارجي. */
+async function motionScore(file, start, dur) {
+  const r = await run(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
+    '-vf', "select='gte(scene,0)',metadata=mode=print", '-an', '-f', 'null', '-']);
+  const sc = [];
+  String(r.stderr).split('\n').forEach(function (l) {
+    const m = l.match(/scene_score=([0-9.]+)/);
+    if (m) sc.push(num(m[1]));
+  });
+  return { avg: round(sc.length ? sc.reduce(function (a, b) { return a + b; }, 0) / sc.length : null, 4), max: round(sc.length ? Math.max.apply(null, sc) : null, 4), frames: sc.length };
+}
+
 async function colourSample(file, at) {
   const b = await runBuf(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(at), '-i', file, '-frames:v', '1',
     '-vf', 'scale=32:32', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
@@ -214,6 +227,10 @@ async function analyse(file, opts) {
       s.axes.image.sharpnessEdge = sh.edgeEnergy;
     } catch (e) { s.axes.image.sharpnessEdge = null; }
     try {
+      const mo = await motionScore(file, s.start, dur);
+      s.axes.motion = { measured: mo.frames > 0, avg: mo.avg, max: mo.max, frames: mo.frames, by: 'ffmpeg scene_score' };
+    } catch (e) { s.axes.motion = { measured: false, why: String(e.message).slice(0, 120) }; }
+    try {
       /* ٣ عيّنات في المشهد (أوله، نصه، آخره) والمتوسط هو رقم المشهد */
       const ats = [s.start + Math.min(0.3, dur * 0.1), mid, Math.max(s.start, s.end - Math.min(0.3, dur * 0.1))];
       const samples = [];
@@ -238,10 +255,12 @@ async function analyse(file, opts) {
   const bri = out.scenes.map(function (s) { return s.axes.image && s.axes.image.brightness; });
   const con = out.scenes.map(function (s) { return s.axes.image && s.axes.image.contrast; });
   const sha = out.scenes.map(function (s) { return s.axes.image && s.axes.image.sharpnessEdge; });
+  const mot = out.scenes.map(function (s) { return s.axes.motion && s.axes.motion.avg; });
   out.axes.image = {
     measured: true,
     brightnessMedian: median(bri), contrastMedian: median(con), sharpnessMedian: median(sha),
-    by: 'ffmpeg signalstats + edgedetect (لكل مشهد)'
+    motionMedian: median(mot),
+    by: 'ffmpeg signalstats + edgedetect + scene_score (لكل مشهد)'
   };
 
   /* ٥) اللون (ملخص) */
@@ -284,4 +303,4 @@ async function analyse(file, opts) {
   return out;
 }
 
-module.exports = { analyse: analyse, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, colourSample: colourSample, median: median };
+module.exports = { analyse: analyse, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, motionScore: motionScore, colourSample: colourSample, median: median };
