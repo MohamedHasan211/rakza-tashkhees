@@ -120,7 +120,7 @@ function writeJson(file, obj) {
 
 function settings() {
   const s = readJson(SETTINGS_FILE, {}) || {};
-  if (!s.model || !MODELS[s.model]) s.model = 'small';
+  if (!s.model || !MODELS[s.model]) s.model = 'medium';
   return s;
 }
 
@@ -226,7 +226,8 @@ ipcMain.handle('settings:get', function () {
   const s = settings();
   return {
     model: s.model,
-    models: Object.keys(MODELS).map(function (k) {
+    /* الترتيب اللي بيظهر لمحمد: من الأكبر للأصغر، مش ترتيب المفاتيح */
+    models: ['large-v3', 'medium', 'small', 'base'].filter(function (k) { return !!MODELS[k]; }).map(function (k) {
       return { id: k, label: MODELS[k].label, bytes: MODELS[k].bytes, downloaded: fs.existsSync(modelPath(k)) };
     }),
     dataDir: USER_DIR,
@@ -241,6 +242,7 @@ ipcMain.handle('settings:get', function () {
     planMoney: s.planMoney || null,
     bench: Array.isArray(s.bench) ? s.bench : [],
     whisperLang: s.whisperLang === 'en' ? 'en' : 'ar',
+    modelProblem: s.modelProblem || null,
     appVersion: app.getVersion()
   };
 });
@@ -248,7 +250,7 @@ ipcMain.handle('settings:get', function () {
 ipcMain.handle('settings:set', function (evt, patch) {
   const s = settings();
   Object.keys(patch || {}).forEach(function (k) { s[k] = patch[k]; });
-  if (!MODELS[s.model]) s.model = 'small';
+  if (!MODELS[s.model]) s.model = 'medium';
   writeJson(SETTINGS_FILE, s);
   return { ok: true, model: s.model };
 });
@@ -431,6 +433,15 @@ ipcMain.handle('whisper:ensure-model', async function (evt, name) {
   ensureDirs();
   const dest = modelPath(key);
   if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return { ok: true, cached: true };
+  /* مساحة كافية؟ موديل ٣.١ جيجا على قرص فيه ٢٠٠ ميجا = تنزيل بيفشل بعد ساعة */
+  try {
+    const st = fs.statfsSync(path.dirname(dest));
+    const freeBytes = Number(st.bavail) * Number(st.bsize);
+    const need = MODELS[key].bytes + 200 * 1024 * 1024;
+    if (freeBytes > 0 && freeBytes < need) {
+      return { ok: false, error: 'مساحة القرص مش كفاية: محتاج ' + Math.ceil(need / 1073741824) + ' جيجا فاضي والمتاح ' + Math.floor(freeBytes / 1073741824) + ' جيجا.', file: MODELS[key].file, expected: MODELS[key].bytes };
+    }
+  } catch (e) {}
   const sender = evt.sender;
   try {
     const r = await download(MODELS[key].url, dest, function (p) {
@@ -525,7 +536,12 @@ function whisperRun(evt, opts, key) {
   /* -otxt للنص الكامل، و -oj و -osrt للمقاطع الموقوتة (كل رقم لازم يبقى جنبه توقيته والجملة اللي اتقالت) */
   /* اللغة مثبتة، مش auto: على التسجيلات القصيرة الموديل بيخمّن اللغة وبيطلع كلام بلغة تانية */
   const lang = String((opts && opts.lang) || settings().whisperLang || 'ar');
-  const args = ['-m', mpath, '-f', wav, '-l', lang, '-t', String(nThreads), '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
+  /* الحرارة مثبتة على صفر والـfallback مقفول:
+     -tp 0 لوحدها مش كفاية، لأن -tpi 0.20 بيرفع الحرارة ويعيد لما الترميز يبقى مش واثق،
+     وساعتها نفس الصوت بيطلّع نص مختلف بين تشغيلين. -nf بيقفل الـfallback خلاص. */
+  const args = ['-m', mpath, '-f', wav, '-l', lang, '-t', String(nThreads),
+    '-tp', '0', '-nf',
+    '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
   /* initial prompt: نص السؤال المتوقع + كلمات المجال — بيرفع دقة اللهجة من غير موديل أكبر، ومش بيغيّر كلام العميل */
   if (opts && opts.prompt) args.push('--prompt', String(opts.prompt).slice(0, 400));
   const startedAt = Date.now();
@@ -590,19 +606,21 @@ function whisperRun(evt, opts, key) {
 
 /* الافتراضي medium (جهازه ٣٢ جيجا). لو medium ماقدرش يشتغل، بننزل لـ small تلقائيًا
    وبنكتب في الشاشة إنه نزل والسبب — من غير ما نغيّر كلام العميل. */
+/* مفيش نزول لموديل تاني. لو الموديل اللي اختاره مش شغال، بنقول له ونقف.
+   التحويل بموديل تاني من غير ما يعرف = نص غلط منسوب لموديل مش هو اللي اشتغل. */
 ipcMain.handle('whisper:transcribe', function (evt, opts) {
-  const key = MODELS[opts && opts.model] ? opts.model : 'small';
+  const key = MODELS[opts && opts.model] ? opts.model : settings().model;
   return whisperRun(evt, opts, key).then(function (r) {
-    if (r && r.ok) return r;
-    if (key === 'small') return r;
-    let smallPath = '';
-    try { smallPath = modelPath('small'); } catch (e) { smallPath = ''; }
-    if (!smallPath || !fs.existsSync(smallPath)) return r;
-    log('transcribe fallback to small: ' + (r && r.error || ''));
-    return whisperRun(evt, opts, 'small').then(function (r2) {
-      if (r2 && r2.ok) { r2.fellBack = true; r2.fallbackReason = (r && r.error) || ''; r2.requestedModel = key; }
-      return r2;
-    });
+    const s = settings();
+    if (r && r.ok) {
+      if (s.modelProblem && s.modelProblem.model === key) { delete s.modelProblem; writeJson(SETTINGS_FILE, s); }
+      r.model = key;
+      return r;
+    }
+    s.modelProblem = { model: key, reason: String((r && r.error) || 'التحويل فشل'), at: new Date().toISOString() };
+    writeJson(SETTINGS_FILE, s);
+    return Object.assign({}, r, { ok: false, stopped: true, model: key,
+      error: 'الموديل «' + ((MODELS[key] || {}).label || key) + '» مش شغال على الجهاز ده، فمفيش تحويل. ' + String((r && r.error) || '') });
   });
 });
 
@@ -1339,4 +1357,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+               }
