@@ -671,6 +671,9 @@
 
     if (mst && mst.enabled) {
       var items = marsadView.mods || [];
+      /* زرار «نفّذ» بيبان بس لما التنفيذ ممكن فعلاً. لو الحالة بتمنعه، بيتقال السبب
+         بدل زرار شكله شغال وضغطته بترفض. */
+      var applyBlocked = mst.killed ? 'التعديل متوقف بمفتاح الإيقاف' : (mst.busy ? 'فيه تعديل شغال دلوقتي' : '');
       if (!items.length) {
         mcard.appendChild(el('p', { class: 'ms-note', text: 'مفيش اقتراحات. الاقتراح بيتكتب على القرص وما بيلمسش أي ملف، وبيتنفّذ بس لما تدوس «نفّذ».' }));
       }
@@ -696,17 +699,21 @@
         if (it.reason) box.appendChild(el('div', { class: 'ms-meta', text: 'السبب: ' + String(it.reason).slice(0, 160) }));
         var acts = el('div', { class: 'ms-actions' });
         if (it.state === 'proposed') {
-          acts.appendChild(el('button', {
-            class: 'btn btn-sm btn-primary', type: 'button',
-            onclick: function () {
-              toast('بيشتغل — الاختبارات بتاخد وقت');
-              api.marsad.modApply(it.id).then(function (r) {
-                if (r && r.ok) toast('اتنفّذ والاختبارات عدّت');
-                else toast((r && r.why) || 'التعديل ماحصلش');
-                marsadModRefresh();
-              });
-            }
-          }, [document.createTextNode('نفّذ')]));
+          if (applyBlocked) {
+            box.appendChild(el('div', { class: 'ms-meta', text: 'التنفيذ مش متاح دلوقتي: ' + applyBlocked }));
+          } else {
+            acts.appendChild(el('button', {
+              class: 'btn btn-sm btn-primary', type: 'button',
+              onclick: function () {
+                toast('بيشتغل — الاختبارات بتاخد وقت');
+                api.marsad.modApply(it.id).then(function (r) {
+                  if (r && r.ok) toast('اتنفّذ والاختبارات عدّت');
+                  else toast((r && r.why) || 'التعديل ماحصلش');
+                  marsadModRefresh();
+                });
+              }
+            }, [document.createTextNode('نفّذ')]));
+          }
         }
         if (it.before) {
           acts.appendChild(el('button', {
