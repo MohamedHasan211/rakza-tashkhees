@@ -12,8 +12,8 @@ const path = require('path');
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
-const main = fs.readFileSync(path.join(PATHS.root, 'main.js'), 'utf8');
-const pre = fs.readFileSync(path.join(PATHS.root, 'preload.js'), 'utf8');
+const main = fs.readFileSync(PATHS.mainFile, 'utf8');
+const pre = fs.readFileSync(path.join(PATHS.appDir, 'preload.js'), 'utf8');
 const ui = fs.readFileSync(path.join(PATHS.uiDir, 'ui.js'), 'utf8');
 const html = fs.readFileSync(path.join(PATHS.uiDir, 'index.html'), 'utf8');
 
