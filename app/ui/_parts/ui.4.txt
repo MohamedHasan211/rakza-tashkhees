@@ -1,128 +1,4 @@
 
-  function harvestModelCard() {
-    var st = llmStatus;
-    var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
-      el('h2', { text: 'الموديل المحلي' }),
-      el('p', { class: 'hint', text: 'موديل عربي على الجهاز بس. استخداماته تلاتة، وبس: (١) صياغة نص أسئلة المتابعة، (٢) توزيع كلام الفويس نوت على الأسئلة لما المطابقة مش قاطعة، (٣) صياغة إصلاح الروست المقترح. ممنوع في أي حكم أو رقم: الأحكام كلها من مكتبة القواعد، والأرقام من إجاباته. مفيش أي نت في المسار ده. المفتاح مقفول افتراضيًا، والبرنامج من غيره شغال بنفس الجودة في كل حاجة تانية.' })
-    ]);
-    var on = !!(st && st.enabled);
-    c.appendChild(switchRow('الموديل المحلي', llmPhaseText(st), on, function () {
-      if (!api.llm || !api.llm.set) { toast('الموديل مش متاح في النسخة دي'); return; }
-      api.llm.set(!on).then(function (s2) { llmStatus = s2 || null; render(); }).catch(function () { toast('مش قادر أفتح الموديل'); });
-    }));
-    if (st) {
-      var rows = el('div', { style: 'margin-top:10px' });
-      if (st.model) {
-        rows.appendChild(el('div', { class: 'hint', text: 'الموديل المسجل في النسخة (مش بالضرورة اللي شغال دلوقتي — اللي شغال مكتوب تحت في «الموديلات اللي على الجهاز»):' }));
-        rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left', text: (st.model.name || '') + ' ' + (st.model.quant || '') + ' · ' + gb(st.model.bytes) }));
-        rows.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;opacity:.7;font-size:11px', text: 'sha256 ' + String(st.model.sha256 || '').slice(0, 24) + '…' }));
-      }
-      if (st.phase === 'needs-runner' || st.phase === 'needs-download') {
-        var needRunner = !!(st.runner && st.runner.recorded && !st.runner.installed);
-        var needModel = st.phase === 'needs-download';
-        var btnLabel = needRunner && needModel ? ('نزّل اللي ناقص (' + sizeText((st.runner || {}).bytes || 0) + ' + ' + sizeText((st.model || {}).bytes || 0) + ')')
-          : needRunner ? ('نزّل المشغّل (' + sizeText((st.runner || {}).bytes || 0) + ')')
-          : ('نزّل الموديل (' + sizeText((st.model || {}).bytes || 0) + ')');
-        var bar = el('div', { class: 'chips', style: 'margin-top:8px' });
-        bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { llmDownload(needRunner && !needModel ? 'runner' : (needModel ? 'model' : 'auto')); } }, [document.createTextNode(btnLabel)]));
-        bar.appendChild(el('span', { class: 'pill', text: 'فاضي على الجهاز: ' + gb(st.free || 0) }));
-        rows.appendChild(bar);
-        rows.appendChild(el('p', { class: 'hint', text: 'مش هينزل حاجة غير لما تدوس. بعد التنزيل بيتحقق من الحجم والبصمة، ولو مش مطابقة بيتمسح ومش بيتحمّل.' }));
-      }
-      if (llmBusy || llmProgress) {
-        rows.appendChild(el('div', { class: 'hint', text: (llmWhat === 'runner' ? 'بيتنزّل المشغّل: ' : 'بيتنزّل الموديل: ') + ar(llmProgress) + '٪' }));
-      }
-      if (st.phase === 'needs-runner' || st.phase === 'stopped' || st.phase === 'ready' || st.phase === 'error') {
-        var b2 = el('div', { class: 'chips', style: 'margin-top:8px' });
-        b2.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
-          if (!api.llm || !api.llm.pickDir) return;
-          api.llm.pickDir().then(function (r) {
-            if (r && r.ok) { llmStatus = r.status || null; toast('فولدر الموديل اتغير'); render(); }
-          }).catch(function () {});
-        } }, [document.createTextNode('فولدر الموديل')]));
-        rows.appendChild(b2);
-        if (st.phase === 'error') rows.appendChild(el('p', { class: 'hint', text: 'البرنامج شغال بالطريقة العادية دلوقتي، ومفيش حاجة اتغيرت في المكتبة.' }));
-      }
-      c.appendChild(rows);
-    }
-    return c;
-  }
-  function llmDownload(what) {
-    if (!api.llm || !api.llm.download) { toast('التنزيل مش متاح في النسخة دي'); return; }
-    llmBusy = true; llmProgress = 0; llmWhat = what || 'auto'; render();
-    api.llm.download(llmWhat).then(function (r) {
-      llmBusy = false; llmProgress = 0;
-      if (r && r.ok) toast('اتنزل واتحقق منه');
-      else toast((r && r.message) || 'التنزيل مكملش');
-      llmRefresh(); render();
-    }).catch(function () { llmBusy = false; llmProgress = 0; toast('التنزيل مكملش'); render(); });
-  }
-
-
-  /* ---------------- فئة تصميم التدريب في المكتبة ---------------- */
-  function designCard() {
-    var D = window.RakzaDesign;
-    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'تصميم التدريب' })]);
-    if (!D) { card.appendChild(el('p', { class: 'hint', text: 'الفئة مش محمّلة.' })); return card; }
-    var g = D.gate();
-    card.appendChild(el('p', { class: 'hint', text: 'على أي أساس بيتصمم التدريب: قواعد محمّد نفسه الأول، وبعدها قواعد العلم. كل قاعدة بمصدرها، والبوابة بترفض اللي مالوش مصدرين مستقلين. أي ملف تدريب بيتولّد بيعدّي من هنا قبل ما يتكتب.' }));
-    var pills = el('div', { class: 'pills', style: 'margin-top:6px' });
-    pills.appendChild(el('span', { class: 'pill', text: 'مقبولة: ' + ar(g.accepted.length) }));
-    pills.appendChild(el('span', { class: 'pill', text: 'مرفوضة: ' + ar(g.rejected.length) }));
-    pills.appendChild(el('span', { class: 'pill', text: 'قواعد محمّد: ' + ar(D.OWNER_RULES.length) }));
-    card.appendChild(pills);
-
-    var owner = el('div', { style: 'margin-top:12px' });
-    owner.appendChild(el('div', { class: 'qhelp-head', text: 'قواعد محمّد (فويس ٩٠٨٩٤١٠٠) — دي بتتقدم على أي مصدر خارجي' }));
-    function ruleRow(r, i) {
-      var off = D.offList().indexOf(r.id) >= 0;
-      var wrap = el('div', { style: 'margin-top:6px' });
-      var row = el('div', { style: 'font-size:13px;display:flex;gap:8px;align-items:flex-start' }, [
-        el('div', { style: 'flex:1', text: (i ? ar(i) + '. ' : '') + r.rule + ' — بتحكم: ' + (D.govAr ? D.govAr(r.governs) : (r.governs || []).join('، ')) + (off ? ' (متشالة)' : '') }),
-        el('button', {
-          class: 'btn', type: 'button', style: 'padding:2px 8px;font-size:12px',
-          onclick: function () {
-            var cur = D.offList();
-            var k = cur.indexOf(r.id);
-            if (k >= 0) cur.splice(k, 1); else cur.push(r.id);
-            D.setOff(cur);
-            toast(k >= 0 ? 'رجّعت القاعدة' : 'شلت القاعدة — مش هتحكم في أي ملف تدريب');
-            render();
-          }
-        }, [document.createTextNode(off ? 'رجّعها' : 'شيلها')])
-      ]);
-      wrap.appendChild(row);
-      if (r.ex) wrap.appendChild(el('div', { class: 'hint', style: 'margin:2px 0 0 34px', text: 'مثال: ' + r.ex }));
-      return wrap;
-    }
-    D.OWNER_RULES.forEach(function (r, i) { owner.appendChild(ruleRow(r, i + 1)); });
-    card.appendChild(owner);
-
-    var sci = el('div', { style: 'margin-top:12px' });
-    sci.appendChild(el('div', { class: 'qhelp-head', text: 'قواعد العلم — كل واحدة بمصدرين مستقلين على الأقل' }));
-    g.accepted.filter(function (r) { return r.kind === 'science'; }).forEach(function (r) {
-      var srcTxt = r.sources.map(function (s) { return s.a + ' (' + ar(s.y) + ')'; }).join(' · ');
-      var row = el('div', { style: 'margin-top:6px' }, [ruleRow(r, 0)]);
-      row.appendChild(el('div', { class: 'hint', text: 'المصادر: ' + srcTxt }));
-      sci.appendChild(row);
-    });
-    ((g && g.candidates) || []).forEach(function (c) {
-      sci.appendChild(el('div', { style: 'margin-top:8px;font-size:13px', text: 'مرشح (مش قاعدة): ' + c.rule + (c.ex ? ' — مثال: ' + c.ex : '') + ' — ' + c.why }));
-    });
-    card.appendChild(sci);
-
-    if (g.rejected.length) {
-      var rej = el('div', { style: 'margin-top:12px' });
-      rej.appendChild(el('div', { class: 'qhelp-head', text: 'مرفوضة من البوابة (متسجلة، مش مخفية)' }));
-      g.rejected.forEach(function (r) {
-        var rule = D.SCIENCE_RULES.filter(function (x) { return x.id === r.id; })[0] || D.OWNER_RULES.filter(function (x) { return x.id === r.id; })[0] || {};
-        rej.appendChild(el('div', { style: 'margin-top:6px;font-size:13px', text: (rule.rule || 'قاعدة محذوفة') + ' — السبب: ' + (r.why || []).join('؛ ') }));
-      });
-      card.appendChild(rej);
-    }
-    return card;
-  }
-
   function screenLibrary() {
     var store = harvestStore();
     var st = Hv.stats(store, nowISO());
@@ -580,6 +456,233 @@
 
   /* ---------------- مرصد ---------------- */
   var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة' };
+  /* ---------------- شاشة مرصد ----------------
+     مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
+     وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {} };
+  var MARSAD_JOB_AR = {
+    queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
+    failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
+  };
+  var MARSAD_STAGE_AR = {
+    probe: 'قياس الملف', captions: 'تفريغ الصوت', scenes: 'تقطيع المشاهد',
+    motion: 'قياس الحركة', ocr: 'قراية النص من الصورة', timeline: 'بناء التايم لاين',
+    done: 'خلص', tools: 'فحص الأدوات'
+  };
+  var MARSAD_STATE_AR = { escalate: 'محتاج حكمك', pooled: 'مستني تأكيد' };
+
+  function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
+
+  function marsadRefresh() {
+    if (!api.marsad) return Promise.resolve();
+    var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
+    var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
+    var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
+    return Promise.all([st, q, rv]).then(function () { render(); });
+  }
+
+  function msPath(txt) {
+    return el('span', { class: 'ms-path', dir: 'ltr', text: String(txt || '') });
+  }
+
+  function screenMarsad() {
+    var s = el('div', { class: 'screen' });
+
+    s.appendChild(el('div', { class: 'card' }, [
+      el('h1', { text: 'مرصد' }),
+      el('p', { class: 'hint', text: 'بيدخل فيديو من جهازك أو رابط، بيقيس الصوت والصورة والحركة، وبيطلع كل بند بمصدره. مفيش بند بيدخل التحليل من غير قرارك.' })
+    ]));
+
+    /* الأدوات: الناقص بيتقال بالنص، مش شغل بيسكت */
+    var tools = marsadView.tools;
+    var tcard = el('div', { class: 'card' }, [el('h2', { text: 'الأدوات' })]);
+    if (!tools) {
+      tcard.appendChild(el('p', { class: 'hint', text: 'حالة الأدوات مش متاحة دلوقتي.' }));
+    } else {
+      var chips = el('div', { class: 'ms-tools' });
+      var missNames = (tools.missing || []).map(function (m) { return m.tool; });
+      var want = [['ffmpeg', tools.ffmpeg], ['ffprobe', tools.ffprobe], ['whisper', tools.whisper],
+        ['whisper-model', tools.whisperModel], ['tesseract', tools.tesseract]];
+      want.forEach(function (pair) {
+        var miss = !pair[1] || missNames.indexOf(pair[0]) >= 0;
+        chips.appendChild(el('span', { class: 'ms-tool' + (miss ? ' miss' : ''), 'data-no-i18n': '1', text: (miss ? '✕ ' : '✓ ') + pair[0] }));
+      });
+      var ytdlpMiss = !tools.ytdlp;
+      chips.appendChild(el('span', { class: 'ms-tool' + (ytdlpMiss ? ' miss' : ''), 'data-no-i18n': '1', text: (ytdlpMiss ? '✕ ' : '✓ ') + 'yt-dlp' }));
+      tcard.appendChild(chips);
+      if (missNames.length) {
+        tcard.appendChild(el('p', { class: 'hint', text: 'ناقص ' + ar(missNames.length) + ' من ' + ar(want.length) + '. لحد ما تتحط، أي شغلانة بتفشل برسالة تقول الناقص وفين مكانه — مش بتفضل مستنية.' }));
+        (tools.missing || []).forEach(function (m) {
+          tcard.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+            el('div', { class: 'qhelp-head', text: m.tool }),
+            el('div', { text: m.why }),
+            el('div', { text: m.fix })
+          ]));
+        });
+      } else {
+        tcard.appendChild(el('p', { class: 'hint', text: 'كل الأدوات المطلوبة موجودة.' }));
+      }
+      if (ytdlpMiss) {
+        var opt = (tools.optionalMissing || [])[0];
+        tcard.appendChild(el('p', { class: 'hint', text: (opt ? opt.why + ' ' + opt.fix : 'أداة تنزيل الروابط (yt-dlp) مش موجودة — الروابط بس هي اللي بتقف.') }));
+      }
+    }
+    s.appendChild(tcard);
+
+    /* إدخال شغل */
+    var addCard = el('div', { class: 'card' }, [el('h2', { text: 'ضيف شغلانة' })]);
+    addCard.appendChild(el('button', {
+      class: 'btn btn-primary', type: 'button', 'data-marsad': 'add-file',
+      onclick: function () {
+        if (!api.marsad) { toast('مرصد مش متاح في النسخة دي'); return; }
+        api.marsad.addFile().then(function (r) {
+          if (r && r.ok) { toast('دخل الطابور'); marsadRefresh(); }
+          else if (r && r.canceled) { /* المستخدم قفل */ }
+          else { toast((r && (r.why || r.error)) || 'مش قادر يضيف الملف'); }
+        }, function () { toast('مش قادر يفتح ملف'); });
+      }
+    }, [document.createTextNode('ضيف فيديو من الجهاز')]));
+
+    var urlInp = el('input', {
+      type: 'text', dir: 'ltr', placeholder: 'https://…', 'data-fkey': 'marsad:url',
+      style: 'width:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px'
+    });
+    urlInp.value = marsadView.url || '';
+    urlInp.addEventListener('input', function () { marsadView.url = urlInp.value; });
+    addCard.appendChild(urlInp);
+    addCard.appendChild(el('div', { class: 'ms-actions' }, [
+      el('button', {
+        class: 'btn', type: 'button', 'data-marsad': 'add-url',
+        onclick: function () {
+          var u = String(marsadView.url || '').trim();
+          if (!api.marsad) { toast('مرصد مش متاح في النسخة دي'); return; }
+          api.marsad.addUrl(u).then(function (r) {
+            if (r && r.ok) { marsadView.url = ''; toast('دخل الطابور'); marsadRefresh(); }
+            else { toast((r && (r.why || r.error)) || 'الرابط مش مقبول'); }
+          }, function () { toast('مش قادر يضيف الرابط'); });
+        }
+      }, [document.createTextNode('ضيف رابط')])
+    ]));
+    addCard.appendChild(el('p', { class: 'hint', text: 'الرابط محتاج الجامع، والجامع لسه مش مبني. الشغلانة هتفشل برسالة تقول كده بدل ما تفضل مستنية.' }));
+    s.appendChild(addCard);
+
+    /* الطابور */
+    var qcard = el('div', { class: 'card' }, [el('h2', { text: 'الطابور' })]);
+    if (!marsadView.jobs.length) {
+      qcard.appendChild(el('p', { class: 'hint', text: 'مفيش شغل في الطابور.' }));
+    } else {
+      marsadView.jobs.slice().reverse().forEach(function (j) {
+        var bad = j.state === 'failed';
+        var head = el('div', { class: 'ms-head' }, [
+          el('span', { class: 'ms-state' + (bad ? ' bad' : ''), text: MARSAD_JOB_AR[j.state] || j.state }),
+          el('span', { text: j.kind === 'url' ? 'رابط' : 'ملف' })
+        ]);
+        var row = el('div', { class: 'ms-item', 'data-marsad-job': j.id }, [head]);
+        if (j.stage) row.appendChild(el('div', { class: 'ms-meta', text: 'المرحلة: ' + marsadStage(j.stage) }));
+        var srcLine = el('div', { class: 'ms-meta' });
+        srcLine.appendChild(msPath(j.source));
+        row.appendChild(srcLine);
+        if (j.reason) row.appendChild(el('div', { class: 'ms-text', text: String(j.reason).slice(0, 200) }));
+        if (j.note) row.appendChild(el('div', { class: 'ms-meta', text: String(j.note).slice(0, 160) }));
+        qcard.appendChild(row);
+      });
+    }
+    s.appendChild(qcard);
+
+    /* المراجعة: البنود اللي البوابة سايباها لمحمد */
+    var rv = marsadView.review;
+    var rcard = el('div', { class: 'card' }, [el('h2', { text: 'المراجعة' })]);
+    if (!rv || !rv.count) {
+      rcard.appendChild(el('p', { class: 'hint', text: 'مفيش بند مستني قرار. أي مشهد البوابة تشوفه محتاج تأكيد بيظهر هنا.' }));
+    } else {
+      rcard.appendChild(el('p', { class: 'hint', text: 'مستني قرارك: ' + ar(rv.waiting) + ' من ' + ar(rv.count) + '. البند مابيدخلش التحليل غير بقرارك.' }));
+      rv.items.forEach(function (it) {
+        var head = el('div', { class: 'ms-head' }, [
+          el('span', { class: 'ms-state', text: MARSAD_STATE_AR[it.state] || it.state }),
+          el('span', { text: 'مشهد ' + ar(it.scene) }),
+          el('span', { text: durTxt(Math.round(it.start * 1000)) + ' → ' + durTxt(Math.round(it.end * 1000)) })
+        ]);
+        var box = el('div', { class: 'ms-item', 'data-marsad-item': it.id }, [head]);
+        if (it.text) box.appendChild(el('div', { class: 'ms-text', dir: 'auto', text: String(it.text).slice(0, 220) }));
+        (it.reasons || []).forEach(function (r) {
+          box.appendChild(el('div', { class: 'ms-meta', text: r }));
+        });
+        var srcLine = el('div', { class: 'ms-meta' }, [el('span', { text: 'المصدر: ' })]);
+        srcLine.appendChild(msPath(it.source));
+        box.appendChild(srcLine);
+        if (it.decision) {
+          box.appendChild(el('div', { class: 'ms-meta', text: 'قرارك: ' + (it.decision.action === 'accept' ? 'يدخل' : 'يترفض') + (it.decision.note ? ' — ' + it.decision.note : '') }));
+        } else {
+          box.appendChild(el('div', { class: 'ms-actions' }, [
+            el('button', {
+              class: 'btn btn-primary btn-sm', type: 'button',
+              onclick: function () {
+                api.marsad.decide(it.id, 'accept').then(function (r) {
+                  if (r && r.ok) { toast('اتقبل ودخل'); marsadRefresh(); }
+                  else { toast((r && r.why) || 'القرار ماتحفظش'); }
+                });
+              }
+            }, [document.createTextNode('اقبله')]),
+            el('button', {
+              class: 'btn btn-sm', type: 'button',
+              onclick: function () {
+                api.marsad.decide(it.id, 'reject').then(function (r) {
+                  if (r && r.ok) { toast('اترفض'); marsadRefresh(); }
+                  else { toast((r && r.why) || 'القرار ماتحفظش'); }
+                });
+              }
+            }, [document.createTextNode('ارفضه')])
+          ]));
+        }
+        rcard.appendChild(box);
+      });
+    }
+    s.appendChild(rcard);
+
+    /* التايم لاين: المشاهد اللي خلصت، كل مشهد بتوقيته ونصه */
+    var tlcard = el('div', { class: 'card' }, [el('h2', { text: 'التايم لاين' })]);
+    var tlJobs = marsadView.jobs.filter(function (j) { return (j.done || []).indexOf('timeline') >= 0; });
+    if (!tlJobs.length) {
+      tlcard.appendChild(el('p', { class: 'hint', text: 'مفيش تايم لاين جاهز. بيتبني بعد ما الصوت والصورة يتقاسوا.' }));
+    }
+    tlJobs.forEach(function (j) {
+      var b = el('button', {
+        class: 'btn btn-sm', type: 'button',
+        onclick: function () {
+          api.marsad.timeline(j.id).then(function (r) {
+            if (r && r.ok) { marsadView.timelines[j.id] = r.timeline; render(); }
+            else { toast((r && r.why) || 'مش قادر يقرا التايم لاين'); }
+          });
+        }
+      }, [document.createTextNode('اعرض التايم لاين')]);
+      tlcard.appendChild(el('div', { class: 'ms-actions' }, [b]));
+      var t = (marsadView.timelines || {})[j.id];
+      if (!t) return;
+      tlcard.appendChild(el('p', { class: 'hint', text: 'مدة الفيديو ' + durTxt(Math.round((t.duration || 0) * 1000)) + ' · متغطي ' + ar(Math.round(t.coveredSeconds || 0)) + ' ثانية · فجوة التغطية ' + ar(Math.abs(t.coverageGap || 0).toFixed(3)) + ' ثانية' }));
+      (t.scenes || []).forEach(function (sc) {
+        var box = el('div', { class: 'ms-item', 'data-marsad-scene': String(sc.id) }, [
+          el('div', { class: 'ms-head' }, [
+            el('span', { class: 'ms-state', text: 'مشهد ' + ar(sc.id) }),
+            el('span', { text: durTxt(Math.round(sc.start * 1000)) + ' → ' + durTxt(Math.round(sc.end * 1000)) })
+          ]),
+          el('div', { class: 'ms-text', dir: 'auto', text: String(sc.transcript || '').slice(0, 200) || 'مفيش كلام في المشهد ده' })
+        ]);
+        if (sc.ocr) box.appendChild(el('div', { class: 'ms-meta', text: 'نص على الشاشة: ' + String(sc.ocr).slice(0, 160) }));
+        if (typeof sc.motionAvg === 'number') box.appendChild(el('div', { class: 'ms-meta', text: 'حركة: متوسط ' + ar(sc.motionAvg.toFixed(2)) + ' · أقصى ' + ar(sc.motionMax.toFixed(2)) }));
+        tlcard.appendChild(box);
+      });
+    });
+    s.appendChild(tlcard);
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { marsadRefresh(); toast('بيحدّث'); } }, [document.createTextNode('حدّث')]));
+    bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('الإعدادات')]));
+    s.appendChild(bar);
+
+    mainEl.appendChild(s);
+    marsadRefresh();
+  }
+
   function marsadCard() {
     var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'مرصد' }),
@@ -1549,6 +1652,8 @@
     document.getElementById('btn-settings').addEventListener('click', function () { view = 'settings'; render(); });
     var lbBtn = document.getElementById('btn-library');
     if (lbBtn) lbBtn.addEventListener('click', function () { view = 'library'; render(); });
+    var mbBtn = document.getElementById('btn-marsad');
+    if (mbBtn) mbBtn.addEventListener('click', function () { view = 'marsad'; render(); });
 
     if (api.llm && api.llm.onProgress) {
       api.llm.onProgress(function (p) {
