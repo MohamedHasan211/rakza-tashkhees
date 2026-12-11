@@ -51,16 +51,27 @@ async function extractAudio(file, outWav) {
 }
 
 /* تفريغ كامل بمحرك whisper. بيرجع مقاطع بوقت بداية ونهاية بالثواني. */
-async function transcribe(wav, outBase) {
+async function transcribe(wav, outBase, lang) {
   if (!WHISPER_BIN || !WHISPER_MODEL) throw new Error('مفيش محرك تفريغ مضبوط (MARSAD_WHISPER_BIN/MARSAD_WHISPER_MODEL)');
-  await run(WHISPER_BIN, ['-m', WHISPER_MODEL, '-f', wav, '-l', 'ar', '-of', outBase], { timeout: 3600 * 1000 });
+  /* -oj لازم: من غيره المحرك مابيكتبش ملف JSON خالص، والقراءة بعدها بتفشل */
+  await run(WHISPER_BIN, ['-m', WHISPER_MODEL, '-f', wav, '-l', lang || 'ar', '-oj', '-osrt', '-otxt', '-of', outBase], { timeout: 3600 * 1000 });
   const j = JSON.parse(fs.readFileSync(outBase + '.json', 'utf8'));
   const raw = j.transcription || j.segments || [];
+  /* whisper-cli بيكتب الأوقات في مكانين: offsets (ملّي ثانية) وtimestamps (نص "HH:MM:SS,mmm").
+     الأول أرقام فبنتعامل معاه الأول؛ التاني بنفكّه. أي وقت مش رقم = صفر، مش NaN. */
+  function sec(v) {
+    if (typeof v === 'number' && isFinite(v)) return v;
+    const m = String(v || '').match(/(\d+):(\d{1,2}):(\d{1,2})[.,](\d{1,3})/);
+    if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000;
+    return 0;
+  }
   return raw.map(function (s, i) {
-    let from, to;
-    if (s.timestamps) { from = s.timestamps.from / 100; to = s.timestamps.to / 100; }       // ملّي ثانية
-    else if (s.offsets) { from = s.offsets.from / 1000; to = s.offsets.to / 1000; }         // whisper-cli
-    else { from = s.start || 0; to = s.end || 0; }
+    let from = 0, to = 0;
+    if (s.offsets && typeof s.offsets.from === 'number') { from = s.offsets.from / 1000; to = s.offsets.to / 1000; }
+    else if (s.timestamps) { from = sec(s.timestamps.from); to = sec(s.timestamps.to); }
+    else if (s.start !== undefined) { from = sec(s.start); to = sec(s.end); }
+    if (!isFinite(from) || from < 0) from = 0;
+    if (!isFinite(to) || to < from) to = from;
     return { i, start: from, end: to, text: (s.text || '').trim() };
   }).filter(function (s) { return s.text; });
 }
@@ -103,11 +114,11 @@ async function grabFrame(file, at, outPng) {
   return outPng;
 }
 
+/* OCR بيرمي لو فشل. رجوع نص فاضي كان بيدّي إحساس إن «مفيش نص على الشاشة»
+   وهو في الحقيقة «الأداة مش موجودة». الفشل بيتقال، مش بيتخبّى. */
 async function ocr(png) {
-  try {
-    const r = await run(TESSERACT, [png, '-', '-l', 'ara+eng'], { timeout: 120000 });
-    return r.stdout.replace(/\s+/g, ' ').trim();
-  } catch (e) { return ''; }
+  const r = await run(TESSERACT, [png, '-', '-l', 'ara+eng'], { timeout: 120000 });
+  return r.stdout.replace(/\s+/g, ' ').trim();
 }
 
 function overlap(seg, scene) { return Math.max(0, Math.min(seg.end, scene.end) - Math.max(seg.start, scene.start)); }
@@ -120,6 +131,7 @@ function buildTimeline(meta, sceneList, segs, motions, ocrByScene) {
     if (Math.abs(d) > 0.001) gaps.push({ at: sceneList[i].start, gap: d });
   }
   return {
+    schema: 'rakza-timeline/1',
     source: meta.source,
     duration: meta.duration,
     width: meta.width,
