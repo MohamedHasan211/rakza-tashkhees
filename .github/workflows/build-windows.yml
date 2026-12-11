@@ -131,9 +131,11 @@ jobs:
           Copy-Item (Join-Path $env:RUNNER_TEMP 'ara.traineddata') vendor/tesseract/tessdata/ara.traineddata -Force
           Copy-Item (Join-Path $env:RUNNER_TEMP 'eng.traineddata') vendor/tesseract/tessdata/eng.traineddata -Force
 
-          $teVer = & vendor/tesseract/tesseract.exe --version 2>&1
-          if ($LASTEXITCODE -ne 0) { throw "tesseract --version failed (exit $LASTEXITCODE)" }
-          $teVer | Select-Object -First 2
+          # tesseract.exe مش موجود في البيلد ده (متأجل)، فبنتأكد بس إن tessdata نزل واتنسخ سليم
+          foreach ($f in 'vendor/tesseract/tessdata/ara.traineddata','vendor/tesseract/tessdata/eng.traineddata') {
+            if (-not (Test-Path $f)) { throw "$f missing" }
+            if ((Get-Item $f).Length -le 0) { throw "$f is empty" }
+          }
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
           Get-ChildItem vendor/tesseract | Select-Object Name,Length
           Get-ChildItem vendor/tesseract/tessdata | Select-Object Name,Length
