@@ -1864,3 +1864,27 @@
   }
 
   /* أسئلة الفورم اللي بتخص محور — عشان نتأكد إن جملة الفويس واضحة قبل ما تتطبق */
+  function formQsOfDim(dim) {
+    var out = [], seen = {};
+    var dimOfQid = {};
+    ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+      (r.when || []).forEach(function (c) { if (c.q && !dimOfQid[c.q]) dimOfQid[c.q] = r.dim; });
+    });
+    var tpl = template();
+    ((tpl && tpl.sections) || []).forEach(function (sec) {
+      (sec.questions || []).forEach(function (q) {
+        var d = q.dim || dimOfQid[q.id];
+        if (d === dim && !seen[q.id]) { seen[q.id] = 1; out.push(q); }
+      });
+    });
+    if (!out.length) {
+      ((window.RakzaRules && RakzaRules.RULES) || []).forEach(function (r) {
+        if (r.dim !== dim) return;
+        (r.when || []).forEach(function (c) {
+          var qq = findQuestion(c.q);
+          if (qq && !seen[qq.id]) { seen[qq.id] = 1; out.push(qq); }
+        });
+      });
+    }
+    return out;
+  }
