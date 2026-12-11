@@ -7,6 +7,7 @@ const fs = require('fs');
 const { Store } = require('./store');
 const ing = require('./ingest');
 const res = require('./resources');
+const collector = require('./collector');
 
 const ARG = process.argv[2] || path.join(process.cwd(), 'marsad-data');
 const ONCE = (process.argv[3] || '') === 'once';
@@ -72,7 +73,7 @@ function stageDone(job, name, artifacts) {
 function missingTools(job) {
   const out = [];
   if (!ing.config.FFMPEG || !ing.config.FFPROBE) out.push('ffmpeg/ffprobe');
-  if (!job.captions && !ing.findCaptionsFor(job.source)) {
+  if (!job.captions && !(job.source && ing.findCaptionsFor(job.source))) {
     if (!ing.config.WHISPER_BIN) out.push('whisper (محرك التفريغ)');
     else if (!ing.config.WHISPER_MODEL) out.push('موديل التفريغ');
   }
@@ -82,7 +83,8 @@ function missingTools(job) {
 
 function toolsMessage(list, job) {
   const bins = job.bins || {};
-  const where = (bins.fixDir ? 'حطّهم في: ' + bins.fixDir : 'حطّهم في مجلد bin بتاع مرصد');
+  const dir = bins.fixDir || process.env.MARSAD_BIN_DIR || '';
+  const where = (dir ? 'حطّهم في: ' + dir : 'حطّهم في مجلد bin بتاع مرصد');
   return 'ناقص أدوات: ' + list.join(' · ') + '. ' + where;
 }
 
@@ -96,12 +98,29 @@ async function processJob(job) {
     return;
   }
   store.updateJob(job.id, { state: 'running', stage: job.stage || 'probe', attempts: (job.attempts || 0) + 1 });
-  const src = job.source;
+  let src = job.source;
   if (job.kind === 'url' && !src) {
-    store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: 'الرابط محتاج جامع، ومفيش جامع في النسخة دي. نزّل الفيديو وحطه كملف.' });
-    log({ event: 'job-failed', job: job.id, reason: 'no-collector' });
-    currentId = null;
-    return;
+    if (!collector.available()) {
+      store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: collector.missingMessage() });
+      log({ event: 'job-failed', job: job.id, reason: 'no-ytdlp' });
+      currentId = null;
+      return;
+    }
+    store.updateJob(job.id, { state: 'running', stage: 'fetch' });
+    try {
+      const got = await collector.collect(job.sourceUrl, { destDir: path.join(ROOT, 'media') });
+      store.updateJob(job.id, { source: got.file, collected: { file: got.file, bytes: got.bytes, ms: got.ms, at: new Date().toISOString() } });
+      job = store.getJob(job.id);
+      src = job.source;
+      stageDone(job, 'fetch', {});
+      job = store.getJob(job.id);
+      log({ event: 'collected', job: job.id, bytes: got.bytes, ms: got.ms, file: path.basename(got.file) });
+    } catch (e) {
+      store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: String(e && e.message || e).slice(0, 300) });
+      log({ event: 'job-failed', job: job.id, reason: 'collect', error: String(e && e.message || e).slice(0, 200) });
+      currentId = null;
+      return;
+    }
   }
   const textDir = path.join(ROOT, 'text', job.id);
   fs.mkdirSync(textDir, { recursive: true });
@@ -253,6 +272,10 @@ async function processJob(job) {
   fs.writeFileSync(sourcesPath, JSON.stringify(registry, null, 2));
   const gatePath = path.join(textDir, 'gate.json');
   fs.writeFileSync(gatePath, JSON.stringify(decisionLog, null, 2));
+  /* مسار البوابة لازم يتسجل في الشغلانة نفسها، وإلا شاشة المراجعة مابتلاقيش بنود
+     (كانت بتقرا job.artifacts.gate ومحدش بيكتبه، فالشاشة كانت هتفضل فاضية على شغل حقيقي). */
+  store.updateJob(job.id, { artifacts: Object.assign({}, job.artifacts, { gate: gatePath }) });
+  job = store.getJob(job.id);
   const used = res.noteHeavy(ROOT, (Date.now() - (job.__t0 || Date.now())) / 1000);
   const counts = decisionLog.reduce(function (a, d) { a[d.state] = (a[d.state] || 0) + 1; return a; }, {});
   log({ event: 'gate', job: job.id, counts: counts });
