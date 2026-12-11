@@ -233,9 +233,36 @@ async function processJob(job) {
     log({ event: 'stage', job: job.id, stage: 'timeline', scenes: tl.scenes.length, coverageGap: tl.coverageGap });
   }
 
+  const tl = JSON.parse(fs.readFileSync(path.join(textDir, 'timeline.json'), 'utf8'));
+
+  /* المحاور الخمسة + الشواذ جوه الفيديو: بتتحسب مرة وتتحفظ جنب باقي النواتج،
+     عشان الصفحة تقرا أرقام حقيقية بدل ما تعيد القياس كل مرة. */
+  if (!job.done.axes) {
+    try {
+      const analyze = require('./analyze');
+      const outliers = require('./outliers');
+      const axesDoc = await analyze.analyse(src, {
+        scenes: (tl.scenes || []).map(function (s) { return { id: s.id, start: s.start, end: s.end }; }),
+        segments: segs, coverageGap: tl.coverageGap
+      });
+      const axesPath = path.join(textDir, 'axes.json');
+      fs.writeFileSync(axesPath, JSON.stringify(axesDoc, null, 2));
+      const outDoc = outliers.findOutliers(axesDoc, { timelineScenes: tl.scenes || [], coverageGap: tl.coverageGap });
+      const outPath = path.join(textDir, 'outliers.json');
+      fs.writeFileSync(outPath, JSON.stringify(outDoc, null, 2));
+      stageDone(job, 'axes', { axes: axesPath, outliers: outPath });
+      job = store.getJob(job.id);
+      log({ event: 'stage', job: job.id, stage: 'axes', outliers: outDoc.count, notMeasured: outDoc.notMeasured.length });
+    } catch (e) {
+      /* القياس مش بيمنع التحليل كله: بنسجّل الفشل في الشغلانة بدل ما نطلّع صفحة فاضية */
+      store.updateJob(job.id, { note: 'قياس المحاور فشل: ' + String(e && e.message || e).slice(0, 200) });
+      log({ event: 'axes-failed', job: job.id, error: String(e && e.message || e).slice(0, 200) });
+      job = store.getJob(job.id);
+    }
+  }
+
   // بوابة القبول: البند يدخل لو مصدره موجود + مش متعارض + مصدرين مستقلين. غير كده مرفوض أو بركة انتظار.
   const gate = require('./gate');
-  const tl = JSON.parse(fs.readFileSync(path.join(textDir, 'timeline.json'), 'utf8'));
   const sourcesPath = path.join(ROOT, 'sources.json');
   let registry = [];
   try { registry = JSON.parse(fs.readFileSync(sourcesPath, 'utf8')); } catch (e) { registry = []; }
