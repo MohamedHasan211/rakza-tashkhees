@@ -82,6 +82,7 @@ function createPipeline(opts) {
     const p = {
       id: id, file: file, find: find, replace: replace,
       why: String(change.why || ''), by: String(change.by || 'مرصد'),
+      evidence: change.evidence || null,
       state: 'proposed', createdAt: nowIso(), updatedAt: nowIso(),
       appliedAt: null, rolledBackAt: null, reason: '',
       before: null, after: null, version: null, tests: null
