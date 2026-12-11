@@ -331,7 +331,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [] };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], loaded: false };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -345,20 +345,27 @@
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
 
-  function marsadModRefresh() {
+  /* بقت بتجيب بس، ومابتـrenderش: أي رسم جوه الجلب بيعمل حلقة لا نهائية
+     (رسم → جلب → رسم…) وده بياكل المعالج على جهاز محمد. */
+  function marsadModFetch() {
     if (!api.marsad || !api.marsad.modState) return Promise.resolve();
     var st = api.marsad.modState().then(function (r) { if (r && r.ok) marsadView.mod = r; }, function () {});
     var ls = api.marsad.modList().then(function (r) { if (r && r.ok) marsadView.mods = r.items || []; }, function () {});
-    return Promise.all([st, ls]).then(function () { render(); });
+    return Promise.all([st, ls]);
   }
 
-  function marsadRefresh() {
+  function marsadModRefresh() {
+    return marsadModFetch().then(function () { render(); });
+  }
+
+  function marsadRefresh(force) {
     if (!api.marsad) return Promise.resolve();
-    if (api.marsad.modState) marsadModRefresh();
+    if (marsadView.loaded && !force) return Promise.resolve();
+    if (api.marsad.modState) marsadModFetch();
     var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
     var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
-    return Promise.all([st, q, rv]).then(function () { render(); });
+    return Promise.all([st, q, rv]).then(function () { marsadView.loaded = true; render(); });
   }
 
   function msPath(txt) {
@@ -416,7 +423,7 @@
       onclick: function () {
         if (!api.marsad) { toast('مرصد مش متاح في النسخة دي'); return; }
         api.marsad.addFile().then(function (r) {
-          if (r && r.ok) { toast('دخل الطابور'); marsadRefresh(); }
+          if (r && r.ok) { toast('دخل الطابور'); marsadRefresh(true); }
           else if (r && r.canceled) { /* المستخدم قفل */ }
           else { toast((r && (r.why || r.error)) || 'مش قادر يضيف الملف'); }
         }, function () { toast('مش قادر يفتح ملف'); });
@@ -437,7 +444,7 @@
           var u = String(marsadView.url || '').trim();
           if (!api.marsad) { toast('مرصد مش متاح في النسخة دي'); return; }
           api.marsad.addUrl(u).then(function (r) {
-            if (r && r.ok) { marsadView.url = ''; toast('دخل الطابور'); marsadRefresh(); }
+            if (r && r.ok) { marsadView.url = ''; toast('دخل الطابور'); marsadRefresh(true); }
             else { toast((r && (r.why || r.error)) || 'الرابط مش مقبول'); }
           }, function () { toast('مش قادر يضيف الرابط'); });
         }
@@ -498,7 +505,7 @@
               class: 'btn btn-primary btn-sm', type: 'button',
               onclick: function () {
                 api.marsad.decide(it.id, 'accept').then(function (r) {
-                  if (r && r.ok) { toast('اتقبل ودخل'); marsadRefresh(); }
+                  if (r && r.ok) { toast('اتقبل ودخل'); marsadRefresh(true); }
                   else { toast((r && r.why) || 'القرار ماتحفظش'); }
                 });
               }
@@ -507,7 +514,7 @@
               class: 'btn btn-sm', type: 'button',
               onclick: function () {
                 api.marsad.decide(it.id, 'reject').then(function (r) {
-                  if (r && r.ok) { toast('اترفض'); marsadRefresh(); }
+                  if (r && r.ok) { toast('اترفض'); marsadRefresh(true); }
                   else { toast((r && r.why) || 'القرار ماتحفظش'); }
                 });
               }
@@ -621,6 +628,26 @@
           }
         }, [document.createTextNode('افتح التعديل')])
       ]));
+    } else if (mst.killed) {
+      /* حالة واحدة بس: متوقف. مفيش سطر «مفتوح» جنب سطر «متوقف»، والزرار اللي خلص شغله مابيفضلش شغال */
+      mcard.appendChild(el('p', { class: 'hint', text: 'التعديل متوقف بمفتاح الإيقاف. مفيش تعديل جديد هيبدأ، وأي تعديل كان شغال رجع زي ما كان.' }));
+      mcard.appendChild(el('div', { class: 'ms-actions' }, [
+        el('button', {
+          class: 'btn btn-primary', type: 'button',
+          onclick: function () {
+            api.marsad.modResume().then(function (r) {
+              toast(r && r.ok ? 'التعديل رجع شغال' : 'مش قادر يرجّع التشغيل');
+              marsadModRefresh();
+            });
+          }
+        }, [document.createTextNode('شغّل التعديل تاني')]),
+        el('button', {
+          class: 'btn', type: 'button',
+          onclick: function () {
+            api.marsad.modEnable(false).then(function () { toast('التعديل اتقفل'); marsadModRefresh(); });
+          }
+        }, [document.createTextNode('اقفل التعديل')])
+      ]));
     } else {
       mcard.appendChild(el('p', { class: 'hint', text: 'التعديل مفتوح. أي تعديل بيمشي: اقتراح → اختبارات → نسخة جديدة، ولو أي خطوة فشلت الملف بيرجع زي ما كان.' }));
       mcard.appendChild(el('div', { class: 'ms-actions' }, [
@@ -628,7 +655,7 @@
           class: 'btn btn-danger', type: 'button',
           onclick: function () {
             api.marsad.modKill('إيقاف من الشاشة').then(function () {
-              toast('اتوقف — أي تعديل شغال هيرجع');
+              toast('اتوقف — واللي كان شغال رجع');
               marsadModRefresh();
             });
           }
@@ -640,7 +667,6 @@
           }
         }, [document.createTextNode('اقفل التعديل')])
       ]));
-      if (mst.killed) mcard.appendChild(el('p', { class: 'ms-note', text: 'مفتاح الإيقاف مضغوط: مفيش تعديل جديد هيبدأ، واللي كان شغال رجع.' }));
     }
 
     if (mst && mst.enabled) {
@@ -656,6 +682,16 @@
         ]);
         var box = el('div', { class: 'ms-item', 'data-mod': it.id }, [head]);
         if (it.why) box.appendChild(el('div', { class: 'ms-text', text: it.why }));
+        var ev = it.evidence;
+        if (ev && ev.scenes && ev.scenes.length) {
+          var evLine = el('div', { class: 'ms-meta' }, [document.createTextNode('الدليل: ')]);
+          evLine.appendChild(document.createTextNode(ev.scenes.map(function (sc) {
+            return 'مشهد ' + ar(sc.id) + ' · ' + durTxt(Math.round((sc.dur || 0) * 1000)) + ' · ' + ar(sc.samples) + ' عيّنات' + (typeof sc.saturationPct === 'number' ? ' · تشبّع ' + ar(sc.saturationPct) + '٪' : '');
+          }).join(' · ')));
+          if (ev.source) { evLine.appendChild(document.createTextNode(' · ')); evLine.appendChild(msPath(ev.source)); }
+          box.appendChild(evLine);
+        }
+        if (it.by) box.appendChild(el('div', { class: 'ms-meta', text: 'الاقتراح من: ' + it.by }));
         box.appendChild(el('div', { class: 'ms-meta', text: it.tests ? ('الاختبارات: ' + (it.tests.ok ? 'عدّت' : 'فشلت')) : 'الاختبارات: مش متشغّلة لسه' }));
         if (it.reason) box.appendChild(el('div', { class: 'ms-meta', text: 'السبب: ' + String(it.reason).slice(0, 160) }));
         var acts = el('div', { class: 'ms-actions' });
@@ -729,12 +765,12 @@
     s.appendChild(tlcard);
 
     var bar = el('div', { class: 'stepbar' });
-    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { marsadRefresh(); toast('بيحدّث'); } }, [document.createTextNode('حدّث')]));
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { marsadRefresh(true); toast('بيحدّث'); } }, [document.createTextNode('حدّث')]));
     bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('الإعدادات')]));
     s.appendChild(bar);
 
     mainEl.appendChild(s);
-    marsadRefresh();
+    if (!marsadView.loaded) marsadRefresh();
   }
 
   function marsadCard() {
