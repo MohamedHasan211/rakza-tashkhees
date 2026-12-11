@@ -1554,3 +1554,23 @@
       render();
     }).catch(function () { llmHashPct = 0; toast('مش قادر أختار الملف'); render(); });
   }
+  function llmCompareRun() {
+    if (!api.llm || !api.llm.compare || llmCmpBusy) return;
+    var files = ((llmModels && llmModels.models) || []).slice(0, 2).map(function (m) { return m.fileName; });
+    llmCmpBusy = true; llmCmpSec = 0; llmCmp = null; render();
+    if (llmCmpTimer) clearInterval(llmCmpTimer);
+    llmCmpTimer = setInterval(function () {
+      llmCmpSec++;
+      var t = document.getElementById('cmpTick');
+      if (t) t.textContent = 'شغال… عدّى ' + ar(llmCmpSec) + ' ثانية';
+    }, 1000);
+    api.llm.compare({ files: files }).then(function (r) {
+      llmCmpBusy = false; clearInterval(llmCmpTimer); llmCmpTimer = null;
+      llmCmp = r || null;
+      render();
+    }).catch(function (e) {
+      llmCmpBusy = false; clearInterval(llmCmpTimer); llmCmpTimer = null;
+      llmCmp = { error: 'المقارنة مكملتش: ' + String(e && e.message || e), rows: [] };
+      render();
+    });
+  }
