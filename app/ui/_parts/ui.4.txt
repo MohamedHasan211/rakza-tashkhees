@@ -584,6 +584,11 @@
         co && co.measured ? ('تشبّع ' + ar(co.saturationMedianPct) + '٪ · ' + (co.temperatureLabel || '—') + ' (' + ar(co.temperatureMedianRB) + ')') : '',
         co && co.why));
 
+      var tx = a.axes && a.axes.textOnScreen;
+      axcard.appendChild(axisRow('النص على الشاشة',
+        tx && tx.measured ? (ar(tx.scenesWithText) + ' مشهد فيه نص · ' + ar(tx.chars) + ' حرف') : '',
+        tx && tx.why));
+
       var o = got.outliers;
       axcard.appendChild(el('div', { class: 'rv-h3', text: 'الشواذ داخل الفيديو' }));
       axcard.appendChild(el('p', { class: 'ms-note', text: 'كل بند هنا مقاس على وسط الفيديو ده نفسه — مش على معيار خارجي. الرقم جنب الحقيقة هو الفرق عن الوسيط.' }));
