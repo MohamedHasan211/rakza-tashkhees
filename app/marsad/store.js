@@ -106,16 +106,62 @@ class Store {
     return { count: items.length, waiting: items.filter((x) => !x.decision).length, items: items };
   }
 
+  /* القرار = مثال متعلّم عليه: المشهد وتوقيته، النص، أرقام المحاور الخمسة لو موجودة،
+     القاعدة اللي رفعته، قرار محمد، والوقت. مابيتطلبش منه أي خطوة زيادة — بس مانضيّعش الحقول
+     اللي هتحتاجها بعدين. مش بنبني عليها حاجة دلوقتي. */
   decide(itemId, action, note) {
     if (action !== 'accept' && action !== 'reject') throw new Error('القرار لازم يكون accept أو reject');
     let doc = { decisions: {} };
     try { doc = JSON.parse(fs.readFileSync(this.reviewPath(), 'utf8')); } catch (e) { doc = { decisions: {} }; }
     if (!doc.decisions) doc.decisions = {};
-    doc.decisions[itemId] = { action: action, note: note || '', at: nowIso() };
+    const item = this.review().items.filter(function (x) { return x.id === itemId; })[0] || null;
+    const job = item ? this.getJob(item.jobId) : null;
+    const rec = {
+      schema: 'rakza-review/1',
+      action: action, note: note || '', at: nowIso(),
+      itemId: itemId,
+      jobId: item ? item.jobId : null,
+      scene: item ? item.scene : null,
+      start: item ? item.start : null,
+      end: item ? item.end : null,
+      text: item ? String(item.text || '').slice(0, 1000) : '',
+      state: item ? item.state : null,
+      reasons: item ? (item.reasons || []) : [],
+      source: item ? item.source : '',
+      kind: item ? item.kind : '',
+      measured: this.sceneNumbers(job, item ? item.scene : null)
+    };
+    doc.decisions[itemId] = rec;
     const tmp = this.reviewPath() + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
     fs.renameSync(tmp, this.reviewPath());
-    return doc.decisions[itemId];
+    return rec;
+  }
+
+  /* أرقام المشهد من التايم لاين ومن محاور التحليل لو موجودين. اللي مش موجود بيتكتب null —
+     مش بنخترع رقم عشان السجل يبقى كامل. */
+  sceneNumbers(job, sceneId) {
+    const out = { axes: null, transcript: null, ocr: null, motionAvg: null, motionMax: null, gaps: null };
+    if (!job || sceneId === null || sceneId === undefined) return out;
+    try {
+      if (job.artifacts && job.artifacts.timeline) {
+        const tl = JSON.parse(fs.readFileSync(job.artifacts.timeline, 'utf8'));
+        const sc = (tl.scenes || []).filter(function (x) { return String(x.id) === String(sceneId); })[0];
+        if (sc) {
+          out.transcript = sc.transcript || null;
+          out.ocr = sc.ocr || null;
+          out.motionAvg = typeof sc.motionAvg === 'number' ? sc.motionAvg : null;
+          out.motionMax = typeof sc.motionMax === 'number' ? sc.motionMax : null;
+        }
+        out.gaps = tl.coverageGap === undefined ? null : tl.coverageGap;
+      }
+      if (job.artifacts && job.artifacts.axes) {
+        const ax = JSON.parse(fs.readFileSync(job.artifacts.axes, 'utf8'));
+        const sc = (ax.scenes || []).filter(function (x) { return String(x.id) === String(sceneId); })[0];
+        out.axes = sc ? sc.axes : null;
+      }
+    } catch (e) { /* سجل ناقص أحسن من قرار مايتسجلش */ }
+    return out;
   }
 
   getJob(id) {
