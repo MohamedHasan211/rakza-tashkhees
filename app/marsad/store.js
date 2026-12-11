@@ -76,6 +76,48 @@ class Store {
     return rec;
   }
 
+  /* ---------- المراجعة: البنود اللي مستنية قرار محمد ----------
+     البند = مشهد واحد له نص، وحالته من البوابة (escalate/pooled) أو مقبول.
+     القرار بيتحفظ في review.json جنب الطابور، ومحدش بياخده من الذاكرة. */
+  reviewPath() { return path.join(this.root, 'review.json'); }
+
+  review() {
+    let doc = { decisions: {} };
+    try { doc = JSON.parse(fs.readFileSync(this.reviewPath(), 'utf8')); } catch (e) { doc = { decisions: {} }; }
+    if (!doc.decisions) doc.decisions = {};
+    const q = this.queue();
+    const items = [];
+    (q.jobs || []).forEach((job) => {
+      if (!job.artifacts || !job.artifacts.gate) return;
+      let log = [];
+      try { log = JSON.parse(fs.readFileSync(job.artifacts.gate, 'utf8')); } catch (e) { return; }
+      log.forEach((d) => {
+        if (d.state !== 'escalate' && d.state !== 'pooled') return;
+        const id = job.id + '#' + d.scene;
+        items.push({
+          id: id, jobId: job.id, scene: d.scene, start: d.start, end: d.end,
+          text: d.text || '', state: d.state, reasons: d.reasons || [],
+          source: job.sourceUrl || job.source || '', kind: job.kind || 'local-video',
+          decision: doc.decisions[id] || null
+        });
+      });
+    });
+    items.sort((a, b) => (a.jobId + a.scene > b.jobId + b.scene ? 1 : -1));
+    return { count: items.length, waiting: items.filter((x) => !x.decision).length, items: items };
+  }
+
+  decide(itemId, action, note) {
+    if (action !== 'accept' && action !== 'reject') throw new Error('القرار لازم يكون accept أو reject');
+    let doc = { decisions: {} };
+    try { doc = JSON.parse(fs.readFileSync(this.reviewPath(), 'utf8')); } catch (e) { doc = { decisions: {} }; }
+    if (!doc.decisions) doc.decisions = {};
+    doc.decisions[itemId] = { action: action, note: note || '', at: nowIso() };
+    const tmp = this.reviewPath() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+    fs.renameSync(tmp, this.reviewPath());
+    return doc.decisions[itemId];
+  }
+
   getJob(id) {
     return this.queue().jobs.find(function (j) { return j.id === id; }) || null;
   }
