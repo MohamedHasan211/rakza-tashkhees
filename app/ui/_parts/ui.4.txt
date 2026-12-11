@@ -459,7 +459,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {} };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {} };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -638,6 +638,86 @@
       });
     }
     s.appendChild(rcard);
+
+    /* التحليل: المحاور الخمسة + الشواذ داخل الفيديو.
+       كل رقم مقاس على الفيديو نفسه، واللي مش مقاس بيتكتب «مش مقاس» بسببه — مش صفر. */
+    var axcard = el('div', { class: 'card' }, [el('h2', { text: 'التحليل' })]);
+    var axJobs = marsadView.jobs.filter(function (j) { return (j.done || []).indexOf('axes') >= 0; });
+    if (!axJobs.length) {
+      axcard.appendChild(el('p', { class: 'hint', text: 'مفيش قياس محاور لسه. بيتحسب بعد ما الصوت والصورة والانتقالات تتقاس.' }));
+    }
+    axJobs.forEach(function (j) {
+      axcard.appendChild(el('div', { class: 'ms-actions' }, [
+        el('button', {
+          class: 'btn btn-sm', type: 'button',
+          onclick: function () {
+            api.marsad.axes(j.id).then(function (r) {
+              if (r && r.ok) { marsadView.axes[j.id] = r; render(); }
+              else { toast((r && r.why) || 'مش قادر يقرا التحليل'); }
+            });
+          }
+        }, [document.createTextNode('اعرض التحليل')])
+      ]));
+      var got = (marsadView.axes || {})[j.id];
+      if (!got) return;
+      var a = got.axes || {};
+      var metaLine = el('p', { class: 'ms-note' }, [document.createTextNode('مقاسة على الفيديو ده نفسه: ' + durTxt(Math.round((a.duration || 0) * 1000)) + ' · ')]);
+      metaLine.appendChild(el('span', { dir: 'ltr', text: ar(a.width || 0) + '×' + ar(a.height || 0) }));
+      metaLine.appendChild(document.createTextNode(' · ' + ar(a.scenesTotal || (a.scenes || []).length) + ' مشهد'));
+      axcard.appendChild(metaLine);
+
+      function axisRow(name, numTxt, naWhy) {
+        var row = el('div', { class: 'ms-axis' }, [el('span', { class: 'ms-axis-name', text: name })]);
+        if (numTxt) row.appendChild(el('span', { class: 'ms-axis-num', dir: 'ltr', text: numTxt }));
+        else row.appendChild(el('span', { class: 'ms-na', text: 'مش مقاس — ' + (naWhy || 'البيانات مش موجودة') }));
+        return row;
+      }
+      var sd = a.axes && a.axes.sound;
+      axisRow; axcard.appendChild(axisRow('الصوت',
+        sd && sd.measured ? ('مستوى ' + ar(sd.rmsDb.toFixed(1)) + ' dB · قمة ' + ar(sd.peakDb.toFixed(1)) + ' dB · أرضية ضجيج ' + ar(sd.noiseFloorDb.toFixed(1)) + ' dB · صمت ' + ar(Math.round((sd.silenceRatio || 0) * 100)) + '٪') : '',
+        sd && sd.why));
+      var im = a.axes && a.axes.image;
+      axcard.appendChild(axisRow('الصورة',
+        im && im.measured ? ('إضاءة ' + ar(im.brightnessMedian) + ' · تباين ' + ar(im.contrastMedian) + ' · حِدّة ' + ar(im.sharpnessMedian) + ' · حركة ' + ar(im.motionMedian === null || im.motionMedian === undefined ? 0 : im.motionMedian)) : '',
+        im && im.why));
+      var sp = a.axes && a.axes.speech;
+      axcard.appendChild(axisRow('الكلام',
+        sp && sp.measured ? (ar(sp.wpm) + ' كلمة/دقيقة · كلام ' + ar(Math.round((sp.speechRatio || 0) * 100)) + '٪ من المدة') : '',
+        sp && sp.why));
+      var tr = a.axes && a.axes.transitions;
+      axcard.appendChild(axisRow('الانتقالات',
+        tr && tr.measured ? (ar(tr.cuts) + ' قطع · ' + ar(tr.shots) + ' لقطة · أطول لقطة ' + durTxt(Math.round((tr.longestShotSec || 0) * 1000))) : '',
+        tr && tr.why));
+      var co = a.axes && a.axes.colour;
+      axcard.appendChild(axisRow('اللون',
+        co && co.measured ? ('تشبّع ' + ar(co.saturationMedianPct) + '٪ · ' + (co.temperatureLabel || '—') + ' (' + ar(co.temperatureMedianRB) + ')') : '',
+        co && co.why));
+
+      var o = got.outliers;
+      axcard.appendChild(el('div', { class: 'rv-h3', text: 'الشواذ داخل الفيديو' }));
+      axcard.appendChild(el('p', { class: 'ms-note', text: 'كل بند هنا مقاس على وسط الفيديو ده نفسه — مش على معيار خارجي. الرقم جنب الحقيقة هو الفرق عن الوسيط.' }));
+      var items = (o && o.items) || [];
+      if (!items.length) {
+        var why0 = (a.scenesTotal || (a.scenes || []).length) <= 1
+          ? 'مفيش شواذ: الفيديو مشهد واحد، فمفيش وسط تقارن بيه المشاهد.'
+          : 'مفيش مشهد برّه النطاق في القواعد الحالية.';
+        axcard.appendChild(el('p', { class: 'ms-note', text: why0 }));
+      } else {
+        items.forEach(function (it) {
+          var line = el('div', { class: 'ms-out' });
+          if (it.scene !== null && it.scene !== undefined) {
+            line.appendChild(el('span', { class: 'ms-out-when', text: 'مشهد ' + ar(it.scene) + (it.start !== null && it.start !== undefined ? ' · ' + durTxt(Math.round(it.start * 1000)) : '') + ' — ' }));
+          }
+          line.appendChild(el('span', { text: it.fact }));
+          axcard.appendChild(line);
+        });
+      }
+      var nm = (o && o.notMeasured) || [];
+      if (nm.length) {
+        axcard.appendChild(el('p', { class: 'ms-note', text: 'مش مقاس: ' + nm.map(function (x) { return x.what + ' — ' + x.why; }).join(' · ') }));
+      }
+    });
+    s.appendChild(axcard);
 
     /* التايم لاين: المشاهد اللي خلصت، كل مشهد بتوقيته ونصه */
     var tlcard = el('div', { class: 'card' }, [el('h2', { text: 'التايم لاين' })]);
