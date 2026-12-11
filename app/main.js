@@ -135,6 +135,16 @@ function modelsDir() {
 function modelPath(name) {
   return path.join(modelsDir(), MODELS[name].file);
 }
+/* أول موديل whisper موجود على القرص — مرصد بيستخدمه بدل ما يطلب تنزيل تاني */
+function firstModelOnDisk() {
+  const dir = modelsDir();
+  const order = ['large-v3', 'medium', 'small', 'base'];
+  for (let i = 0; i < order.length; i++) {
+    const p = path.join(dir, MODELS[order[i]].file);
+    try { if (fs.statSync(p).isFile() && fs.statSync(p).size > 0) return p; } catch (e) {}
+  }
+  return null;
+}
 
 function whisperBinary() {
   if (process.env.RAKZA_WHISPER_BIN) return process.env.RAKZA_WHISPER_BIN;
@@ -1333,7 +1343,15 @@ if (!gotLock) {
      بنحمي الـ require، ولو الموديول مش موجود مرصد بيتعطّل بهدوء والبرنامج بيفتح عادي. */
   let marsad = null;
   try {
-    marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log });
+    /* نفس موديل الفويس نوت: مرصد مابينزّلش موديل تاني ولا بيسأل محمد ينزّله مرتين.
+       لو المختار مش موجود، بنبعت اللي موجود في نفس المجلد — ولو مفيش، مرصد بيقول ناقص. */
+    let marsadModel = '';
+    try {
+      const chosen = settings().model;
+      if (chosen && MODELS[chosen]) marsadModel = modelPath(chosen);
+      if (!marsadModel || !fs.existsSync(marsadModel)) marsadModel = firstModelOnDisk() || '';
+    } catch (e) { marsadModel = ''; }
+    marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log, whisperModel: marsadModel || undefined });
   } catch (e) {
     log('marsad disabled: ' + String(e && e.message || e));
     marsad = null;
@@ -1342,6 +1360,77 @@ if (!gotLock) {
   ipcMain.handle('marsad:status', function () { return marsad ? marsad.status() : marsadOff; });
   ipcMain.handle('marsad:start', function () { return marsad ? marsad.start() : marsadOff; });
   ipcMain.handle('marsad:stop', function () { return marsad ? marsad.stop() : marsadOff; });
+
+  /* ---------- مرصد: الشاشة بتدخّل شغل وتعرضه ----------
+     التخزين نفسه اللي العامل بيكتب فيه (userDir/marsad-data/rakza)، فالواجهة والعامل
+     بيشوفوا نفس الطابور ونفس قرارات البوابة. */
+  let marsadStore = null;
+  try {
+    const { Store } = require('./marsad/store');
+    marsadStore = new Store(path.join(USER_DIR, 'marsad-data', 'rakza'));
+  } catch (e) { log('marsad store unavailable: ' + (e && e.message || e)); marsadStore = null; }
+  const marsadNoStore = { ok: false, why: 'مرصد مش متاح في النسخة دي' };
+
+  ipcMain.handle('marsad:add-file', async function (evt, filePath) {
+    if (!marsadStore) return marsadNoStore;
+    let p = filePath;
+    if (!p) {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'اختار فيديو لمرصد',
+        properties: ['openFile'],
+        filters: [{ name: 'فيديو', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] }]
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+      p = r.filePaths[0];
+    }
+    if (!fs.existsSync(p)) return { ok: false, why: 'الملف مش موجود: ' + p };
+    const job = marsadStore.addJob({ source: p, kind: 'local-video' });
+    log('marsad: job queued ' + job.id + ' from ' + p);
+    return { ok: true, id: job.id, source: p };
+  });
+
+  ipcMain.handle('marsad:add-url', function (evt, url) {
+    if (!marsadStore) return marsadNoStore;
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
+    const job = marsadStore.addJob({ source: '', kind: 'url', sourceUrl: u });
+    return { ok: true, id: job.id, sourceUrl: u };
+  });
+
+  ipcMain.handle('marsad:queue', function () {
+    if (!marsadStore) return marsadNoStore;
+    const q = marsadStore.queue();
+    return {
+      ok: true,
+      jobs: (q.jobs || []).map(function (j) {
+        return { id: j.id, kind: j.kind, state: j.state, stage: j.stage, reason: j.reason || '', note: j.note || '',
+          source: j.sourceUrl || j.source || '', createdAt: j.createdAt,
+          done: Object.keys(j.done || {}) };
+      })
+    };
+  });
+
+  ipcMain.handle('marsad:review', function () {
+    if (!marsadStore) return marsadNoStore;
+    const r = marsadStore.review();
+    return { ok: true, count: r.count, waiting: r.waiting, items: r.items };
+  });
+
+  ipcMain.handle('marsad:decide', function (evt, id, action, note) {
+    if (!marsadStore) return marsadNoStore;
+    try { return { ok: true, decision: marsadStore.decide(id, action, note) }; }
+    catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
+  ipcMain.handle('marsad:timeline', function (evt, jobId) {
+    if (!marsadStore) return marsadNoStore;
+    try {
+      const q = marsadStore.queue();
+      const j = (q.jobs || []).filter(function (x) { return x.id === jobId; })[0];
+      if (!j || !j.artifacts || !j.artifacts.timeline) return { ok: false, why: 'مفيش تايم لاين للشغلانة دي' };
+      return { ok: true, timeline: JSON.parse(fs.readFileSync(j.artifacts.timeline, 'utf8')) };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
   app.on('will-quit', function () { try { if (marsad) marsad.stop(); } catch (e) {} });
 
   app.whenReady().then(function () {
@@ -1357,4 +1446,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+     }
