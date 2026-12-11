@@ -67,10 +67,42 @@ function stageDone(job, name, artifacts) {
   store.updateJob(job.id, { done: done, artifacts: arts, stage: name });
 }
 
+/* قبل أي شغلانة: الأدوات موجودة؟ لو لأ، الشغلانة بتفشل برسالة عربي واضحة،
+   مش بتعدّي وتطلّع ناتج فاضي. */
+function missingTools(job) {
+  const out = [];
+  if (!ing.config.FFMPEG || !ing.config.FFPROBE) out.push('ffmpeg/ffprobe');
+  if (!job.captions && !ing.findCaptionsFor(job.source)) {
+    if (!ing.config.WHISPER_BIN) out.push('whisper (محرك التفريغ)');
+    else if (!ing.config.WHISPER_MODEL) out.push('موديل التفريغ');
+  }
+  if (!ing.config.TESSERACT) out.push('tesseract (قراءة النص من الشاشة)');
+  return out;
+}
+
+function toolsMessage(list, job) {
+  const bins = job.bins || {};
+  const where = (bins.fixDir ? 'حطّهم في: ' + bins.fixDir : 'حطّهم في مجلد bin بتاع مرصد');
+  return 'ناقص أدوات: ' + list.join(' · ') + '. ' + where;
+}
+
 async function processJob(job) {
   currentId = job.id;
+  const miss = missingTools(job);
+  if (miss.length) {
+    store.updateJob(job.id, { state: 'failed', reason: toolsMessage(miss, job), stage: 'tools' });
+    log({ event: 'job-failed', job: job.id, reason: 'missing-tools', tools: miss });
+    currentId = null;
+    return;
+  }
   store.updateJob(job.id, { state: 'running', stage: job.stage || 'probe', attempts: (job.attempts || 0) + 1 });
   const src = job.source;
+  if (job.kind === 'url' && !src) {
+    store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: 'الرابط محتاج جامع، ومفيش جامع في النسخة دي. نزّل الفيديو وحطه كملف.' });
+    log({ event: 'job-failed', job: job.id, reason: 'no-collector' });
+    currentId = null;
+    return;
+  }
   const textDir = path.join(ROOT, 'text', job.id);
   fs.mkdirSync(textDir, { recursive: true });
   const frameDir = path.join(ROOT, 'frames', job.id);
@@ -109,7 +141,7 @@ async function processJob(job) {
     }
     if (!job.done.transcribe) {
       const t0 = Date.now();
-      segs = await ing.transcribe(wav, path.join(textDir, 'transcript'));
+      segs = await ing.transcribe(wav, path.join(textDir, 'transcript'), job.lang || 'ar');
       fs.writeFileSync(path.join(textDir, 'segments.json'), JSON.stringify(segs, null, 2));
       stageDone(job, 'transcribe', { segments: path.join(textDir, 'segments.json') });
       job = store.getJob(job.id);
@@ -147,19 +179,30 @@ async function processJob(job) {
   if (!wants('ocr')) { fs.writeFileSync(ocrPath, '{}'); }
   else if (!job.done.ocr) {
     const ocrByScene = {};
+    const ocrErrors = [];
     const limit = Math.min(sceneList.length, ing.config.OCR_MAX_FRAMES);
     for (let i = 0; i < limit; i++) {
       if (stopping) break;
       const s = sceneList[i];
       const png = path.join(frameDir, 'scene-' + String(i).padStart(4, '0') + '.png');
       await ing.grabFrame(src, s.start + 0.1, png);
-      ocrByScene[s.id] = await ing.ocr(png);
+      try {
+        ocrByScene[s.id] = await ing.ocr(png);
+      } catch (e) {
+        ocrByScene[s.id] = '';
+        ocrErrors.push({ scene: s.id, why: String(e && e.message || e).slice(0, 200) });
+      }
       store.heartbeat({ state: 'working', job: job.id, ocr: i + 1 + '/' + limit });
     }
     fs.writeFileSync(ocrPath, JSON.stringify(ocrByScene, null, 2));
     stageDone(job, 'ocr', { ocr: ocrPath, frames: frameDir });
     job = store.getJob(job.id);
-    log({ event: 'stage', job: job.id, stage: 'ocr', frames: limit });
+    log({ event: 'stage', job: job.id, stage: 'ocr', frames: limit, errors: ocrErrors.length });
+    if (ocrErrors.length) {
+      /* مشهد من غير نص مقروء = البند بيعدّي بالنص الصوتي بس، والسبب مكتوب في الطابور */
+      store.updateJob(job.id, { note: 'OCR فشل في ' + ocrErrors.length + ' مشهد من ' + limit + ': ' + ocrErrors[0].why });
+      job = store.getJob(job.id);
+    }
   }
   const ocrByScene = wants('ocr') ? JSON.parse(fs.readFileSync(ocrPath, 'utf8')) : {};
 
