@@ -295,6 +295,20 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .rv-src { font-size: 11px; opacity: .55; margin-top: 4px; }
 .rv-h3 { font-size: 14px; margin: 14px 0 4px; }
 
+/* شاشة مرصد: صفوف الطابور والمراجعة والتايم لاين */
+.ms-item{ border-top:1px solid var(--divider); padding:10px 0; }
+.ms-item:first-of-type{ border-top:0; }
+.ms-head{ display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:12px; }
+.ms-state{ font-weight:700; font-size:13px; color:var(--accent); }
+.ms-state.bad{ color:var(--danger); }
+.ms-text{ font-size:13px; line-height:1.8; margin:4px 0; opacity:.9; }
+.ms-meta{ font-size:11.5px; opacity:.6; margin-top:2px; }
+.ms-path{ direction:ltr; unicode-bidi:isolate; display:inline-block; text-align:left; }
+.ms-actions{ display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+.ms-tools{ display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 8px; }
+.ms-tool{ font-size:12px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); background:var(--card-2); }
+.ms-tool.miss{ border-color:var(--danger-line); color:var(--danger); }
+
 /* سطر «إزاي تحسبها» تحت سؤال النسبة المئوية */
 .qhelp { margin: 6px 0 12px; padding: 10px 12px; border-right:3px solid var(--accent); background:var(--accent-soft-2); border-radius: 6px; font-size: 13px; line-height: 1.95; color:var(--ink); }
 .qhelp > div { padding: 1px 0; }
