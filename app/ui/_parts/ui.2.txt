@@ -1,61 +1,3 @@
-  function followQuestionsFrom(rec) {
-    var R = analysisOf(rec) || {};
-    var FQ = window.RakzaFollowQ;
-    if (!FQ) return [];
-    var byName = { 'المنتج والسعر': 'offer', 'الفريق': 'team', 'طريقة البيع': 'process', 'المشكلة': 'problem', 'الأرقام': 'money', 'العميل وقراره': 'buyer' };
-    var gaps = ((R.gaps && R.gaps.dimsWithoutEvidence) || []).map(function (d) {
-      var id = typeof d === 'string' ? (byName[d] || d) : (d && (d.dim || d.id));
-      return { dim: id, value: (d && (d.value || d.answer)) || '' };
-    });
-    var qs = FQ.build({ verdicts: R.verdicts || [], gaps: gaps, conflicts: R.conflicts || [] });
-    return qs.map(function (q) { return q.text; });
-  }
-
-  function followBuildText(rec) {
-    var f = followOf(rec);
-    var lines = [];
-    lines.push('أسئلة متابعة — ' + (rec.name || 'العميل'));
-    lines.push('بعد ما قريت إجاباتك على الفورم، محتاج منك الإجابات دي. ينفع تبعتهم فويس نوت.');
-    lines.push('');
-    f.questions.forEach(function (q, i) {
-      lines.push(ar(i + 1) + '. ' + q.text);
-      lines.push('الإجابة:');
-      lines.push('');
-    });
-    return lines.join('\n');
-  }
-
-  /* بنقرا الأسئلة من النص المعدّل: كل سطر مرقّم = سؤال، والإجابات القديمة بتفضل مربوطة بنفس نص السؤال */
-  /* المحور من نص السؤال: الأسئلة المولّدة بتبدأ باسم المحور، فبنرجّعه من الاسم نفسه */
-  var DIM_NAMES = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
-  function dimFromText(t) {
-    var txt = String(t || '');
-    var keys = Object.keys(DIM_NAMES);
-    for (var i = 0; i < keys.length; i++) {
-      if (txt.indexOf(DIM_NAMES[keys[i]]) >= 0) return keys[i];
-    }
-    return null;
-  }
-
-  function followParseText(rec, text) {
-    var f = followOf(rec);
-    var old = {};
-    f.questions.forEach(function (q) { old[q.text] = q.answer; });
-    var out = [];
-    String(text || '').split(/\r?\n/).forEach(function (line) {
-      var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
-      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
-    });
-    f.questions = out;
-    f.text = String(text || '');
-    rec.followAt = nowISO();
-    save();
-    return out.length;
-  }
-
-  var FOLLOW_STOP = ['من', 'في', 'على', 'عن', 'مع', 'اللي', 'ايه', 'إيه', 'هو', 'هي', 'كان', 'كانت', 'يكون',
-    'آخر', 'اخر', 'مرة', 'كام', 'قد', 'ده', 'دي', 'أنا', 'انا', 'انت', 'احنا', 'بعد', 'قبل', 'حاجة',
-    'عشان', 'مش', 'أيوه', 'ايوه', 'بالظبط', 'بالتحديد', 'مثال', 'حقيقي', 'كلامك', 'عايز', 'محتاج', 'مرات', 'حصل'];
   function followTokens(t) {
     return segNorm(t).split(' ').filter(function (w) { return w.length >= 3 && FOLLOW_STOP.indexOf(w) < 0; });
   }
@@ -1558,3 +1500,291 @@
     });
     return card;
   }
+  function screenResult() {
+    var rec = current();
+    var baCard = rec ? beforeAfterCard(rec) : null;
+    var s = el('div', { class: 'screen' });
+    s.appendChild(purposeLine('result'));
+    s.appendChild(stepTimeLine('result'));
+    if (!rec) {
+      s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'مفيش عميل مفتوح' })]));
+      mainEl.appendChild(s);
+      return;
+    }
+    /* الحزمة لازم تكون موقّعة وسليمة قبل أي حكم */
+    if (packInfo && packInfo.current && packInfo.current.version && !packInfo.current.ok) {
+      var blocked = el('div', { class: 'screen' });
+      blocked.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التحليل موقوف: مكتبة القواعد مش مطابقة لتوقيعها' }),
+        el('p', { class: 'hint', text: 'ملف المكتبة اتغيّر بعد ما اتوقّع، فالبرنامج مش هيطلع منه حكم. الإصدار ' + packInfo.current.version + ' · ' + (packInfo.current.hashOk ? 'التوقيع مش مطابق' : 'البصمة مش مطابقة') + '. من الإعدادات ترجع لنسخة محفوظة، أو تنزّل النسخة الأصلية تاني.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('افتح الإعدادات')])
+      ]));
+      mainEl.appendChild(blocked);
+      return;
+    }
+
+    var a = Engine.analyzeClient(rec, template());
+    /* الأحكام بتيجي من مكتبة القواعد (RakzaRules.analyze) مش من analyzeClient.
+       مفيش حكم = مفيش تحليل: الشاشة بتقول الناقص بدل ما ترسم نتيجة فاضية. */
+    var Rg = analysisOf(rec);
+    if (!(Rg && (Rg.verdicts || []).length)) {
+      var noRes = el('div', { class: 'screen' });
+      noRes.appendChild(purposeLine('result'));
+      noRes.appendChild(el('div', { class: 'card', 'data-no-i18n': '1', 'data-guard': 'result' }, [
+        el('h2', { text: 'التحليل مش جاهز — مفيش حكم واحد' }),
+        el('p', { class: 'hint', text: 'مفيش قاعدة واحدة اشتغلت من الإجابات المتسجلة. اتجاوب ' + ar(a.requiredDone) + ' من ' + ar(a.requiredTotal) + ' سؤال مطلوب، و' + ar(a.flags.length) + ' إشارة طلعت من إجاباته.' }),
+        el('p', { class: 'hint', text: a.requiredDone
+          ? 'الإجابات اللي متسجلة مش من الأسئلة اللي عليها قواعد. رجع للإجابات وكمّل الأسئلة اللي مكتبة القواعد بتحكم عليها.'
+          : 'مفيش إجابات متسجلة لسه. املا الفورم الأول.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { view = 'answers'; render(); } }, [document.createTextNode('رجوع للإجابات')])
+      ]));
+      mainEl.appendChild(noRes);
+      return;
+    }
+    var stage2 = Engine.designStage2(rec, template());
+    var all = Engine.analyzeAll(state.clients, template());
+
+    if (baCard) s.appendChild(baCard);
+    s.appendChild(el('div', { class: 'title-row' }, [
+      el('div', { class: 'grow' }, [
+        el('h1', { text: rec.name || 'بدون اسم' }),
+        el('div', { class: 'sub', text: typeName(rec.type) + ' · آخر تحديث ' + fmtDate(rec.updatedAt) })
+      ]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { view = 'answers'; render(); } }, [document.createTextNode('رجوع للإجابات')])
+    ]));
+
+    s.appendChild(el('div', { class: 'stats' }, [
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(a.completion) + '٪' }), el('div', { class: 'l', text: 'إكمال الفورم' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(a.flags.length) }), el('div', { class: 'l', text: 'إشارات' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(all.count) }), el('div', { class: 'l', text: 'عملاء على الجهاز' })]),
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(all.averageCompletion) + '٪' }), el('div', { class: 'l', text: 'متوسط إكمال الكل' })])
+    ]));
+
+    s.appendChild(el('div', { class: 'card' }, [
+      el('h2', { text: 'الإشارات' }),
+      el('p', { class: 'hint', text: 'كل إشارة طالعة من إجابة محددة في الفورم.' }),
+      a.flags.length
+        ? el('ul', { class: 'flags' }, a.flags.map(function (f) {
+          var src = f.from && f.from.value ? (' — من إجابتك: «' + f.from.value + '»') : '';
+          return el('li', { class: 'sev-' + f.sev, text: f.text + src });
+        }))
+        : el('p', { class: 'hint', text: 'مفيش إشارات واضحة.' })
+    ]));
+
+    /* التشخيص بالقواعد: كل حكم من قاعدة مكتوبة بمصدرها */
+    var R = null;
+    if (window.RakzaRules) {
+      var qText = {};
+      (template().sections || []).forEach(function (sec) {
+        (sec.questions || []).forEach(function (q) { qText[q.id] = q.q; });
+      });
+      R = RakzaRules.analyze(rec.answers, { at: nowISO() });
+      var Ares = analysesOf(rec);
+      if (Ares) s.appendChild(analysesCard(rec, Ares));
+      s.appendChild(synthesisCard(R));
+      s.appendChild(roastCard(rec, R, Ares));
+      var rcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التشخيص بالقواعد' }),
+        el('p', { class: 'hint', text: 'مكتبة القواعد ' + R.version + ' · ' + R.packDate + ' · ' + ar(R.rulesTotal) + ' قاعدة. كل حكم جنبه القاعدة اللي شغلتها، والإجابة اللي اتبنى عليها، ومصدرها.' })
+      ]);
+      if (R.verdicts.length) {
+        R.verdicts.slice(0, 4).forEach(function (v) {
+          var box = el('div', { class: 'rule-verdict' });
+          box.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: v.name }),
+            el('span', { class: 'rv-signal', text: v.headline })
+          ]));
+          box.appendChild(el('div', { class: 'rv-why', text: v.why }));
+          (v.evidence || []).forEach(function (e) {
+            box.appendChild(el('div', { class: 'rv-ev' }, [
+              el('span', { class: 'rv-q', text: qText[e.q] || e.q }),
+              el('span', { class: 'rv-a', text: String(e.value) })
+            ]));
+          });
+          box.appendChild(el('div', { class: 'rv-src', text: verdictSourceLine(v) }));
+          rcard.appendChild(box);
+        });
+      } else {
+        rcard.appendChild(el('p', { class: 'hint', text: 'مفيش قاعدة اشتغلت على الإجابات دي، فالتحليل مش بيطلع حكم.' }));
+      }
+      if (R.conflicts.length) {
+        rcard.appendChild(el('h3', { class: 'rv-h3', text: 'تناقضات بتوقف الحكم' }));
+        rcard.appendChild(el('ul', { class: 'flags' }, R.conflicts.map(function (c) {
+          var vals = (c.evidence || []).map(function (e) { return '«' + String(e.value) + '»'; }).join(' و');
+          return el('li', { class: 'sev-3', text: c.text + (vals ? ' — من إجابتك: ' + vals : '') });
+        })));
+      }
+      if (R.confirms.length) {
+        var cf = el('ul', { class: 'flags' });
+        R.confirms.forEach(function (c) {
+          var vals = (c.evidence || []).map(function (e) { return '«' + String(e.value) + '»'; }).join(' و');
+          cf.appendChild(el('li', { text: 'تأكيد: ' + c.text + (vals ? ' — من إجابتك: ' + vals : '') }));
+        });
+        rcard.appendChild(cf);
+      }
+      if (R.gaps.answeredWithoutRule.length || R.gaps.dimsWithoutEvidence.length) {
+        rcard.appendChild(el('h3', { class: 'rv-h3', text: 'مفيش قاعدة لهذا' }));
+        if (R.gaps.dimsWithoutEvidence.length) {
+          rcard.appendChild(el('p', { class: 'hint', text: 'محاور من غير دليل: ' + R.gaps.dimsWithoutEvidence.join('، ') }));
+        }
+        if (R.gaps.answeredWithoutRule.length) {
+          rcard.appendChild(el('p', { class: 'hint', text: 'أسئلة اتجاوبت ومفيش لها قاعدة: ' + ar(R.gaps.answeredWithoutRule.length) + ' سؤال' }));
+        }
+      }
+      s.appendChild(rcard);
+
+      /* خطة التدريب: القالب ومولّد الجلسات من الفراغات اللي طلعت */
+      if (window.RakzaTraining) {
+        var plan = RakzaTraining.buildPlan(R, rec.answers || {}, planOpts(rec));
+        var ctx = plan.ctx || {};
+        var ctxLine = [
+          ctx.raw && ctx.raw.hours ? 'وقت: ' + ctx.raw.hours : 'الوقت مش محدد',
+          'جلسة: ' + (ctx.raw && ctx.raw.session ? ctx.raw.session : RakzaTraining.arN(plan.split.minutes) + ' دقيقة'),
+          ctx.raw && ctx.raw.deadline ? 'موعد: ' + ctx.raw.deadline : 'مفيش موعد محدد',
+          ctx.timeOfDay ? 'وقت اليوم: ' + ctx.timeOfDay : '',
+          ctx.mode ? 'الحضور: ' + ctx.mode : ''
+        ].filter(Boolean).join(' · ');
+
+        var pcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+          el('h2', { text: 'خطة التدريب' }),
+          el('p', { class: 'hint', text: 'بتتحسب من ثلاث مدخلات: الفجوة، والوقت المتاح في الأسبوع، والموعد اللي عايز النتيجة فيه. إجاباته هو اللي بتتحسب، ومش بنفترض حاجة. التدريب أونلاين: مشاركة شاشة، تسجيل الجلسة، والواجب ملف.' }),
+          el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'المدخلات' }),
+            el('span', { class: 'rv-a', text: ctxLine })
+          ]),
+          el('p', { class: 'hint', text: 'الجلسة ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة: ' + RakzaTraining.blocksLine(plan.split) + '.' }),
+          el('p', { class: 'hint', text: 'التمرين ' + RakzaTraining.arN(plan.split.practice) + ' دقيقة (' + RakzaTraining.arN(plan.split.practiceShare) + '٪ من الجلسة) — مش بينزل عن النص، أي كانت المدة.' }),
+          el('p', { class: 'hint', text: 'الخطة: ' + RakzaTraining.sessTxt(plan.sessions.length) + ' × ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة = ' + RakzaTraining.arN(plan.totalMinutes) + ' دقيقة' + (plan.weeksNeeded ? ' ≈ ' + RakzaTraining.weeksTxt(plan.weeksNeeded) + ' بالوقت المتاح' : '') + '.' })
+        ]);
+
+        (plan.tradeoffs || []).forEach(function (t) {
+          var tbox = el('div', { class: 'rule-verdict' });
+          tbox.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: 'تعارض' }),
+            el('span', { class: 'rv-signal', text: t.text })
+          ]));
+          tbox.appendChild(el('div', { class: 'rv-why', text: t.arithmetic }));
+          tbox.appendChild(el('ul', { class: 'flags' }, (t.options || []).map(function (o) {
+            return el('li', { text: o });
+          })));
+          pcard.appendChild(tbox);
+        });
+
+        plan.sessions.forEach(function (ps) {
+          var box = el('div', { class: 'rule-verdict' });
+          box.appendChild(el('div', { class: 'rv-head' }, [
+            el('span', { class: 'rv-dim', text: 'جلسة ' + ar(ps.n) }),
+            el('span', { class: 'rv-signal', text: ps.competency })
+          ]));
+          box.appendChild(el('div', { class: 'rv-why', text: ps.why }));
+          box.appendChild(el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'التمرين' }),
+            el('span', { class: 'rv-a', text: ps.drill })
+          ]));
+          box.appendChild(el('div', { class: 'rv-ev' }, [
+            el('span', { class: 'rv-q', text: 'الواجب' }),
+            el('span', { class: 'rv-a', text: ps.homework })
+          ]));
+          if (ps.basis && ps.basis.rules && ps.basis.rules.length) {
+            box.appendChild(el('div', { class: 'rv-src', text: 'القواعد: ' + ps.basis.rules.join('، ') }));
+          }
+          box.appendChild(el('div', { class: 'rv-src', text: ps.source ? ('المصدر: ' + ((window.RakzaLib && RakzaLib.src(ps.source)) || 'استنتاج — مفيش مصدر في المكتبة للبند ده')) : 'استنتاج — مفيش مصدر في المكتبة للبند ده' }));
+          if (ps.measure && ps.measure.label) box.appendChild(el('div', { class: 'rv-src', text: 'القياس: ' + ps.measure.label }));
+          pcard.appendChild(box);
+        });
+        if ((plan.measures || []).length) {
+          var mlist = el('ul', { class: 'why-list' });
+          plan.measures.forEach(function (m) { mlist.appendChild(el('li', { text: dimName(m.dim) + ' — ' + m.label })); });
+          pcard.appendChild(el('h3', { class: 'rv-h3', text: 'قياس قبل/بعد لكل محور' }));
+          pcard.appendChild(mlist);
+        }
+
+        pcard.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
+          el('button', { class: 'btn', type: 'button', onclick: function () {
+            var txt = RakzaTraining.planText(plan, rec.name);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(txt).then(function () { toast('الخطة اتنسخت'); }, function () { toast('مش قادر ينسخ'); });
+            } else { toast('النسخ مش متاح'); }
+          } }, [document.createTextNode('انسخ الخطة')]),
+          el('button', { class: 'btn', type: 'button', onclick: function () {
+            api.saveBackup(RakzaTraining.planText(plan, rec.name), '.txt').then(function (r) {
+              if (r && r.ok) toast('الخطة اتحفظت: ' + r.path);
+            });
+          } }, [document.createTextNode('احفظ الخطة (TXT)')])
+        ]));
+        s.appendChild(pcard);
+      }
+
+    /* التقريران: داخلي كامل، وتقرير العميل من القائمة المسموح بها + فحص تسريب */
+    if (window.RakzaReports && R) {
+      var planR = window.RakzaTraining ? RakzaTraining.buildPlan(R, rec.answers || {}, planOpts(rec)) : null;
+      var otherNames = (state.clients || []).filter(function (c) { return c.id !== rec.id; }).map(function (c) { return c.name; }).filter(Boolean);
+      var clientRep = RakzaReports.buildClient(rec, R, planR, {});
+      var leak = RakzaReports.leakTest(clientRep, { otherNames: otherNames });
+      var rcard2 = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+        el('h2', { text: 'التقارير' }),
+        el('p', { class: 'hint', text: 'تقرير داخلي فيه كل حاجة: الأحكام، والسبب، والدليل، والمصدر. وتقرير للعميل بيتبني من قائمة مسموح بها بس، ومش بيعدّي من غير فحص تسريب.' }),
+        el('p', { class: 'hint', text: leak.ok ? 'فحص التسريب: سليم — مفيش قاعدة ولا مصدر ولا اسم عميل تاني في تقرير العميل.' : 'فحص التسريب: فيه ' + ar(leak.hits.length) + ' ملاحظة، والتقرير مش جاهز.' })
+      ]);
+      if (!leak.ok) {
+        rcard2.appendChild(el('ul', { class: 'flags' }, leak.hits.slice(0, 6).map(function (h) {
+          return el('li', { class: 'sev-3', text: h.why + ' — ' + h.at });
+        })));
+      }
+      rcard2.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () { reportKind = 'internal'; view = 'report'; render(); } }, [document.createTextNode('التقرير الداخلي')]),
+        el('button', { class: 'btn' + (leak.ok ? ' btn-primary' : ''), type: 'button', onclick: function () { reportKind = 'client'; view = 'report'; render(); } }, [document.createTextNode('تقرير العميل')])
+      ]));
+      s.appendChild(rcard2);
+    }
+    }
+
+    if (all.flags.length) {
+      s.appendChild(el('div', { class: 'card' }, [
+        el('h2', { text: 'إشارات متكررة على كل العملاء' }),
+        el('div', { class: 'chips', style: 'margin-top:8px' }, all.flags.slice(0, 8).map(function (f) {
+          return el('span', { class: 'tag', text: flagLabel(f.code) + ' · ' + ar(f.count) });
+        }))
+      ]));
+    }
+
+    s.appendChild(el('div', { class: 'card', 'data-guard': 'stage2' }, stage2.length ? [
+      el('h2', { text: 'أسئلة المرحلة التانية' }),
+      el('p', { class: 'hint', text: 'أسئلة الفويس نوت الطويلة اللي تسألها للعميل بعد الفورم، وكل سؤال وسببه.' }),
+      el('ol', { class: 'qlist' }, stage2.map(function (q) {
+        return el('li', null, [
+          el('div', { text: q.question }),
+          el('div', { class: 'why', text: q.why })
+        ]);
+      }))
+    ] : [
+      el('h2', { text: 'مفيش أسئلة مرحلة تانية' }),
+      el('p', { class: 'hint', 'data-no-i18n': '1', text: (stage2.reason || 'مفيش ولا إشارة في إجاباته، فمفيش سؤال اتبنى على حاجة.') })
+    ]));
+
+    var bar = el('div', { class: 'stepbar' });
+    bar.appendChild(el('button', {
+      class: 'big-btn', type: 'button',
+      onclick: function () { doBackup(); }
+    }, [document.createTextNode('نسخة احتياطية للبيانات')]));
+    bar.appendChild(el('div', { class: 'side' }, [
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportClientJson(rec); } }, [document.createTextNode('صدّر العميل')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportAnalysisJson(rec, R); } }, [document.createTextNode('صدّر التحليل (JSON)')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { exportCsv(); } }, [document.createTextNode('صدّر الكل CSV')]),
+      el('button', { class: 'btn', type: 'button', onclick: function () { api.print(); } }, [document.createTextNode('اطبع')])
+    ]));
+    s.appendChild(bar);
+
+    s.appendChild(stepNav('result'));
+    mainEl.appendChild(s);
+  }
+
+  /* ---------------- التقرير ---------------- */
+  /* ---------------- تتبّع الأرقام ----------------
+     كل رقم في التقرير الداخلي ليه سطر: جاي من إجابة أنهي سؤال، وبأنهي قاعدة ومصدر.
+     الأرقام بتتاخد من نفس اللي التحليل والخطة حسبوه، مش من حساب تاني. */
+  var TRACE_INPUTS = [
+    ['sessionMinutes', 'c_session_len', 'مدة الجلسة'],
+    ['hoursWeek', 'c_hours_week', 'ساعاته في الأسبوع'],
+    ['deadlineWeeks', 'c_deadline', 'الموعد اللي عايز النتيجة فيه']
+  ];
