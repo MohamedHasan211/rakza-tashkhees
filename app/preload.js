@@ -47,7 +47,13 @@ contextBridge.exposeInMainWorld('rakza', {
   marsad: {
     status: () => ipcRenderer.invoke('marsad:status'),
     start: () => ipcRenderer.invoke('marsad:start'),
-    stop: () => ipcRenderer.invoke('marsad:stop')
+    stop: () => ipcRenderer.invoke('marsad:stop'),
+    addFile: (p) => ipcRenderer.invoke('marsad:add-file', p),
+    addUrl: (u) => ipcRenderer.invoke('marsad:add-url', u),
+    queue: () => ipcRenderer.invoke('marsad:queue'),
+    review: () => ipcRenderer.invoke('marsad:review'),
+    decide: (id, action, note) => ipcRenderer.invoke('marsad:decide', id, action, note),
+    timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId)
   },
 
   llm: {
