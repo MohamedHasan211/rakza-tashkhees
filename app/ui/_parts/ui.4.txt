@@ -331,7 +331,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {} };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [] };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -345,8 +345,16 @@
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
 
+  function marsadModRefresh() {
+    if (!api.marsad || !api.marsad.modState) return Promise.resolve();
+    var st = api.marsad.modState().then(function (r) { if (r && r.ok) marsadView.mod = r; }, function () {});
+    var ls = api.marsad.modList().then(function (r) { if (r && r.ok) marsadView.mods = r.items || []; }, function () {});
+    return Promise.all([st, ls]).then(function () { render(); });
+  }
+
   function marsadRefresh() {
     if (!api.marsad) return Promise.resolve();
+    if (api.marsad.modState) marsadModRefresh();
     var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
     var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
@@ -594,6 +602,92 @@
       }
     });
     s.appendChild(axcard);
+
+    /* التعديل: مقفول افتراضياً. مفتاح الإيقاف في وش الشاشة، ومفيش تعديل من غير اقتراح واختبارات ونسخة ورجوع. */
+    var mcard = el('div', { class: 'card' }, [el('h2', { text: 'التعديل' })]);
+    var mst = marsadView.mod;
+    if (!mst) {
+      mcard.appendChild(el('p', { class: 'hint', text: 'حالة التعديل مش متاحة دلوقتي.' }));
+    } else if (!mst.enabled) {
+      mcard.appendChild(el('p', { class: 'hint', text: 'التعديل مقفول. مفيش أي ملف بيتغيّر قبل ما تفتحه بنفسك.' }));
+      mcard.appendChild(el('div', { class: 'ms-actions' }, [
+        el('button', {
+          class: 'btn btn-primary', type: 'button',
+          onclick: function () {
+            api.marsad.modEnable(true).then(function (r) {
+              if (r && r.ok && r.enabled) { toast('التعديل اتفتح'); marsadModRefresh(); }
+              else { toast('مش قادر يفتح التعديل'); }
+            });
+          }
+        }, [document.createTextNode('افتح التعديل')])
+      ]));
+    } else {
+      mcard.appendChild(el('p', { class: 'hint', text: 'التعديل مفتوح. أي تعديل بيمشي: اقتراح → اختبارات → نسخة جديدة، ولو أي خطوة فشلت الملف بيرجع زي ما كان.' }));
+      mcard.appendChild(el('div', { class: 'ms-actions' }, [
+        el('button', {
+          class: 'btn btn-danger', type: 'button',
+          onclick: function () {
+            api.marsad.modKill('إيقاف من الشاشة').then(function () {
+              toast('اتوقف — أي تعديل شغال هيرجع');
+              marsadModRefresh();
+            });
+          }
+        }, [document.createTextNode('إيقاف فوري')]),
+        el('button', {
+          class: 'btn', type: 'button',
+          onclick: function () {
+            api.marsad.modEnable(false).then(function () { toast('التعديل اتقفل'); marsadModRefresh(); });
+          }
+        }, [document.createTextNode('اقفل التعديل')])
+      ]));
+      if (mst.killed) mcard.appendChild(el('p', { class: 'ms-note', text: 'مفتاح الإيقاف مضغوط: مفيش تعديل جديد هيبدأ، واللي كان شغال رجع.' }));
+    }
+
+    if (mst && mst.enabled) {
+      var items = marsadView.mods || [];
+      if (!items.length) {
+        mcard.appendChild(el('p', { class: 'ms-note', text: 'مفيش اقتراحات. الاقتراح بيتكتب على القرص وما بيلمسش أي ملف، وبيتنفّذ بس لما تدوس «نفّذ».' }));
+      }
+      items.forEach(function (it) {
+        var stateAr = { proposed: 'مستني تنفيذ', applied: 'متنفّذ', failed: 'فشل ورجع', 'rolled-back': 'مرجوع', killed: 'اتوقف ورجع', writing: 'بيكتب' };
+        var head = el('div', { class: 'ms-head' }, [
+          el('span', { class: 'ms-state' + (it.state === 'failed' ? ' bad' : ''), text: stateAr[it.state] || it.state }),
+          msPath(it.file)
+        ]);
+        var box = el('div', { class: 'ms-item', 'data-mod': it.id }, [head]);
+        if (it.why) box.appendChild(el('div', { class: 'ms-text', text: it.why }));
+        box.appendChild(el('div', { class: 'ms-meta', text: it.tests ? ('الاختبارات: ' + (it.tests.ok ? 'عدّت' : 'فشلت')) : 'الاختبارات: مش متشغّلة لسه' }));
+        if (it.reason) box.appendChild(el('div', { class: 'ms-meta', text: 'السبب: ' + String(it.reason).slice(0, 160) }));
+        var acts = el('div', { class: 'ms-actions' });
+        if (it.state === 'proposed') {
+          acts.appendChild(el('button', {
+            class: 'btn btn-sm btn-primary', type: 'button',
+            onclick: function () {
+              toast('بيشتغل — الاختبارات بتاخد وقت');
+              api.marsad.modApply(it.id).then(function (r) {
+                if (r && r.ok) toast('اتنفّذ والاختبارات عدّت');
+                else toast((r && r.why) || 'التعديل ماحصلش');
+                marsadModRefresh();
+              });
+            }
+          }, [document.createTextNode('نفّذ')]));
+        }
+        if (it.before) {
+          acts.appendChild(el('button', {
+            class: 'btn btn-sm', type: 'button',
+            onclick: function () {
+              api.marsad.modRollback(it.id).then(function (r) {
+                toast(r && r.ok ? 'رجع زي ما كان' : ((r && r.why) || 'الرجوع فشل'));
+                marsadModRefresh();
+              });
+            }
+          }, [document.createTextNode('رجّع')]));
+        }
+        if (acts.children.length) box.appendChild(acts);
+        mcard.appendChild(box);
+      });
+    }
+    s.appendChild(mcard);
 
     /* التايم لاين: المشاهد اللي خلصت، كل مشهد بتوقيته ونصه */
     var tlcard = el('div', { class: 'card' }, [el('h2', { text: 'التايم لاين' })]);
