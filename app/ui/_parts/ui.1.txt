@@ -968,7 +968,7 @@
     if (!r.ok) {
       modalOpen({
         title: 'التحويل ماقدرش يكمل',
-        text: (r.error || 'حصلت مشكلة') + '\nتقدر تكتب النص بإيدك تحت.',
+        text: (r.error || 'حصلت مشكلة') + '\nمفيش تحويل بموديل تاني من غير علمك. تقدر تكتب النص بإيدك تحت.',
         bar: false,
         actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }]
       });
