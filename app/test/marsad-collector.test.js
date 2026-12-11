@@ -11,6 +11,9 @@ const path = require('path');
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 function arabic(t) { return typeof t === 'string' && /[\u0600-\u06FF]/.test(t); }
+/* نفس اللي binaries.js بيعمله: على ويندوز الملف اسمه yt-dlp.exe */
+function exe(name) { return name + (process.platform === 'win32' ? '.exe' : ''); }
+const WIN = process.platform === 'win32';
 
 const B = require(path.join(PATHS.marsadDir, 'binaries.js'));
 
@@ -70,10 +73,12 @@ function runCollector(env, url, destDir) {
   ok(/مابتتأثرش|الفيديوهات من جهازك/.test(noYtdlp.msg), 'الرسالة مابتطمّنش إن الملفات المحلية شغالة');
 }
 
-/* ٤) yt-dlp مزيّف: بيطبع مسار ملف حقيقي → الجامع بيرجّعه بالحجم */
-{
+/* ٤) yt-dlp مزيّف: بيطبع مسار ملف حقيقي → الجامع بيرجّعه بالحجم
+   السكربتات دي شِل بوزيكس: على ويندوز مفيش شِل، فالاختبار بيتخطاها هناك ويقول كده
+   (الحكم النهائي لمثل ده هو تشغيل ويندوز في الريبو). */
+if (!WIN) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fakeY-'));
-  const fake = path.join(tmp, 'yt-dlp');
+  const fake = path.join(tmp, exe('yt-dlp'));
   const out = path.join(tmp, 'got.mp4');
   fs.writeFileSync(out, '1234567890');
   fs.writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do last="$a"; done\necho "noise line"\necho ' + out + '\n');
@@ -86,22 +91,22 @@ function runCollector(env, url, destDir) {
 }
 
 /* ٥) أدوات بتكذب: مسار مش موجود / مفيش ناتج / خروج بخطأ → رسالة عربي، مفيش ملف وهمي */
-{
+if (!WIN) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lieY-'));
-  const ghost = path.join(tmp, 'ghost-ytdlp');
+  const ghost = path.join(tmp, exe('ghost-ytdlp'));
   fs.writeFileSync(ghost, '#!/bin/sh\necho ' + path.join(tmp, 'not-here.mp4') + '\n');
   fs.chmodSync(ghost, 0o755);
   const r1 = runCollector({ MARSAD_YTDLP: ghost }, 'https://example.com/v', path.join(tmp, 'd1'));
   ok(r1.ok === false, 'الجامع قبل ملف مش موجود');
   ok(arabic(r1.msg) && /مش موجود|فاضي/.test(r1.msg), 'رسالة الملف الوهمي مش واضحة: ' + r1.msg);
 
-  const silent = path.join(tmp, 'silent-ytdlp');
+  const silent = path.join(tmp, exe('silent-ytdlp'));
   fs.writeFileSync(silent, '#!/bin/sh\nexit 0\n');
   fs.chmodSync(silent, 0o755);
   const r2 = runCollector({ MARSAD_YTDLP: silent }, 'https://example.com/v', path.join(tmp, 'd2'));
   ok(r2.ok === false && arabic(r2.msg), 'الجامع سكت على أداة مارجّعتش حاجة: ' + r2.msg);
 
-  const bad = path.join(tmp, 'bad-ytdlp');
+  const bad = path.join(tmp, exe('bad-ytdlp'));
   fs.writeFileSync(bad, '#!/bin/sh\necho "ERROR: video unavailable" >&2\nexit 1\n');
   fs.chmodSync(bad, 0o755);
   const r3 = runCollector({ MARSAD_YTDLP: bad }, 'https://example.com/v', path.join(tmp, 'd3'));
@@ -132,7 +137,7 @@ function runWorker(roleDir, env) {
   return require('child_process').spawnSync(process.execPath, [path.join(PATHS.marsadDir, 'worker.js'), roleDir, 'once'],
     { env: Object.assign({}, process.env, env), encoding: 'utf8', timeout: 60000 });
 }
-{
+if (!WIN) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wk-'));
   const fake = path.join(tmp, 'ffmpeg');
   fs.writeFileSync(fake, '#!/bin/sh\n');
@@ -181,4 +186,4 @@ function runWorker(roleDir, env) {
 }
 
 if (fail) { console.log('marsad-collector.test.js: ' + fail + ' فشل من ' + (n + fail)); process.exit(1); }
-console.log('marsad-collector.test.js: ' + n + ' تحقق');
+console.log('marsad-collector.test.js: ' + n + ' تحقق' + (WIN ? ' (سكربتات الشِل متخطّاة على ويندوز)' : ''));
