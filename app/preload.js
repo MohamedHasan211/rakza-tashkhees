@@ -53,7 +53,8 @@ contextBridge.exposeInMainWorld('rakza', {
     queue: () => ipcRenderer.invoke('marsad:queue'),
     review: () => ipcRenderer.invoke('marsad:review'),
     decide: (id, action, note) => ipcRenderer.invoke('marsad:decide', id, action, note),
-    timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId)
+    timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId),
+    axes: (jobId) => ipcRenderer.invoke('marsad:axes', jobId)
   },
 
   llm: {
