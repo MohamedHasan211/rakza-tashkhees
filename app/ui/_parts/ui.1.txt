@@ -1826,3 +1826,41 @@
     money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
     buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
   };
+  function dimsInText(t) {
+    var low = segNorm(t);
+    var out = [];
+    Object.keys(DIM_WORDS).forEach(function (d) {
+      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
+      if (hit) out.push(d);
+    });
+    return out;
+  }
+
+  function optionHitsFor(q, text) {
+    var t = segNorm(text);
+    var hits = [];
+    ((q && q.options) || []).forEach(function (o) {
+      var on = segNorm(o);
+      if (on && t.indexOf(on) >= 0) hits.push(o);
+    });
+    return hits;
+  }
+  function negatedBefore(text, option) {
+    var t = segNorm(text), on = segNorm(option);
+    var i = t.indexOf(on);
+    if (i < 0) return false;
+    var before = t.slice(Math.max(0, i - 14), i);
+    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
+  }
+  function rejectReason(text, tokens) {
+    var t = String(text || '').trim();
+    if (t.length < 8 || (tokens || []).length < 2) return 'مش مفهوم — الجملة قصيرة أو مافيهاش كلام كفاية';
+    var dimWords = ['سعر', 'منتج', 'عميل', 'فريق', 'مندوب', 'بيع', 'صفقة', 'عرض', 'هامش', 'ربح', 'إيراد',
+      'ايراد', 'تكلفة', 'مشكلة', 'قرار', 'متابعة', 'تدريب', 'شغل', 'شركة', 'سوق', 'منافس', 'قيمة'];
+    var low = segNorm(t);
+    var hit = dimWords.filter(function (w) { return low.indexOf(w) >= 0; });
+    if (!hit.length) return 'مفيش أي كلمة تدل على محور من محاور التشخيص';
+    return 'الكلام مالوش علاقة بأسئلة المتابعة';
+  }
+
+  /* أسئلة الفورم اللي بتخص محور — عشان نتأكد إن جملة الفويس واضحة قبل ما تتطبق */
