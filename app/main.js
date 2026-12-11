@@ -121,6 +121,8 @@ function writeJson(file, obj) {
 function settings() {
   const s = readJson(SETTINGS_FILE, {}) || {};
   if (!s.model || !MODELS[s.model]) s.model = 'medium';
+  /* التعديل مقفول افتراضياً: أي تنصيب جديد مايقدرش يغيّر أي ملف قبل ما محمد يفتحه بنفسه */
+  if (s.modsEnabled !== true) s.modsEnabled = false;
   return s;
 }
 
@@ -1423,6 +1425,64 @@ if (!gotLock) {
   });
 
   /* المحاور والشواذ: بتتقرا من نواتج الشغلانة، ولو مش موجودة بنقول كده صريح */
+  /* ---------- خط التعديل: مقفول افتراضياً، ومفتاح إيقافه في وش الشاشة ----------
+     الاختبارات بتتشغّل كعملية منفصلة (نفس اللي بيتشغّل في الريبو) عشان أي تعديل يتوزن بنفس الميزان. */
+  let modPipeline = null;
+  try {
+    const { createPipeline } = require('./marsad/pipeline');
+    modPipeline = createPipeline({
+      dataRoot: path.join(USER_DIR, 'marsad-data', 'rakza'),
+      projectRoot: __dirname,
+      enabled: function () { return settings().modsEnabled === true; },
+      runTests: function () {
+        return new Promise(function (resolve) {
+          const { execFile } = require('child_process');
+          execFile(process.execPath, [path.join(__dirname, 'test', 'run.js')], { cwd: __dirname, timeout: 300000, maxBuffer: 1 << 24 },
+            function (err, stdout, stderr) {
+              resolve({ ok: !err, out: String(stdout || '') + String(stderr || '') });
+            });
+        });
+      },
+      log: function (o) { log('mod: ' + JSON.stringify(o)); }
+    });
+  } catch (e) { log('pipeline unavailable: ' + String(e && e.message || e)); modPipeline = null; }
+  const modOff = { ok: false, why: 'خط التعديل مش متاح في النسخة دي' };
+
+  ipcMain.handle('marsad:mod-state', function () {
+    if (!modPipeline) return modOff;
+    const st = modPipeline.state();
+    return { ok: true, enabled: st.enabled, killed: st.killed, busy: st.busy, count: st.count };
+  });
+  ipcMain.handle('marsad:mod-list', function () {
+    if (!modPipeline) return modOff;
+    return { ok: true, items: modPipeline.list() };
+  });
+  ipcMain.handle('marsad:mod-enable', function (evt, on) {
+    const s = settings();
+    s.modsEnabled = on === true;
+    writeJson(SETTINGS_FILE, s);
+    return { ok: true, enabled: s.modsEnabled };
+  });
+  ipcMain.handle('marsad:mod-propose', function (evt, change) {
+    if (!modPipeline) return modOff;
+    try { return { ok: true, proposal: modPipeline.propose(change || {}) }; }
+    catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:mod-apply', function (evt, id) {
+    if (!modPipeline) return modOff;
+    return modPipeline.apply(id).then(function (p) { return { ok: true, proposal: p }; },
+      function (e) { return { ok: false, why: String(e && e.message || e) }; });
+  });
+  ipcMain.handle('marsad:mod-rollback', function (evt, id) {
+    if (!modPipeline) return modOff;
+    try { return modPipeline.rollback(id); }
+    catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:mod-kill', function (evt, reason) {
+    if (!modPipeline) return modOff;
+    return Object.assign({ ok: true }, modPipeline.kill(reason || 'إيقاف من الشاشة'));
+  });
+
   ipcMain.handle('marsad:axes', function (evt, jobId) {
     if (!marsadStore) return marsadNoStore;
     try {
@@ -1460,4 +1520,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+            }
