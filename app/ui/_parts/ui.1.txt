@@ -492,6 +492,8 @@
     document.getElementById('btn-settings').className = 'tbtn' + (view === 'settings' ? ' on' : '');
     var lb = document.getElementById('btn-library');
     if (lb) lb.className = 'tbtn' + (view === 'library' ? ' on' : '');
+    var mb = document.getElementById('btn-marsad');
+    if (mb) mb.className = 'tbtn' + (view === 'marsad' ? ' on' : '');
 
     if (view === 'script') return screenScript();
     if (view === 'voice') return screenVoice();
@@ -506,6 +508,7 @@
     if (view === 'report') return screenReport();
     if (view === 'library') { llmRefresh(); if (!llmModels) llmModelsRefresh(); return screenLibrary(); }
     if (view === 'settings') return screenSettings();
+    if (view === 'marsad') return screenMarsad();
     if (view === 'voices') return screenVoices();
     if (view === 'posts') return screenPosts();
     if (view === 'video') return screenVideo();
@@ -1749,3 +1752,61 @@
 
   /* أسئلة المتابعة: كل سؤال مبني على كلام العميل نفسه ومقتبس منه، وبيسأل عن حاجة واحدة.
      التوليد في followq.js (مختبر)، وأقصى عدد ٣ أسئلة في المرة. */
+  function followQuestionsFrom(rec) {
+    var R = analysisOf(rec) || {};
+    var FQ = window.RakzaFollowQ;
+    if (!FQ) return [];
+    var byName = { 'المنتج والسعر': 'offer', 'الفريق': 'team', 'طريقة البيع': 'process', 'المشكلة': 'problem', 'الأرقام': 'money', 'العميل وقراره': 'buyer' };
+    var gaps = ((R.gaps && R.gaps.dimsWithoutEvidence) || []).map(function (d) {
+      var id = typeof d === 'string' ? (byName[d] || d) : (d && (d.dim || d.id));
+      return { dim: id, value: (d && (d.value || d.answer)) || '' };
+    });
+    var qs = FQ.build({ verdicts: R.verdicts || [], gaps: gaps, conflicts: R.conflicts || [] });
+    return qs.map(function (q) { return q.text; });
+  }
+
+  function followBuildText(rec) {
+    var f = followOf(rec);
+    var lines = [];
+    lines.push('أسئلة متابعة — ' + (rec.name || 'العميل'));
+    lines.push('بعد ما قريت إجاباتك على الفورم، محتاج منك الإجابات دي. ينفع تبعتهم فويس نوت.');
+    lines.push('');
+    f.questions.forEach(function (q, i) {
+      lines.push(ar(i + 1) + '. ' + q.text);
+      lines.push('الإجابة:');
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+
+  /* بنقرا الأسئلة من النص المعدّل: كل سطر مرقّم = سؤال، والإجابات القديمة بتفضل مربوطة بنفس نص السؤال */
+  /* المحور من نص السؤال: الأسئلة المولّدة بتبدأ باسم المحور، فبنرجّعه من الاسم نفسه */
+  var DIM_NAMES = { offer: 'المنتج والسعر', team: 'الفريق', process: 'طريقة البيع', problem: 'المشكلة', money: 'الأرقام', buyer: 'العميل وقراره' };
+  function dimFromText(t) {
+    var txt = String(t || '');
+    var keys = Object.keys(DIM_NAMES);
+    for (var i = 0; i < keys.length; i++) {
+      if (txt.indexOf(DIM_NAMES[keys[i]]) >= 0) return keys[i];
+    }
+    return null;
+  }
+
+  function followParseText(rec, text) {
+    var f = followOf(rec);
+    var old = {};
+    f.questions.forEach(function (q) { old[q.text] = q.answer; });
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
+      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
+    });
+    f.questions = out;
+    f.text = String(text || '');
+    rec.followAt = nowISO();
+    save();
+    return out.length;
+  }
+
+  var FOLLOW_STOP = ['من', 'في', 'على', 'عن', 'مع', 'اللي', 'ايه', 'إيه', 'هو', 'هي', 'كان', 'كانت', 'يكون',
+    'آخر', 'اخر', 'مرة', 'كام', 'قد', 'ده', 'دي', 'أنا', 'انا', 'انت', 'احنا', 'بعد', 'قبل', 'حاجة',
+    'عشان', 'مش', 'أيوه', 'ايوه', 'بالظبط', 'بالتحديد', 'مثال', 'حقيقي', 'كلامك', 'عايز', 'محتاج', 'مرات', 'حصل'];
