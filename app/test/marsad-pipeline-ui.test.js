@@ -53,6 +53,16 @@ ok(/btn-danger/.test(uiBlock), 'مفتاح الإيقاف مش باين كلون
   ok(/marsadRefresh\(true\)/.test(ui), 'زرار التحديث مابيجبرش الجلب');
 }
 
+/* ٣ج) زرار «نفّذ» مايبانش وهو ممنوع: الحالة المتوقفة بتقول السبب بدل الزرار */
+{
+  const blk = ui.slice(ui.indexOf('var applyBlocked'), ui.indexOf('items.forEach', ui.indexOf('var applyBlocked')));
+  ok(/applyBlocked/.test(blk) && /mst\.killed/.test(blk), 'حالة الإيقاف مابتتحسبش في زرار التنفيذ');
+  const btnBlock = ui.slice(ui.indexOf("if (it.state === 'proposed')"), ui.indexOf('if (it.before)'));
+  ok(/if \(applyBlocked\)/.test(btnBlock), 'الزرار مابيتشيّكش على الحالة قبل ما يبان');
+  ok(/التنفيذ مش متاح دلوقتي/.test(btnBlock), 'مفيش جملة بتقول ليه التنفيذ مش متاح');
+  ok(btnBlock.indexOf('نفّذ') > btnBlock.indexOf('applyBlocked'), 'الزرار لسه بيبان قبل فحص الحالة');
+}
+
 /* ٤) مفيش رقم مخترع */
 ok(/الاختبارات: مش متشغّلة لسه/.test(uiBlock), 'الحالة قبل الاختبارات مابتقولش إنها مش متشغّلة');
 ok(!/الاختبارات: ٠|0 اختبار/.test(uiBlock), 'فيه صفر مخترع للاختبارات');
