@@ -89,28 +89,26 @@ jobs:
           RAKZA_ROOT: ${{ github.workspace }}
           RAKZA_UI_DIR: app/ui
         run: node signing/verify-pack.js
-      - name: Download ffmpeg (LGPL static Windows build)
+      - name: Download marsad binaries (pinned)
         shell: pwsh
         run: |
-          # ffmpeg/ffprobe بينزلوا وقت البناء بس وبيتحطوا في الحزمة — مفيش أي تنزيل وقت التشغيل
-          # بيلد LGPL (من غير x264) عشان التوزيع، والبصمة بتتحقق من نفس النسخة
-          $name = 'ffmpeg-master-latest-win64-lgpl.zip'
-          $base = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest'
-          $zip = Join-Path $env:RUNNER_TEMP $name
-          $shaFile = Join-Path $env:RUNNER_TEMP 'ffmpeg-checksums.sha256'
-          Invoke-WebRequest -Uri "$base/$name" -OutFile $zip -UseBasicParsing
-          Invoke-WebRequest -Uri "$base/checksums.sha256" -OutFile $shaFile -UseBasicParsing
-          $line = Get-Content $shaFile | Where-Object { $_ -match [regex]::Escape($name) } | Select-Object -First 1
-          if (-not $line) { throw "checksums.sha256 has no entry for $name" }
-          $want = ($line -split '\s+')[0].ToLower()
-          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($want -ne $got) { throw "ffmpeg zip sha256 mismatch: $got != $want" }
-          Write-Host "ffmpeg zip sha256 OK: $got"
-          $dir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
-          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          # كل حاجة هنا بإصدار مقفول وبصمة مقفولة، ومفيش "latest" ولا تنزيل وقت التشغيل.
+          # الأرقام دي هي اللي في build/مرصد-بايناريز-للوركفلو.md — لو اختلفت، البيلد يفشل.
+          function Get-Pinned($url, $out, $sha, $label) {
+            Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+            $got = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "$label sha256 mismatch: $got != $sha" }
+            Write-Host "$label sha256 OK: $got"
+          }
+
+          # ---- ffmpeg + ffprobe: نسخة static (مفيش DLLs تضيع) ----
+          $ffZip = Join-Path $env:RUNNER_TEMP 'ffmpeg-static.zip'
+          Get-Pinned 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-11-12-45/ffmpeg-N-129876-gaf226e2171-win64-gpl.zip' $ffZip 'a8c0ed09ca66c3c68203e548974f7d4b2a12f8ffdebf8439487d397dc6aa64f7' 'ffmpeg static zip'
+          $ffDir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Expand-Archive -Path $ffZip -DestinationPath $ffDir -Force
           New-Item -ItemType Directory -Force vendor/ffmpeg | Out-Null
-          $exe = Get-ChildItem $dir -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-          $probe = Get-ChildItem $dir -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          $exe = Get-ChildItem $ffDir -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $probe = Get-ChildItem $ffDir -Recurse -Filter ffprobe.exe | Select-Object -First 1
           if (-not $exe -or -not $probe) { throw 'ffmpeg.exe or ffprobe.exe was not found in the archive' }
           Copy-Item $exe.FullName vendor/ffmpeg/ffmpeg.exe -Force
           Copy-Item $probe.FullName vendor/ffmpeg/ffprobe.exe -Force
@@ -120,7 +118,36 @@ jobs:
           $fpVer = & vendor/ffmpeg/ffprobe.exe -version
           if ($LASTEXITCODE -ne 0) { throw "ffprobe -version failed (exit $LASTEXITCODE)" }
           $fpVer | Select-Object -First 1
+
+          # ---- tesseract: مثبّت Inno، بيتفك في مجلد مؤقت ومش بيتثبّت على نظام العامل ----
+          $teExe = Join-Path $env:RUNNER_TEMP 'tesseract-setup.exe'
+          Get-Pinned 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $teExe 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9' 'tesseract installer'
+          $teDir = Join-Path $env:RUNNER_TEMP 'tesseract-unpacked'
+          New-Item -ItemType Directory -Force $teDir | Out-Null
+          $p = Start-Process -FilePath $teExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=$teDir") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "tesseract setup exited $($p.ExitCode)" }
+          if (!(Test-Path (Join-Path $teDir 'tesseract.exe'))) { throw "tesseract.exe not found after unpacking into $teDir" }
+          New-Item -ItemType Directory -Force vendor/tesseract | Out-Null
+          New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
+          Copy-Item (Join-Path $teDir 'tesseract.exe') vendor/tesseract/tesseract.exe -Force
+          Get-ChildItem $teDir -Filter *.dll -File | ForEach-Object { Copy-Item $_.FullName vendor/tesseract/ -Force }
+          if (Test-Path (Join-Path $teDir 'tessdata')) {
+            Get-ChildItem (Join-Path $teDir 'tessdata') -File | ForEach-Object { Copy-Item $_.FullName vendor/tesseract/tessdata/ -Force }
+          }
+
+          # ---- tessdata: ara + eng من tessdata_best عند كوميت مقفول، جنب tesseract.exe ----
+          $tdBase = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec'
+          Get-Pinned "$tdBase/ara.traineddata" (Join-Path $env:RUNNER_TEMP 'ara.traineddata') 'ab9d157d8e38ca00e7e39c7d5363a5239e053f5b0dbdb3167dde9d8124335896' 'ara.traineddata'
+          Get-Pinned "$tdBase/eng.traineddata" (Join-Path $env:RUNNER_TEMP 'eng.traineddata') '8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba' 'eng.traineddata'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'ara.traineddata') vendor/tesseract/tessdata/ara.traineddata -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'eng.traineddata') vendor/tesseract/tessdata/eng.traineddata -Force
+
+          $teVer = & vendor/tesseract/tesseract.exe --version 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "tesseract --version failed (exit $LASTEXITCODE)" }
+          $teVer | Select-Object -First 2
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
+          Get-ChildItem vendor/tesseract | Select-Object Name,Length
+          Get-ChildItem vendor/tesseract/tessdata | Select-Object Name,Length
 
       - name: Assemble the app folder
         shell: pwsh
@@ -139,6 +166,8 @@ jobs:
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
           Copy-Item vendor/ffmpeg/ffmpeg.exe,vendor/ffmpeg/ffprobe.exe Rakza/resources/app/vendor/ffmpeg/
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
+          Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
           Copy-Item build/README.txt Rakza/README.txt
           Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
           Copy-Item "build/اللي-مستحيل-أختبره.md" "Rakza/اللي-مستحيل-أختبره.md"
@@ -158,6 +187,18 @@ jobs:
             $p = "Rakza/resources/app/ui/$f"
             if (!(Test-Path $p)) { throw "Missing from the package: $p (referenced in index.html)" }
             if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          # البايناريز اللي البرنامج ومرصد بيدوّروا عليها — لازم تكون جوه الباكدج وحجمها > ٠
+          foreach ($f in @(
+            'Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe',
+            'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
+            'Rakza/resources/app/vendor/tesseract/tesseract.exe',
+            'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
+            'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata',
+            'Rakza/resources/app/vendor/whisper/whisper-cli.exe'
+          )) {
+            if (!(Test-Path $f)) { throw "Missing from the package: $f" }
+            if ((Get-Item $f).Length -eq 0) { throw "Empty file in the package: $f" }
           }
           # مرصد جزء من البرنامج: ملفاته لازم تبقى في الباكدج
           foreach ($f in @('app/marsad-supervisor.js')) {
