@@ -5,6 +5,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const binsMod = require('./marsad/binaries');
 
 function createSupervisor(opts) {
   const app = opts.app;
@@ -14,6 +15,9 @@ function createSupervisor(opts) {
   const dataRoot = path.join(userDir, 'marsad-data', 'rakza');
   const heartbeatPath = path.join(dataRoot, 'heartbeat.json');
   const workerScript = path.join(opts.appDir, 'marsad', 'worker.js');
+  /* الأدوات الخارجية: بتتدوّر مرة واحدة، وبتتبعت للعامل في بيئته.
+     من غير ده كان التفريغ بيسكت لأنه مش لاقي المحرك. */
+  let bins = binsMod.resolve({ appDir: opts.appDir, userDir: userDir, env: process.env, whisperModel: opts.whisperModel });
 
   let child = null;
   let state = 'stopped';
@@ -135,10 +139,13 @@ function createSupervisor(opts) {
     stopping = false;
     const role = ensureRole();
     try {
+      bins = binsMod.resolve({ appDir: opts.appDir, userDir: userDir, env: process.env, whisperModel: opts.whisperModel });
+      const binEnv = binsMod.envFor(bins);
+      binEnv.MARSAD_BIN_DIR = path.join(userDir, 'marsad', 'bin');
       child = spawn(process.execPath, [workerScript, role], {
         cwd: path.dirname(workerScript),
         windowsHide: true,
-        env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' })
+        env: Object.assign({}, process.env, binEnv, { ELECTRON_RUN_AS_NODE: '1' })
       });
       startedAt = new Date().toISOString();
       state = 'running';
@@ -187,6 +194,12 @@ function createSupervisor(opts) {
       lastError: lastError,
       heartbeat: hb,
       dataRoot: dataRoot,
+      tools: {
+        ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe, tesseract: bins.tesseract,
+        whisper: bins.whisper, whisperModel: bins.whisperModel,
+        missing: bins.missing, canRun: bins.canRun,
+        binDir: path.join(userDir, 'marsad', 'bin')
+      },
       readings: readingsSummary()
     };
   }
