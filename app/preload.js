@@ -61,7 +61,8 @@ contextBridge.exposeInMainWorld('rakza', {
     modPropose: (change) => ipcRenderer.invoke('marsad:mod-propose', change),
     modApply: (id) => ipcRenderer.invoke('marsad:mod-apply', id),
     modRollback: (id) => ipcRenderer.invoke('marsad:mod-rollback', id),
-    modKill: (reason) => ipcRenderer.invoke('marsad:mod-kill', reason)
+    modKill: (reason) => ipcRenderer.invoke('marsad:mod-kill', reason),
+    modResume: () => ipcRenderer.invoke('marsad:mod-resume')
   },
 
   llm: {
