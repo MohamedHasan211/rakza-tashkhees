@@ -1422,6 +1422,20 @@ if (!gotLock) {
     catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
+  /* المحاور والشواذ: بتتقرا من نواتج الشغلانة، ولو مش موجودة بنقول كده صريح */
+  ipcMain.handle('marsad:axes', function (evt, jobId) {
+    if (!marsadStore) return marsadNoStore;
+    try {
+      const q = marsadStore.queue();
+      const j = (q.jobs || []).filter(function (x) { return x.id === jobId; })[0];
+      if (!j) return { ok: false, why: 'مفيش شغلانة بالرقم ده' };
+      const a = j.artifacts && j.artifacts.axes ? JSON.parse(fs.readFileSync(j.artifacts.axes, 'utf8')) : null;
+      const o = j.artifacts && j.artifacts.outliers ? JSON.parse(fs.readFileSync(j.artifacts.outliers, 'utf8')) : null;
+      if (!a) return { ok: false, why: 'الشغلانة دي مالهاش قياس محاور لسه' };
+      return { ok: true, axes: a, outliers: o };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
   ipcMain.handle('marsad:timeline', function (evt, jobId) {
     if (!marsadStore) return marsadNoStore;
     try {
@@ -1446,4 +1460,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-     }
+}
