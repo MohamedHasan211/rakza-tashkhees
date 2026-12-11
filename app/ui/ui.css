@@ -309,6 +309,17 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .ms-tool{ font-size:12px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); background:var(--card-2); }
 .ms-tool.miss{ border-color:var(--danger-line); color:var(--danger); }
 
+/* صفحة تحليل الفيديو: محاور وشواذ */
+.ms-axis{ display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--divider); }
+.ms-axis:first-of-type{ border-top:0; }
+.ms-axis-name{ font-weight:700; font-size:13.5px; min-width:78px; }
+.ms-axis-num{ font-size:13px; line-height:1.7; }
+.ms-na{ color:var(--ink-soft); font-size:12.5px; border:1px dashed var(--line-strong); border-radius:8px; padding:3px 8px; }
+.ms-out{ border-top:1px solid var(--divider); padding:8px 0; font-size:13px; line-height:1.7; }
+.ms-out:first-of-type{ border-top:0; }
+.ms-out-when{ font-size:12px; opacity:.6; }
+.ms-note{ font-size:12.5px; opacity:.75; line-height:1.8; margin:6px 0; }
+
 /* سطر «إزاي تحسبها» تحت سؤال النسبة المئوية */
 .qhelp { margin: 6px 0 12px; padding: 10px 12px; border-right:3px solid var(--accent); background:var(--accent-soft-2); border-radius: 6px; font-size: 13px; line-height: 1.95; color:var(--ink); }
 .qhelp > div { padding: 1px 0; }
