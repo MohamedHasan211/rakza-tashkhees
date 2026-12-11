@@ -119,38 +119,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ffprobe -version failed (exit $LASTEXITCODE)" }
           $fpVer | Select-Object -First 1
 
-          # ---- tesseract: مثبّت Inno، بيتفك في مجلد مؤقت ومش بيتثبّت على نظام العامل ----
-          $teExe = Join-Path $env:RUNNER_TEMP 'tesseract-setup.exe'
-          Get-Pinned 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $teExe 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9' 'tesseract installer'
-          $teDir = Join-Path $env:RUNNER_TEMP 'tesseract-unpacked'
-          New-Item -ItemType Directory -Force $teDir | Out-Null
-          # /CURRENTUSER: تثبيت للمستخدم الحالي بدون UAC — من غيرها المثبّت بيحاول يرفع الصلاحيات ويعلّق على العامل.
-          # ومهلة صارمة: مفيش انتظار مفتوح. وبنطبع لوج المثبّت لو فشل.
-          $teLog = Join-Path $env:RUNNER_TEMP 'tesseract-install.log'
-          $teArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/LOG=$teLog","/DIR=$teDir")
-          $p = Start-Process -FilePath $teExe -ArgumentList $teArgs -PassThru
-          if (-not $p.WaitForExit(180000)) {
-            try { $p.Kill() } catch {}
-            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
-            throw 'tesseract setup did not exit within 3 minutes - killed it'
-          }
-          Write-Host "tesseract setup exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) {
-            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
-            throw "tesseract setup exited $($p.ExitCode)"
-          }
-          if (!(Test-Path (Join-Path $teDir 'tesseract.exe'))) {
-            if (Test-Path $teLog) { Get-Content $teLog -Tail 40 }
-            throw "tesseract.exe not found after unpacking into $teDir"
-          }
-          New-Item -ItemType Directory -Force vendor/tesseract | Out-Null
-          New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
-          Copy-Item (Join-Path $teDir 'tesseract.exe') vendor/tesseract/tesseract.exe -Force
-          Get-ChildItem $teDir -Filter *.dll -File | ForEach-Object { Copy-Item $_.FullName vendor/tesseract/ -Force }
-          if (Test-Path (Join-Path $teDir 'tessdata')) {
-            Get-ChildItem (Join-Path $teDir 'tessdata') -File | ForEach-Object { Copy-Item $_.FullName vendor/tesseract/tessdata/ -Force }
-          }
-
+          # ---- tesseract: متأجل (مؤقتاً) ----
+          # مثبّت Inno مابيشتغلش صامت على العامل (بيعلّق قبل ما يكتب سطر لوج واحد)،
+          # وقررنا نشحن البيلد ده من غير tesseract ونقولها في الإصدار. tessdata بينزل
+          # هنا عشان يبقى جاهز في مكانه لما tesseract يتحل في بيلد جاي.
           # ---- tessdata: ara + eng من tessdata_best عند كوميت مقفول، جنب tesseract.exe ----
           $tdBase = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec'
           Get-Pinned "$tdBase/ara.traineddata" (Join-Path $env:RUNNER_TEMP 'ara.traineddata') 'ab9d157d8e38ca00e7e39c7d5363a5239e053f5b0dbdb3167dde9d8124335896' 'ara.traineddata'
@@ -208,7 +180,6 @@ jobs:
           foreach ($f in @(
             'Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe',
             'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
-            'Rakza/resources/app/vendor/tesseract/tesseract.exe',
             'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
             'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata',
             'Rakza/resources/app/vendor/whisper/whisper-cli.exe'
@@ -347,6 +318,9 @@ jobs:
           name: Rakza ${{ inputs.version }} — Windows app
           body: |
             راكزا ${{ inputs.version }} — النسخة الكاملة للويندوز.
+
+            ملاحظة: محور «النص على الشاشة» متوقف في النسخة دي — أداة قراءة النص من الصور (tesseract)
+            مش متنزّلة في البيلد ده، فالمحور بيقول «مش مقاس» وبيقول السبب. باقي المحاور بتتقاس عادي.
 
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
