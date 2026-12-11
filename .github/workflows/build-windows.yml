@@ -25,15 +25,23 @@ jobs:
           $tag = "$env:INPUT_VERSION".Trim()
           if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "The version must look like v1.2.6 - got '$tag'. Nothing was published." }
           Write-Host "Publishing $tag"
+          # شبكة الرانر بتقطع ساعات (HTTP 0) أو GitHub بيرد 403/429 - بنجرب ٣ مرات قبل ما نفشل
           function Test-Path404([string]$path) {
-            try {
-              Invoke-RestMethod -Method Get -Uri "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)$path" -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; 'User-Agent' = 'rakza-build' } | Out-Null
-              return $true
-            } catch {
-              $code = 0
-              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
-              if ($code -eq 404) { return $false }
-              throw "Could not check $path on GitHub (HTTP $code). Nothing was published."
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              try {
+                Invoke-RestMethod -Method Get -Uri "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)$path" -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; 'User-Agent' = 'rakza-build' } | Out-Null
+                return $true
+              } catch {
+                $code = 0
+                if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+                if ($code -eq 404) { return $false }
+                if ($attempt -lt 3) {
+                  Write-Host "Check of $path failed (HTTP $code) on attempt $attempt of 3, retrying in 5s"
+                  Start-Sleep -Seconds 5
+                  continue
+                }
+                throw "Could not check $path on GitHub (HTTP $code) after 3 attempts. Nothing was published."
+              }
             }
           }
           if (Test-Path404 "/releases/tags/$tag") { throw "Release $tag already exists. Nothing was published - use a new version number." }
