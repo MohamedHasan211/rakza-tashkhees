@@ -34,6 +34,20 @@ function median(a) {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
+/* tesseract موجود على الجهاز ولا لأ — بنقول الحقيقة بدل ما نفترض */
+function tesseractPath(env) {
+  env = env || process.env;
+  const exe = process.platform === 'win32' ? 'tesseract.exe' : 'tesseract';
+  const direct = env.MARSAD_TESSERACT || env.TESSERACT;
+  if (direct) { try { if (fs.statSync(direct).isFile()) return direct; } catch (e) {} }
+  const dirs = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (let i = 0; i < dirs.length; i++) {
+    const p = path.join(dirs[i], exe);
+    try { if (fs.statSync(p).isFile()) return p; } catch (e) {}
+  }
+  return null;
+}
+
 async function probe(file) {
   const r = await run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,r_frame_rate', '-of', 'json', file]);
   const j = JSON.parse(r.stdout);
@@ -278,6 +292,34 @@ async function analyse(file, opts) {
     by: 'متوسط اللون لكل مشهد (scale=1:1 rgb24)'
   };
 
+  /* ٦) النص على الشاشة (OCR): مقاس لو فيه نص مقروء، وإلا «مش مقاس» بالسبب.
+     لو tesseract مش موجود في النسخة، ده السبب — بنقوله بدل ما نطلّع صفر. */
+  const ocrMap = opts.ocr || null;
+  const tess = opts.tesseract || tesseractPath(opts.env);
+  const ocrScenes = ocrMap ? Object.keys(ocrMap).map(function (k) {
+    return { id: Number(k), text: String(ocrMap[k] || '').trim() };
+  }) : [];
+  if (ocrScenes.length) {
+    const withText = ocrScenes.filter(function (x) { return x.text; });
+    out.axes.textOnScreen = {
+      measured: true,
+      scenes: ocrScenes.length,
+      scenesWithText: withText.length,
+      chars: withText.reduce(function (a, x) { return a + x.text.length; }, 0),
+      by: 'tesseract على إطارات المشاهد'
+    };
+    out.scenes.forEach(function (sc) {
+      const hit = ocrScenes.filter(function (x) { return String(x.id) === String(sc.id); })[0];
+      sc.axes.textOnScreen = hit ? { measured: true, text: hit.text, chars: hit.text.length } : { measured: false, why: 'مفيش قراءة نص للمشهد ده' };
+    });
+  } else {
+    const why = !tess
+      ? 'tesseract مش موجود في النسخة دي، فالنص اللي على الشاشة مش مقاس. باقي المحاور اتقاست عادي.'
+      : 'tesseract موجود، بس OCR ماتشغّلش للفيديو ده، فالنص اللي على الشاشة مش مقاس.';
+    out.axes.textOnScreen = { measured: false, why: why, tesseractFound: !!tess };
+    out.notMeasured.push('textOnScreen');
+  }
+
   /* ٣) الكلام: الحضور مقاس من الصوت؛ الكلمات في الدقيقة محتاجة تفريغ */
   if (opts.segments && opts.segments.length) {
     const words = opts.segments.map(function (g) { return String(g.text || '').trim().split(/\s+/).filter(Boolean).length; });
@@ -303,4 +345,4 @@ async function analyse(file, opts) {
   return out;
 }
 
-module.exports = { analyse: analyse, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, motionScore: motionScore, colourSample: colourSample, median: median };
+module.exports = { analyse: analyse, tesseractPath: tesseractPath, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, motionScore: motionScore, colourSample: colourSample, median: median };
