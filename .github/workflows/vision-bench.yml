@@ -107,7 +107,7 @@ jobs:
           Write-Host ("control frame: exit {0} in {1:N1}s" -f $code, $sw.Elapsed.TotalSeconds)
           if ($code -ne 0) { throw "the control frame failed with exit $code" }
 
-      - name: Run build/vision-bench/bench.ps1 on the ten frames
+      - name: Run the benchmark on the ten frames with run-quoted.ps1 (same measurement, working arguments)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -117,7 +117,9 @@ jobs:
           $frames = Join-Path $PWD 'build\vision-bench\frames'
           $out = Join-Path $PWD 'build\vision-bench\results.json'
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          & .\build\vision-bench\bench.ps1 -Cli $cli -Model $model -Mmproj $mmproj -Frames $frames -Out $out
+          # bench.ps1 بتاعة الباني بتفشل على ويندوز (Start-Process بتقسم البرومبت: "error: invalid argument: what").
+          # بنشغّل run-quoted.ps1 بنفس القياس بالحرف وبآرجيومنتس متقفلة. bench.ps1 نفسها ماتعدلتش.
+          & .\build\vision-bench\run-quoted.ps1 -Cli $cli -Model $model -Mmproj $mmproj -Frames $frames -Out $out
           Write-Host ("bench.ps1 finished in {0:N0}s" -f $sw.Elapsed.TotalSeconds)
           if (!(Test-Path $out)) { throw 'results.json was not written' }
           $rows = Get-Content $out -Raw | ConvertFrom-Json
