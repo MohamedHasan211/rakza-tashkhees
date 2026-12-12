@@ -1,0 +1,133 @@
+{
+  "engine": "CLIP ViT-B/32 (Xenova/clip-vit-base-patch32) zero-shot على ١٥ ليبل",
+  "licence": "MIT",
+  "sizes": {
+    "vision_encoder_fp32_mb": 335.4,
+    "text_encoder_mb": 242.3,
+    "note": "محتاج بس مشفّر الصورة + ليبلات محسوبة مسبقًا"
+  },
+  "speed_ms_per_frame": {
+    "f0.png": 99,
+    "f1.png": 97,
+    "f2.png": 110,
+    "f3.png": 91,
+    "f4.png": 91,
+    "f5.png": 94,
+    "f6.png": 102,
+    "f7.png": 97,
+    "f8.png": 96,
+    "f9.png": 88
+  },
+  "peak_rss_mb": 891,
+  "labels_used": 15,
+  "frames": [
+    {
+      "frame": "f0.png",
+      "top3": [
+        "a drawing or cartoon",
+        "a photo of a person",
+        "a document with text"
+      ],
+      "mine": "كرتون بقبعة على حيطة فاضية"
+    },
+    {
+      "frame": "f1.png",
+      "top3": [
+        "a classroom with students",
+        "a document with text",
+        "a slide with text"
+      ],
+      "mine": "فصل دراسي: تلاميذ ومدرّس عند السبورة"
+    },
+    {
+      "frame": "f2.png",
+      "top3": [
+        "a crowd of people",
+        "a classroom with students",
+        "a document with text"
+      ],
+      "mine": "قاعة أطفال متعرضة زيادة"
+    },
+    {
+      "frame": "f3.png",
+      "top3": [
+        "a document with text",
+        "a photo of a person",
+        "a classroom with students"
+      ],
+      "mine": "مدرّسة عند السبورة"
+    },
+    {
+      "frame": "f4.png",
+      "top3": [
+        "a crowd of people",
+        "a classroom with students",
+        "a document with text"
+      ],
+      "mine": "زحمة ناس على باب مبنى طوب"
+    },
+    {
+      "frame": "f5.png",
+      "top3": [
+        "a drawing or cartoon",
+        "a photo of a person",
+        "a document with text"
+      ],
+      "mine": "شخصية كرتونية بخطوط فاتحة"
+    },
+    {
+      "frame": "f6.png",
+      "top3": [
+        "a photo of a person",
+        "a document with text",
+        "an outdoor scene"
+      ],
+      "mine": "مبنى طوب وعربية قديمة"
+    },
+    {
+      "frame": "f7.png",
+      "top3": [
+        "a photo of a person",
+        "a document with text",
+        "an outdoor scene"
+      ],
+      "mine": "شخص واقع جنب دراجة"
+    },
+    {
+      "frame": "f8.png",
+      "top3": [
+        "an outdoor scene",
+        "a photo of a person",
+        "a document with text"
+      ],
+      "mine": "ناس ممددين بملاءات على العشب"
+    },
+    {
+      "frame": "f9.png",
+      "top3": [
+        "a document with text",
+        "a classroom with students",
+        "a photo of a person"
+      ],
+      "mine": "طرقة مدرسة بطلبة"
+    }
+  ],
+  "verdict": "٦ واضحة صح · ١ جزئي · ٣ غلط — والغلط كله من نقص الليبلات (مفيش «طرقة» ولا «مبنى» ولا «سبورة»)",
+  "tier2_candidates": [
+    {
+      "name": "SmolVLM-500M-Instruct (Q8 + mmproj Q8)",
+      "mb": 520.3,
+      "licence": "apache-2.0"
+    },
+    {
+      "name": "SmolVLM-256M-Instruct (Q8 + mmproj Q8)",
+      "mb": 265.9,
+      "licence": "apache-2.0"
+    },
+    {
+      "name": "moondream2 (f16 + mmproj f16)",
+      "mb": 3575.6,
+      "licence": "apache-2.0"
+    }
+  ]
+}
