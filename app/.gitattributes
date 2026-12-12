@@ -1,0 +1,5 @@
+*.js text eol=lf
+app/ui/rules.js -text
+app/ui/pack.json -text
+ui/_parts/*.txt -text
+app/ui/_parts/*.txt -text
