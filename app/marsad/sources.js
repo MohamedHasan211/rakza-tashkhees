@@ -171,9 +171,17 @@ function createSources(opts) {
       let res;
       try { res = await get(src.url); }
       catch (e) {
-        updates[src.url] = { state: 'refused', reason: String(e && e.message || e), lastFetchAt: now(), tries: (src.tries || 0) + 1 };
-        summary.refused.push({ url: src.url, why: updates[src.url].reason });
-        refusals.push({ url: src.url, why: updates[src.url].reason, kind: src.kind });
+        /* مصدر كان شغال وفشلت محاولة واحدة (الشبكة قطعت مثلًا) مابيتقلبش «مرفوض»:
+           بنسجّل آخر خطأ جنبه، والحالة تفضل زي ما هي. الرفض لللي ماعمرهوش نجح. */
+        const why = String(e && e.message || e);
+        if (src.state === 'ok') {
+          updates[src.url] = { lastError: why, lastFetchAt: now(), tries: (src.tries || 0) + 1 };
+          summary.failed = (summary.failed || 0) + 1;
+        } else {
+          updates[src.url] = { state: 'refused', reason: why, lastFetchAt: now(), tries: (src.tries || 0) + 1 };
+          summary.refused.push({ url: src.url, why: why });
+          refusals.push({ url: src.url, why: why, kind: src.kind });
+        }
         continue;
       }
       summary.sources++;
