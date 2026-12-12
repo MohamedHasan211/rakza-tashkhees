@@ -1879,3 +1879,29 @@
     money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
     buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
   };
+  function dimsInText(t) {
+    var low = segNorm(t);
+    var out = [];
+    Object.keys(DIM_WORDS).forEach(function (d) {
+      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
+      if (hit) out.push(d);
+    });
+    return out;
+  }
+
+  function optionHitsFor(q, text) {
+    var t = segNorm(text);
+    var hits = [];
+    ((q && q.options) || []).forEach(function (o) {
+      var on = segNorm(o);
+      if (on && t.indexOf(on) >= 0) hits.push(o);
+    });
+    return hits;
+  }
+  function negatedBefore(text, option) {
+    var t = segNorm(text), on = segNorm(option);
+    var i = t.indexOf(on);
+    if (i < 0) return false;
+    var before = t.slice(Math.max(0, i - 14), i);
+    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
+  }
