@@ -67,5 +67,29 @@ ok(redLines <= 1, 'فيه ' + redLines + ' سطر أحمر — المفروض ر
 /* ٥) الاختصار بيتعمل مرة واحدة بمحاولة واحدة لكل مكان، مش سلسلة محاولات بأسماء مختلفة */
 ok((src.match(/New-RakzaShortcut \$/g) || []).length === 1, 'عدد محاولات الاختصار مش ١ — القرار: محاولة واحدة بس');
 
+/* ٦) أي سكربت PowerShell في الشجرة لازم يكون UTF-8 بـBOM.
+   الريبو بيرفض أي .ps1 من غير BOM، والبيلد بيقف عند البوابة دي.
+   حصل فعلًا مع vision-lab/bench/bench.ps1: عدّى عندي وفشل في الريبو. */
+(function () {
+  const root = PATHS.root;                     /* جذر الشجرة: build/ و ui/ و vision-lab/ جنب بعض */
+  const found = [];
+  (function walk(dir, depth) {
+    if (depth > 4) return;
+    let items = [];
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    items.forEach(function (it) {
+      if (it.name === '.git' || it.name === 'node_modules') return;
+      const full = path.join(dir, it.name);
+      if (it.isDirectory()) walk(full, depth + 1);
+      else if (/\.ps1$/i.test(it.name)) found.push(full);
+    });
+  })(root, 0);
+  ok(found.length > 0, 'مفيش ولا سكربت PowerShell في الشجرة — الفحص مش بيفحص حاجة');
+  found.forEach(function (f) {
+    const b = fs.readFileSync(f);
+    ok(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF, 'سكربت PowerShell من غير BOM (الريبو هيرفضه): ' + path.relative(root, f));
+  });
+})();
+
 if (fail) { console.log('install.test.js: ' + fail + ' فشل من ' + (n + fail)); process.exit(1); }
 console.log('install.test.js: ' + n + ' تحقق');
