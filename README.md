@@ -3,13 +3,19 @@
 برنامج ويندوز، نافذة واحدة، خطوة ورا خطوة. بيشتغل على الجهاز لوحده: مفيش نت، مفيش تسجيل، ومفيش أي بيانات بتطلع من الجهاز.
 المكتبة اللي بيختار منها الأسئلة مبنية على مصادر مذكورة جوه البرنامج نفسه.
 
-## نزّل البرنامج
+## التثبيت — سطر واحد في PowerShell
 
-من صفحة الإصدارات: **Releases** → `راكزا ١.٠ — برنامج ويندوز` → نزّل `Rakza-Windows.zip`.
+افتح PowerShell عادي (مش أدمن) والصق السطر ده. بينزّل النسخة الحالية، بيتحقق من البصمة، ويثبّتها في `%LOCALAPPDATA%\Rakza`، ويعمل اختصار `Rakza.lnk` على الديسكتوب ويفتح البرنامج:
 
-1. فك ضغط الملف.
-2. دبل كليك على `Rakza.exe` جوه فولدر `Rakza`.
-3. خلاص. مفيش تثبيت.
+```
+$d="$env:TEMP\rakza-v1.2.39"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/v1.2.39'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
+```
+
+`v1.2.39` هي النسخة الحالية — لو نزلت أحدث، غيّرها في السطر وفي المسار.
+
+المثبّت بيعمل نسخة احتياطية من النسخة القديمة (مجلد `backup-<التاريخ>` جوه `%LOCALAPPDATA%\Rakza`) قبل ما يبدّلها، ومابيمسحش `%APPDATA%\Rakza` اللي فيها التشخيص.
+
+أو يدوي: من **Releases** نزّل `Rakza-Windows.zip`، فك الضغط، ودبل كليك على `Rakza.exe` جوه فولدر `Rakza`.
 
 أول مرة تحوّل فويس نوت، البرنامج بينزّل موديل التحويل مرة واحدة (محتاج نت في المرة دي بس). بعد كده كله أوفلاين.
 
