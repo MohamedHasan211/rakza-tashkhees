@@ -1,3 +1,76 @@
+  function traceCard(rec, R, plan) {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'تتبّع الأرقام' }),
+      el('p', { class: 'hint', text: 'كل رقم في التقرير، جنبه السؤال اللي جاله والإجابة اللي اتبنى عليها. لو الرقم افتراضي أو ناقص، مكتوب كده.' })
+    ]);
+    var rows = el('ul', { class: 'why-list' });
+    function row(text) { rows.appendChild(el('li', { text: text })); }
+    function qText(qid) {
+      var q = findQuestion(qid);
+      if (!q && Engine && Engine.BANK) q = Engine.BANK.filter(function (x) { return x.id === qid; })[0];
+      return q ? String(q.q) : String(qid);
+    }
+    function aText(qid) { var v = (rec.answers || {})[qid]; return v === undefined || v === null || v === '' ? 'مفيش إجابة' : String(v); }
+    function voiceCite(qid) {
+      var v = voiceOf(rec);
+      var q = v && v.byQuestion ? v.byQuestion[qid] : null;
+      return q && q.cite ? q.cite : null;
+    }
+
+    var fired = (R && R.fired) || [];
+    row('إشارات التحليل: ' + ar(fired.length) + (fired.length ? ' — ' + fired.map(function (f) { return f.dim; }).filter(function (d, i, a) { return a.indexOf(d) === i; }).map(dimName).join('، ') : ''));
+
+    ((R && R.verdicts) || []).forEach(function (v) {
+      row(dimName(v.dim) + ': ' + ar((v.signals || []).length) + ' إشارة — الحكم «' + (v.headline || '') + '»');
+      (v.signals || []).forEach(function (sig) {
+        (sig.evidence || []).forEach(function (e) {
+          var vc = voiceCite(e.q);
+          row('   • ' + (sig.signal || sig.id) + ' ← ' + qText(e.q) + ' ← إجابته: ' + String(e.value === undefined || e.value === null || e.value === '' ? 'مفيش إجابة' : e.value) +
+            (vc ? ' · اتقال في ' + mmss(vc.from) + ': «' + vc.text + '»' : ''));
+        });
+        if (!(sig.evidence || []).length) row('   • ' + (sig.signal || sig.id) + ' ← مفيش إجابة مسجّلة، فالإشارة مش مبنية على حاجة');
+      });
+    });
+    if (!((R && R.verdicts) || []).length) row('مفيش حكم لسه، فمفيش رقم اتبنى على إشارة.');
+
+    if (plan && plan.ctx) {
+      var ctx = plan.ctx, raw = ctx.raw || {};
+      TRACE_INPUTS.forEach(function (t) {
+        var key = t[0], qid = t[1], label = t[2];
+        var val = ctx[key];
+        var from = (raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== null && raw[key.replace('Minutes', '').replace('Weeks', '').replace('Week', '')] !== undefined)
+          ? 'من إجابته على: ' + qText(qid) + ' ← ' + aText(qid)
+          : 'افتراضي، ومفيش إجابة على: ' + qText(qid);
+        var unit = key === 'sessionMinutes' ? ' دقيقة' : (key === 'hoursWeek' ? ' ساعة' : (key === 'deadlineWeeks' ? ' أسبوع' : ''));
+        var vc2 = voiceCite(qid);
+        row(label + ': ' + (val === null || val === undefined ? 'مش محدد' : ar(val) + unit) + ' — ' + from +
+          (vc2 ? ' · اتقال في ' + mmss(vc2.from) + ': «' + vc2.text + '»' : ''));
+      });
+      row('عدد الجلسات: ' + ar((plan.sessions || []).length) + ' — من عدد المحاور اللي فيها إشارة (' + ar(((R && R.verdicts) || []).length) + ') ومدة الجلسة فوق');
+      if (plan.sources && plan.sources.follow && Object.keys(plan.sources.follow).length) {
+        var fu = plan.sources.follow;
+        var fsrc = followInputs(rec).sources || {};
+        if (fu.hours) {
+          var hs = fsrc.hours;
+          row('ساعاته في الأسبوع: ' + ar(ctx.hoursWeek) + ' — من إجابة المتابعة' + (hs ? (' (فويس ' + ar((hs.noteIdx || 0) + 1) + ' · ' + mmss(hs.from) + '): «' + hs.text + '»') : '') + '. إجابة الفورم القديمة محفوظة كدليل «قبل».');
+        }
+        if (fu.deadline) {
+          var ds = fsrc.deadline;
+          row('الموعد اللي عايز النتيجة فيه: ' + ar(ctx.deadlineWeeks) + ' أسبوع — من إجابة المتابعة' + (ds ? (' (فويس ' + ar((ds.noteIdx || 0) + 1) + ' · ' + mmss(ds.from) + '): «' + ds.text + '»') : '') + '.');
+        }
+      }
+      if (plan.sources && plan.sources.test) {
+        var tp = testPctOf(rec) || {};
+        row('ترتيب الجلسات: من الأضعف في الاختبار (' + ar(Object.keys(tp).length) + ' محور) — الاختبار مش الأساس لوحده، الفجوة والتحليل معاه.');
+      }
+      if ((ctx.missing || []).length) row('ناقص عشان الخطة تتحسب بالظبط: ' + ctx.missing.join('، '));
+      if ((plan.arithmetic || []).length) row('الحساب: ' + plan.arithmetic[0]);
+    } else {
+      row('مفيش خطة محسوبة، فمفيش أرقام وقت.');
+    }
+    card.appendChild(rows);
+    return card;
+  }
 
   function screenReport() {
     var rec = current();
