@@ -407,7 +407,14 @@ jobs:
 
             ---
 
-            نزّل Rakza-Windows.zip من Assets، فك الضغط، وشغّل Rakza.exe.
+            ## التثبيت — سطر واحد في PowerShell
+
+            ```
+            $d="$env:TEMP\rakza-${{ inputs.version }}"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/${{ inputs.version }}'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
+            ```
+
+            أو نزّل Rakza-Windows.zip من Assets، فك الضغط، وشغّل Rakza.exe.
+            المثبّت بيعمل نسخة احتياطية من النسخة القديمة قبل ما يبدّلها، ومابيمسحش `%APPDATA%\Rakza` (بيانات التشخيص).
 
             راكزا ${{ inputs.version }} — النسخة الكاملة للويندوز.
 
@@ -426,6 +433,22 @@ jobs:
             build/install.ps1
             build/اختبر-كذا.md
             build/اللي-مستحيل-أختبره.md
+
+      - name: Check the install-line URLs return 200
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # السطر اللي بنقوله لمحمد لازم يكون شغال. أي URL فيه مش 200 = البيلد يفشل بدل ما السطر يوصل مكسور.
+          $v = "$env:INPUT_VERSION".Trim()
+          $b = "https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/$v"
+          foreach ($n in @('Rakza-Windows.zip', 'Rakza-Windows.zip.sha256', 'install.ps1')) {
+            $code = 0
+            try { $code = (Invoke-WebRequest -Uri "$b/$n" -Method Head -UseBasicParsing -MaximumRedirection 5).StatusCode } catch { $code = [int]$_.Exception.Response.StatusCode }
+            Write-Host "$b/$n -> HTTP $code"
+            if ($code -ne 200) { throw "The install line is broken: $b/$n returned HTTP $code" }
+          }
+          Write-Host 'The install line is intact: all three URLs return 200.'
 
       - name: Test the installer from the new release
         shell: pwsh
