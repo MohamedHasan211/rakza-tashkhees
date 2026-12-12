@@ -531,36 +531,111 @@ function parseSrtSegments(file) {
   return out;
 }
 
+/* مكان الموديل: بنشوف مكانين — اللي في الإعدادات/بيانات البرنامج، والمجلد اللي
+   التنصيبات القديمة كانت بتنزّل فيه (Rakza\\Rakza\\models). سبب الوجود: الموديل كان
+   بيتنزّل في مجلد، والبرنامج بيدوّر في مجلد تاني، فالسطر بيقول «مش متنزّل» والملف موجود.
+   بنرجّع الملف اللي لقيناه وأول مسار دوّرنا فيه، عشان الشاشة تقول الحقيقة. */
+function modelSearchDirs() {
+  const out = [];
+  const push = function (d) { if (d && out.indexOf(d) < 0) out.push(d); };
+  push(modelsDir());
+  try { push(path.join(USER_DIR, 'models')); } catch (e) {}
+  try { push(path.join(USER_DIR, 'Rakza', 'models')); } catch (e) {}
+  try { push(path.join(app.getPath('appData'), 'Rakza', 'models')); } catch (e) {}
+  try { push(path.join(app.getPath('appData'), 'Rakza', 'Rakza', 'models')); } catch (e) {}
+  try { push(path.join(app.getPath('userData'), 'Rakza', 'models')); } catch (e) {}
+  try { push(path.join(__dirname, 'models')); } catch (e) {}
+  return out;
+}
+function resolveModelFile(key) {
+  const file = (MODELS[key] || MODELS.medium).file;
+  const dirs = modelSearchDirs();
+  for (let i = 0; i < dirs.length; i++) {
+    const p = path.join(dirs[i], file);
+    try { if (fs.statSync(p).isFile() && fs.statSync(p).size > 0) return { path: p, dir: dirs[i], searched: dirs }; } catch (e) {}
+  }
+  return { path: path.join(dirs[0] || MODELS_DIR, file), dir: dirs[0] || MODELS_DIR, searched: dirs, missing: true };
+}
+
+/* فحص الـWAV: رأس RIFF/WAVE وطول الصوت من الهيدر.
+   السبب: الملف كان بيتحفظ باسم .wav مهما كان أصله، والمحرك بيرفض أي حاجة مش WAV
+   وبيطلع «ما رجعش نص» من غير سبب. */
+function wavInfo(file) {
+  let bytes = 0;
+  try { bytes = fs.statSync(file).size; } catch (e) { return { bytes: 0, ok: false, why: 'الملف مش موجود' }; }
+  let buf = Buffer.alloc(0);
+  try { buf = fs.readFileSync(file); } catch (e) { return { bytes: bytes, ok: false, why: 'مش قادر أقرا الملف' }; }
+  const riff = buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE';
+  if (!riff) return { bytes: bytes, ok: false, sec: 0, peak: 0, why: 'الملف مش WAV (أول ٤ بايت: ' + buf.toString('ascii', 0, 4).replace(/[^\x20-\x7e]/g, '.') + ')' };
+  /* بنمشي على الـchunks: الهيدر مش دايمًا ٤٤ بايت — ffmpeg بيحط LIST قبله،
+     والقراءة من ٤٤ كانت بتقرا ميتاداتا وتطلع مستوى صوت وهمي. */
+  let off = 12, fmt = null, dataOff = -1, dataLen = 0;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const sz = buf.readUInt32LE(off + 4);
+    const body = off + 8;
+    if (id === 'fmt ' && body + 16 <= buf.length) {
+      fmt = { channels: buf.readUInt16LE(body + 2), rate: buf.readUInt32LE(body + 4), bits: buf.readUInt16LE(body + 14) };
+    } else if (id === 'data') {
+      dataOff = body; dataLen = Math.min(sz, Math.max(0, buf.length - body)); break;
+    }
+    off = body + sz + (sz % 2);
+  }
+  if (!fmt || dataOff < 0) return { bytes: bytes, ok: false, sec: 0, peak: 0, why: 'الـWAV ناقص (مفيش fmt أو data)' };
+  const perSec = Math.max(1, fmt.rate * fmt.channels * (fmt.bits / 8));
+  const sec = Math.round((dataLen / perSec) * 10) / 10;
+  let peak = 0;
+  const step = fmt.bits === 16 ? 2 : 0;
+  if (step) {
+    for (let i = dataOff; i + 1 < dataOff + dataLen; i += step) {
+      const v = Math.abs(buf.readInt16LE(i));
+      if (v > peak) peak = v;
+    }
+  }
+  return { bytes: bytes, ok: true, sec: sec, peak: peak, rate: fmt.rate, channels: fmt.channels, bits: fmt.bits, why: '' };
+}
+
 function whisperRun(evt, opts, key) {
-  const wav = opts && opts.wavPath;
   const sender = evt.sender;
-  if (!wav || !fs.existsSync(wav)) return Promise.resolve({ ok: false, error: 'مفيش ملف صوت' });
+  const wav = opts && opts.wavPath;
   const bin = whisperBinary();
-  if (!fs.existsSync(bin)) return Promise.resolve({ ok: false, error: 'محرك التحويل مش موجود: ' + bin });
-  const mpath = modelPath(key);
-  if (!fs.existsSync(mpath)) return Promise.resolve({ ok: false, error: 'موديل التحويل مش متنزّل' });
+  const model = resolveModelFile(key);
+  const diag = {
+    engine: bin,
+    engineExists: fs.existsSync(bin),
+    modelPath: model.path,
+    modelExists: !model.missing,
+    modelBytes: (function () { try { return fs.statSync(model.path).size; } catch (e) { return 0; } })(),
+    modelExpected: Number((MODELS[key] || {}).bytes || 0),
+    searchedDirs: model.searched,
+    wavPath: wav || '',
+    wavBytes: 0, audioSec: 0, wavOk: false, exitCode: null, stderrTail: [], sourceName: (opts && opts.sourceName) || ''
+  };
+  function fail(reasonAr, extra) {
+    log('transcribe failed: ' + reasonAr + ' | engine=' + diag.engine + ' | model=' + diag.modelPath + ' | wav=' + diag.wavPath + ' ' + diag.wavBytes + 'B ' + diag.audioSec + 's');
+    return Promise.resolve(Object.assign({ ok: false, reasonAr: reasonAr, error: reasonAr, diag: diag }, extra || {}));
+  }
+  if (!wav || !fs.existsSync(wav)) return fail('مفيش ملف صوت وصل للمحرك — الرفع مامشيش لآخره.');
+  const info = wavInfo(wav);
+  diag.wavBytes = info.bytes; diag.audioSec = info.sec || 0; diag.wavOk = info.ok; diag.peak = info.peak || 0;
+  if (!info.ok) return fail('الصوت اللي وصل مش WAV (' + info.why + ') — المحرك مايقراهوش.');
+  if (info.sec < 0.6) return fail('التسجيل فاضي أو أقصر من ثانية (' + info.sec + ' ثانية). سجّل تاني واتكلم.');
+  /* تسجيل سايل: الميكروفون مفتوح ومفيش كلام. من غير الفحص ده whisper بيخترع جملة. */
+  if (info.peak < 60) return fail('التسجيل فاضي — مفيش صوت مسجّل (' + info.sec + ' ثانية بمستوى صوت ' + info.peak + ' من ٣٢٧٦٧).');
+  if (!diag.engineExists) return fail('محرك التحويل مش موجود في المسار اللي البرنامج بيدوّر فيه.');
+  if (model.missing) return fail('موديل التحويل مش موجود في أي مكان دوّرنا فيه.');
 
   const outBase = wav.replace(/\.wav$/i, '');
-  /* عدد الخيوط: بنستخدم كل أنوية الجهاز (بحد أقصى ٨) بدل الافتراضي ٤ بتاع whisper.cpp.
-     على لابتوب ٤ أنوية / ٨ خيوط ده بيقلل الوقت لحوالي النص. */
   const cores = (os.cpus() || []).length || 4;
   const nThreads = Math.max(1, Math.min(8, cores));
-  /* -otxt للنص الكامل، و -oj و -osrt للمقاطع الموقوتة (كل رقم لازم يبقى جنبه توقيته والجملة اللي اتقالت) */
-  /* اللغة مثبتة، مش auto: على التسجيلات القصيرة الموديل بيخمّن اللغة وبيطلع كلام بلغة تانية */
   const lang = String((opts && opts.lang) || settings().whisperLang || 'ar');
-  /* الحرارة مثبتة على صفر والـfallback مقفول:
-     -tp 0 لوحدها مش كفاية، لأن -tpi 0.20 بيرفع الحرارة ويعيد لما الترميز يبقى مش واثق،
-     وساعتها نفس الصوت بيطلّع نص مختلف بين تشغيلين. -nf بيقفل الـfallback خلاص. */
-  const args = ['-m', mpath, '-f', wav, '-l', lang, '-t', String(nThreads),
-    '-tp', '0', '-nf',
-    '-otxt', '-oj', '-osrt', '-of', outBase, '-nt', '--no-prints'];
-  /* initial prompt: نص السؤال المتوقع + كلمات المجال — بيرفع دقة اللهجة من غير موديل أكبر، ومش بيغيّر كلام العميل */
+  /* من غير --no-prints: إخفاء طبعات المحرك خلّى أي فشل يطلع «ما رجعش نص» من غير سبب.
+     الرسائل دي هي اللي بتوصل للشاشة دلوقتي. */
+  const args = ['-m', model.path, '-f', wav, '-l', lang, '-t', String(nThreads),
+    '-tp', '0', '-nf', '-otxt', '-oj', '-osrt', '-of', outBase, '-nt'];
   if (opts && opts.prompt) args.push('--prompt', String(opts.prompt).slice(0, 400));
   const startedAt = Date.now();
-  /* طول الصوت: الملف WAV ١٦ كيلو هرتز، قناة واحدة، ١٦ بت = ٣٢٠٠٠ بايت في الثانية */
-  let audioSec = 0;
-  try { audioSec = Math.max(1, Math.round((fs.statSync(wav).size - 44) / 32000)); } catch (e) {}
-  log('transcribe: model=' + key + ' threads=' + nThreads + ' of ' + cores + ' cores, audio=' + audioSec + 's');
+  log('transcribe: model=' + key + ' at ' + model.path + ' (' + diag.modelBytes + 'B), threads=' + nThreads + ' of ' + cores + ', audio=' + info.sec + 's ' + info.bytes + 'B');
 
   return new Promise(function (resolve) {
     let stderr = '';
@@ -568,7 +643,7 @@ function whisperRun(evt, opts, key) {
     try {
       child = spawn(bin, args, { cwd: path.dirname(bin), windowsHide: true });
     } catch (e) {
-      return resolve({ ok: false, error: String(e && e.message || e) });
+      return fail('المحرك ماقدرش يشتغل: ' + String(e && e.message || e));
     }
     const timer = setInterval(function () {
       const m = stderr.match(/progress\s*=\s*(\d+)%/g);
@@ -582,36 +657,40 @@ function whisperRun(evt, opts, key) {
     child.stdout.on('data', function () {});
     child.on('error', function (e) {
       clearInterval(timer);
-      resolve({ ok: false, error: String(e && e.message || e) });
+      fail('المحرك ماقدرش يشتغل: ' + String(e && e.message || e)).then(resolve);
     });
     child.on('close', function (code) {
       clearInterval(timer);
+      diag.exitCode = code;
+      diag.stderrTail = stderr.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(-8);
       const txt = outBase + '.txt';
       let text = '';
       try { text = fs.readFileSync(txt, 'utf8'); } catch (e) {}
-      if (!text) {
-        const err = (stderr.split('\n').filter(function (l) { return l.trim(); }).slice(-3).join(' ') || ('exit ' + code)).slice(0, 400);
-        return resolve({ ok: false, error: err });
+      const clean = String(text || '').replace(/\[[^\]]*\]/g, '').trim();
+      if (!clean) {
+        try { fs.unlinkSync(wav); } catch (e) {}
+        if (code !== 0) return fail('المحرك وقف بكود ' + code + '. آخر اللي طبعه فوق.', { stopped: 'engine' }).then(resolve);
+        return fail('المحرك اشتغل على التسجيل ورجع فاضي — مفيش كلام مفهوم فيه (' + diag.audioSec + ' ثانية).', { stopped: 'silence' }).then(resolve);
       }
       const ms = Date.now() - startedAt;
-      const langCheck = looksLike(text, lang);
+      const langCheck = looksLike(clean, lang);
       if (!langCheck.ok) {
         log('transcribe rejected: lang=' + lang + ' ratio=' + langCheck.script.ratio.toFixed(2) + ' letters=' + langCheck.script.letters);
         try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
-        return resolve({ ok: false, error: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني', rejected: 'language',
-          script: langCheck.script, lang: lang, ms: ms, audioSec: audioSec });
+        return resolve({ ok: false, stopped: 'language', reasonAr: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني',
+          error: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني', rejected: 'language',
+          script: langCheck.script, lang: lang, ms: ms, audioSec: diag.audioSec, diag: diag });
       }
       let segs = parseJsonSegments(outBase + '.json');
       if (!segs.length) segs = parseSrtSegments(outBase + '.srt');
-      log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + audioSec + 's audio (x' + (ms / 1000 / Math.max(1, audioSec)).toFixed(2) + '), segments=' + segs.length);
-      /* اللي اشتغل فعلاً: اسم الملف ومقاسه، ومقارنته بالمقاس المسجل للموديل ده.
-         لو الملف في المكان مش بالمقاس المسجل، بنقولها صريح بدل ما نقول اسم الموديل بس. */
-      let ranFile = '', ranBytes = 0, expectBytes = Number((MODELS[key] || {}).bytes || 0);
-      try { ranFile = require('path').basename(mpath); ranBytes = fs.statSync(mpath).size; } catch (e) {}
-      resolve({ ok: true, text: text.trim(), segs: segs, ms: ms, audioSec: audioSec, threads: nThreads, model: key,
-        modelFile: ranFile, modelBytes: ranBytes, expectedBytes: expectBytes, sizeMismatch: !!(expectBytes && ranBytes !== expectBytes),
-        promptUsed: (opts && opts.prompt) ? String(opts.prompt).slice(0, 400) : '' });
+      log('transcribe done: ' + (ms / 1000).toFixed(1) + 's for ' + diag.audioSec + 's audio, segments=' + segs.length);
+      const ranBytes = diag.modelBytes;
+      const expectBytes = diag.modelExpected;
       try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
+      resolve({ ok: true, text: clean, segs: segs, ms: ms, audioSec: diag.audioSec, threads: nThreads, model: key,
+        modelFile: path.basename(model.path), modelPath: model.path, modelBytes: ranBytes, expectedBytes: expectBytes,
+        sizeMismatch: !!(expectBytes && ranBytes !== expectBytes),
+        promptUsed: (opts && opts.prompt) ? String(opts.prompt).slice(0, 400) : '', diag: diag });
     });
   });
 }
@@ -629,10 +708,13 @@ ipcMain.handle('whisper:transcribe', function (evt, opts) {
       r.model = key;
       return r;
     }
-    s.modelProblem = { model: key, reason: String((r && r.error) || 'التحويل فشل'), at: new Date().toISOString() };
+    const why = String((r && (r.reasonAr || r.error)) || 'التحويل فشل');
+    s.modelProblem = { model: key, reason: why, at: new Date().toISOString() };
     writeJson(SETTINGS_FILE, s);
-    return Object.assign({}, r, { ok: false, stopped: true, model: key,
-      error: 'الموديل «' + ((MODELS[key] || {}).label || key) + '» مش شغال على الجهاز ده، فمفيش تحويل. ' + String((r && r.error) || '') });
+    /* السبب الحقيقي بيفضل زي ما هو في reasonAr — الشاشة بتعرضه مع اللي اتجرّب.
+       اسم الموديل لوحده مش سبب، وكان بيغطي على السبب اللي جاي من المحرك. */
+    return Object.assign({}, r, { ok: false, stopped: true, stoppedAt: (r && r.stopped) || 'transcribe', model: key,
+      reasonAr: why, error: why });
   });
 });
 
@@ -1534,4 +1616,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+       }
