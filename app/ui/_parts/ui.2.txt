@@ -377,7 +377,7 @@
       ((R && R.verdicts) || []).forEach(function (v) { m[v.dim] = v; });
       return m;
     }
-    var m1 = byDim(A.one.R), m2 = byDim(A.two.R), m3 = byDim(A.three.R);
+    var m1 = byDim(A.one.R), m2 = byDim(A.two.R);
     function whyFor(dim) {
       var ap = ((A.two.follow && A.two.follow.applied) || []).filter(function (a) { return a.dim === dim; });
       if (!ap.length) return '';
@@ -393,17 +393,13 @@
     Object.keys(m1).forEach(function (dim) {
       if (!m2[dim]) out.push({ kind: 'gone', dim: dim, from: m1[dim].headline, why: whyFor(dim) });
     });
-    Object.keys(m3).forEach(function (dim) {
-      if (!m2[dim]) { out.push({ kind: 'new3', dim: dim, to: m3[dim].headline, why: 'من الاختبار' }); return; }
-      if (String(m2[dim].headline) !== String(m3[dim].headline)) out.push({ kind: 'changed3', dim: dim, from: m2[dim].headline, to: m3[dim].headline, why: 'من الاختبار' });
-    });
     return out;
   }
 
   function analysesCard(rec, A) {
     var card = el('div', { class: 'card', 'data-no-i18n': '1' });
     card.appendChild(el('h2', { text: 'التحليل ومدخلاته' }));
-    card.appendChild(el('p', { class: 'hint', text: 'نفس المحرك في كل مرة، والفرق في المدخلات. التحليل ٣ هو التحليل ٢ بعد ما تتسجل نتيجة الاختبار — الأحكام زي ما هي، والاختبار بيتحفظ كقياس.' }));
+    card.appendChild(el('p', { class: 'hint', text: 'نفس المحرك في التحليلين، والفرق في المدخلات: التحليل الأول من الفورم، والتاني بيضيف إجابات المتابعة. نتيجة الاختبار بتتحفظ كقياس جنبهم، ومابتغيّرش حكم.' }));
     var list = el('ul', { class: 'why-list' });
     [A.one, A.two].forEach(function (x) {
       var parts = ['الفورم'];
@@ -432,19 +428,18 @@
         if (d.kind === 'changed') line = 'اتغيّر «' + dimName(d.dim) + '»: ' + d.from + ' ← ' + d.to;
         else if (d.kind === 'new') line = 'ظهر حكم جديد في «' + dimName(d.dim) + '»: ' + d.to;
         else if (d.kind === 'gone') line = 'اتشال حكم «' + dimName(d.dim) + '»: ' + d.from;
-        else if (d.kind === 'changed3') line = 'الاختبار غيّر «' + dimName(d.dim) + '»: ' + d.from + ' ← ' + d.to;
         else line = 'ظهر حكم في «' + dimName(d.dim) + '»: ' + d.to;
         dl.appendChild(el('li', { text: line + (d.why ? ' — ' + d.why : '') }));
       });
       card.appendChild(el('h3', { class: 'rv-h3', text: 'فحص الاتساق بين التحليلات' }));
       card.appendChild(dl);
     } else if (A.one && A.two) {
-      card.appendChild(el('p', { class: 'hint', text: 'فحص الاتساق: مفيش حكم اتغيّر بين التحليلات التلاتة.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'فحص الاتساق: مفيش حكم اتغيّر بين التحليل الأول والتحليل التاني.' }));
     }
     if (A.three && A.three.test) {
       card.appendChild(el('p', { class: 'hint', text: 'الاختبار: ' + ar(A.three.test.correct) + ' من ' + ar(A.three.test.total) + ' · ' + ar(A.three.test.pct) + '٪ — محفوظ كقياس، ومابيغيّرش الأحكام.' }));
     } else {
-      card.appendChild(el('p', { class: 'hint', text: 'لسه مفيش نتيجة اختبار، فمفيش تحليل ٣.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'لسه مفيش نتيجة اختبار مسجلة.' }));
     }
     return card;
   }
