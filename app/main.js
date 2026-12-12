@@ -1448,6 +1448,16 @@ if (!gotLock) {
   } catch (e) { log('pipeline unavailable: ' + String(e && e.message || e)); modPipeline = null; }
   const modOff = { ok: false, why: 'خط التعديل مش متاح في النسخة دي' };
 
+  /* المصادر: قراءة بس لمحمد — مفيش إدخال ولا زرار */
+  ipcMain.handle('marsad:sources', function () {
+    try {
+      const { createSources } = require('./marsad/sources');
+      const src = createSources({ root: path.join(USER_DIR, 'marsad-data', 'rakza') });
+      const d = src.list();
+      return { ok: true, sources: d.sources || [], requests: d.requests || [] };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
   ipcMain.handle('marsad:mod-state', function () {
     if (!modPipeline) return modOff;
     const st = modPipeline.state();
