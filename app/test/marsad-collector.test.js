@@ -65,7 +65,8 @@ function runCollector(env, url, destDir) {
 
 {
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'col-'));
-  const noYtdlp = runCollector({ MARSAD_YTDLP: '', MARSAD_BIN_DIR: '/data/marsad/bin' }, 'https://example.com/v', dest);
+  /* PATH فاضي ومفيش مجلد باكدج: عشان الأداة تبقى غايبة فعلاً على أي جهاز */
+  const noYtdlp = runCollector({ MARSAD_YTDLP: '', MARSAD_BIN_DIR: '/data/marsad/bin', PATH: '/nonexistent', RAKZA_RESOURCES: '/nonexistent' }, 'https://example.com/v', dest);
   ok(noYtdlp.ok === false, 'الجامع نجح من غير yt-dlp');
   ok(/yt-dlp/.test(noYtdlp.msg), 'رسالة غياب yt-dlp مابتسمّيهاش: ' + noYtdlp.msg);
   ok(arabic(noYtdlp.msg), 'رسالة غياب yt-dlp مش عربي');
