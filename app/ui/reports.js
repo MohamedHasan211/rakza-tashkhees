@@ -16,8 +16,13 @@ window.RakzaReports = (function () {
     clientName: true,
     date: true,
     goal: true,          /* الهدف اللي هو نفسه كتبه في الفورم */
-    competencies: ['name', 'level', 'quote', 'question'],   /* اسم الكفاءة، مستواه، السؤال اللي اتسأله، وجملة من كلامه */
-    plan: ['sessions', 'minutes', 'weeks', 'startNote', 'practiceShare'],
+    competencies: ['name', 'level', 'quote', 'question'],
+    /* كل محور اتقاس بياخد سطره، والمحاور اللي مااتقاستش بتظهر «مش مقاس» */
+    axes: ['name', 'question', 'quote', 'meaning', 'evidenceCount'],
+    notMeasured: ['name', 'why'],
+    measured: ['count', 'total'],
+    plan: ['sessions', 'minutes', 'weeks', 'startNote', 'practiceShare', 'covers', 'uncovered'],
+    covers: ['n', 'competency', 'axis', 'measure'],
     homework: true,
     signature: true
   };
@@ -148,20 +153,111 @@ window.RakzaReports = (function () {
   function buildClient(rec, R, plan, opts) {
     opts = opts || {};
     var answers = rec.answers || {};
-    /* في تقرير العميل بنقول اللي اتقاس والجملة اللي بنى عليها، ومش بندّي مستوى
-       قبل ما الاختبار المخصص يتحسب: الثقة في الدليل مش مستوى العميل. */
-    var comps = [];
-    var seen = {};
-    (R && R.verdicts || []).forEach(function (v) {
-      if (seen[v.dim]) return;
-      seen[v.dim] = true;
+    /* كل محور اتقاس بياخد سطره: مفيش حذف ومفيش «أول دليل وبس».
+       وكل جملة هنا لازم تكون متتبَّعة لإجابة العميل أو لنص القاعدة اللي طلعت منها. */
+    /* إجابة العميل زي ما تتقال: المقياس رقم من ٥ بيتكتب «٢ من ٥» مش «2» */
+    function answerText(v) {
+      if (typeof v === 'number') return arNum(v) + ' من ٥';
+      return String(v === undefined || v === null ? '' : v);
+    }
+    var axes = (R && R.verdicts || []).map(function (v) {
       var ev = (v.evidence || [])[0];
-      comps.push({
-        name: v.name,
+      return {
+        name: v.name || dimAr(v.dim),
         question: ev ? qText(ev.q) : '',
-        quote: ev ? String(ev.value) : ''
-      });
+        quote: ev ? answerText(ev.value) : '',
+        meaning: v.headline || '',
+        evidenceCount: (v.evidence || []).length
+      };
     });
+    var seenDims = {};
+    (R && R.verdicts || []).forEach(function (v) { seenDims[v.dim] = true; });
+
+    /* أسئلة كل محور: من الفورم اللي اتعرض عليه فعلًا لو معانا، وإلا من بنك الأسئلة.
+       الفرق مهم: «الفورم ماسألش» مشكلة عندنا، و«جاوبت والإجابة مش كفاية» مشكلة في المحور. */
+    /* أسئلة البنك هي اللي شايلة المحور؛ أسئلة الفورم مش شايلة dim، فبناخده من البنك بالـid */
+    function bankDim(qid) {
+      var E = window.RakzaEngine;
+      if (!E || !E.BANK) return '';
+      for (var i = 0; i < E.BANK.length; i++) if (E.BANK[i].id === qid) return E.BANK[i].dim || '';
+      return '';
+    }
+    var askedDims = null;
+    if (opts.template && opts.template.sections) {
+      askedDims = {};
+      opts.template.sections.forEach(function (sec) {
+        (sec.questions || []).forEach(function (q) {
+          var d = q && q.id ? bankDim(q.id) : '';
+          if (d) askedDims[d] = true;
+        });
+      });
+    }
+    function questionsForDim(dim) {
+      var out = [], seen = {};
+      if (opts.template && opts.template.sections) {
+        opts.template.sections.forEach(function (sec) {
+          (sec.questions || []).forEach(function (q) {
+            if (q && q.id && !seen[q.id] && bankDim(q.id) === dim) { seen[q.id] = 1; out.push(q.id); }
+          });
+        });
+      }
+      if (!out.length) {
+        var E = window.RakzaEngine;
+        if (E && E.BANK) E.BANK.forEach(function (b) { if (b.dim === dim && b.id && !seen[b.id]) { seen[b.id] = 1; out.push(b.id); } });
+      }
+      return out;
+    }
+    function answeredVal(qid) {
+      var v = answers[qid];
+      if (v === undefined || v === null) return '';
+      if (Array.isArray(v)) return v.join('، ');
+      return String(v).trim();
+    }
+    /* سبب «مش مقاس» لكل محور: بالسؤال اللي اتسأل، أو إن الفورم ماسألش أصلًا */
+    function whyNotMeasured(dim) {
+      if (askedDims && !askedDims[dim]) {
+        return 'الفورم ماسألش على المحور ده أصلًا — النقص عندنا إحنا، مش عندك';
+      }
+      var qs = questionsForDim(dim);
+      var answeredQs = qs.filter(function (id) { return answeredVal(id); });
+      if (!qs.length || !answeredQs.length) {
+        var q0 = qs[0] ? qText(qs[0]) : '';
+        return q0 ? ('مفيش إجابة على سؤالك: «' + q0 + '»') : 'مفيش إجابة كافية على المحور ده';
+      }
+      var q1 = answeredQs[0];
+      return 'جاوبت على «' + qText(q1) + '» بـ«' + answeredVal(q1) + '» — والإجابة دي مش كفاية لحكم على المحور ده';
+    }
+
+    /* المحاور اللي مااتقاستش: تتكتب «مش مقاس» في نفس المكان، مش تتشال */
+    var notMeasured = Object.keys(DIM_AR).filter(function (d) { return !seenDims[d]; }).map(function (d) {
+      return { name: DIM_AR[d], why: whyNotMeasured(d) };
+    });
+    var measuredByDim = {};
+    (R && R.verdicts || []).forEach(function (v) {
+      var ev = (v.evidence || [])[0];
+      measuredByDim[v.dim] = { quote: ev ? answerText(ev.value) : '', question: ev ? qText(ev.q) : '' };
+    });
+    var total = axes.length + notMeasured.length;
+    /* الخطة ممكن تطلع أقصر من عدد المحاور المقاسة: بنقول أنهي محور مقاس ومش داخل جلسة،
+       بدل ما الصفحة تسيب القارئ يفهم إن كل حاجة اتغطت. */
+    var covers = plan ? plan.sessions.map(function (s) {
+      var axis = s.dim === 'retest' ? 'كل المحاور' : (s.dim && DIM_AR[s.dim] ? DIM_AR[s.dim] : '');
+      var m = measuredByDim[s.dim];
+      var measure = m
+        ? ('مبني على اللي اتقاس فوق: «' + m.quote + '»')
+        : ((s.measure && s.measure.label) || '');
+      return { n: s.n, competency: s.competency, axis: axis, measure: measure, coversAll: s.dim === 'retest' };
+    }) : [];
+    /* جلسة إعادة الاختبار بتقيس كل المحاور، فأي محور مش في جلسة مرقّمة بيبقى متقاس فيها.
+       مفيش سطر «محور مش داخل الخطة» في تقرير عميل: يا إما الجلسة دي بتغطيه (وده الصح)،
+       يا إما الخطة فعلاً ناقصة — وساعتها الحل مش سطر في ورقة العميل. */
+    var coveredNames = {};
+    var hasAll = false;
+    covers.forEach(function (c) {
+      if (c.coversAll) hasAll = true;
+      else if (c.axis) coveredNames[c.axis] = true;
+    });
+    var uncovered = hasAll ? [] : axes.filter(function (a) { return !coveredNames[a.name]; }).map(function (a) { return a.name; });
     return {
       kind: 'client',
       version: VERSION,
@@ -169,13 +265,17 @@ window.RakzaReports = (function () {
       clientName: rec.name || '',
       date: (opts.at || new Date().toISOString()).slice(0, 10),
       goal: answers.q_goal || '',
-      competencies: comps,
+      axes: axes,
+      notMeasured: notMeasured,
+      measured: { count: axes.length, total: total },
       plan: plan ? {
         sessions: plan.sessions.length,
         minutes: plan.split.minutes,
         weeks: plan.weeksNeeded,
         practiceShare: plan.split.practiceShare,
-        startNote: opts.startNote || 'المواعيد بتتحدد معاك'
+        startNote: opts.startNote || 'المواعيد بتتحدد معاك',
+        covers: covers,
+        uncovered: uncovered
       } : null,
       homework: plan ? plan.sessions.slice(0, -1).map(function (s) { return { competency: s.competency, task: s.homework, from: s.fromBook ? s.source : '' }; }) : [],
       signature: opts.signature || ''
@@ -368,15 +468,26 @@ window.RakzaReports = (function () {
     out.push('');
     if (rep.goal) out.push('الهدف اللي كتبته: ' + rep.goal);
     out.push('');
-    out.push('اللي اتقاس (من إجاباتك):');
-    rep.competencies.forEach(function (c) {
-      out.push('• ' + c.name + (c.question ? '\n   سؤالك: ' + c.question : '') + (c.quote ? '\n   إجابتك: ' + c.quote : ''));
+    out.push('اللي اتقاس: ' + fmt('n', rep.measured.count) + ' من ' + fmt('n', rep.measured.total) + ' محاور');
+    (rep.axes || []).forEach(function (c) {
+      out.push('• ' + c.name);
+      if (c.question) out.push('   سؤالك: ' + c.question);
+      if (c.quote) out.push('   إجابتك: ' + c.quote);
+      if (c.meaning) out.push('   يعني إيه: ' + c.meaning);
     });
+    if (rep.notMeasured && rep.notMeasured.length) {
+      out.push('');
+      out.push('محاور مش مقاسة (مش مقاس):');
+      rep.notMeasured.forEach(function (x) { out.push('• ' + x.name + ' — ' + x.why); });
+    }
     if (rep.plan) {
       out.push('');
       out.push('الخطة: ' + fmt('sess', rep.plan.sessions) + ' × ' + fmt('n', rep.plan.minutes) + ' دقيقة' +
         (rep.plan.weeks ? ' على ' + fmt('weeks', rep.plan.weeks) : '') + '.');
       out.push('التمرين على شغلك الحقيقي ' + fmt('n', rep.plan.practiceShare) + '٪ من كل جلسة.');
+      (rep.plan.covers || []).forEach(function (s) {
+        out.push('• جلسة ' + fmt('n', s.n) + ': ' + s.competency + (s.axis ? ' — محور: ' + s.axis : '') + (s.measure ? ' (' + s.measure + ')' : ''));
+      });
       out.push(rep.plan.startNote + '.');
     }
     if (rep.homework && rep.homework.length) {
@@ -387,7 +498,6 @@ window.RakzaReports = (function () {
     out.push('');
     if (rep.signature) out.push(rep.signature);
     var txt = out.join('\n');
-    /* نص بيروح للعميل: بيعدّي على نقطة العبور قبل ما يرجع */
     if (window.RakzaCrossing) {
       var gate = window.RakzaCrossing.cross('client-report-text', txt);
       if (!gate.ok) { clientText.lastBlock = gate; return ''; }
@@ -424,17 +534,34 @@ window.RakzaReports = (function () {
     if (rep.goal) body.push('<section><h2>الهدف</h2><p>' + esc(rep.goal) + '</p></section>');
 
     if (isClient) {
-      body.push('<section><h2>اللي اتقاس (من إجاباتك)</h2><ul>');
-      (rep.competencies || []).forEach(function (c) {
+      body.push('<section><h2>اللي اتقاس: ' + esc(fmt('n', rep.measured.count)) + ' من ' + esc(fmt('n', rep.measured.total)) + ' محاور</h2><ul>');
+      (rep.axes || []).forEach(function (c) {
         body.push('<li><b>' + esc(c.name) + '</b>' +
           (c.question ? '<br><span class="q">سؤالك: ' + esc(c.question) + '</span>' : '') +
-          (c.quote ? '<br><span class="a">إجابتك: ' + esc(c.quote) + '</span>' : '') + '</li>');
+          (c.quote ? '<br><span class="a">إجابتك: ' + esc(c.quote) + '</span>' : '') +
+          (c.meaning ? '<br><span class="m">يعني إيه: ' + esc(c.meaning) + '</span>' : '') + '</li>');
       });
-      body.push('</ul></section>');
+      body.push('</ul>');
+      if (rep.notMeasured && rep.notMeasured.length) {
+        body.push('<h3>محاور مش مقاسة (مش مقاس)</h3><ul>');
+        rep.notMeasured.forEach(function (x) { body.push('<li>' + esc(x.name) + ' — ' + esc(x.why) + '</li>'); });
+        body.push('</ul>');
+      }
+      body.push('</section>');
       if (rep.plan) {
         body.push('<section><h2>الخطة</h2><p>' + esc(fmt('sess', rep.plan.sessions)) + ' × ' + esc(fmt('n', rep.plan.minutes)) + ' دقيقة' +
           (rep.plan.weeks ? ' على ' + esc(fmt('weeks', rep.plan.weeks)) : '') + '. التمرين على شغلك الحقيقي ' +
-          esc(fmt('n', rep.plan.practiceShare)) + '٪ من كل جلسة. ' + esc(rep.plan.startNote) + '.</p></section>');
+          esc(fmt('n', rep.plan.practiceShare)) + '٪ من كل جلسة. ' + esc(rep.plan.startNote) + '.</p>');
+        if (rep.plan.covers && rep.plan.covers.length) {
+          body.push('<ul>');
+          rep.plan.covers.forEach(function (x) {
+            body.push('<li>جلسة ' + esc(fmt('n', x.n)) + ': ' + esc(x.competency) +
+              (x.axis ? ' — محور: ' + esc(x.axis) : '') +
+              (x.measure ? ' <span class="cite">(' + esc(x.measure) + ')</span>' : '') + '</li>');
+          });
+          body.push('</ul>');
+        }
+        body.push('</section>');
       }
       if (rep.homework && rep.homework.length) {
         body.push('<section><h2>الواجب بعد كل جلسة</h2><ul>');
@@ -481,22 +608,22 @@ window.RakzaReports = (function () {
     /* نفس متغيّرات الثيم: مفيش لون مكتوب هنا */
     var TB = (typeof window !== 'undefined' && window.RakzaTheme && window.RakzaTheme.rootBlock) ? window.RakzaTheme.rootBlock() : '';
     var css = [
-      '@page { size: A4; margin: 14mm 12mm 16mm 12mm; }',
-      'body { font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; direction: rtl; color: var(--ink); font-size: 11.5pt; line-height: 1.7; }',
+      '@page { size: A4; margin: 14mm 12mm 20mm 12mm; }',
+      'body { font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; direction: rtl; color: var(--ink); font-size: 11pt; line-height: 1.55; }',
       '.brand { display: flex; gap: 10px; align-items: center; border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin-bottom: 12px; }',
       '.mark { width: 34px; height: 34px; border-radius: 8px; background: var(--accent); color: var(--on-accent); text-align: center; line-height: 34px; font-weight: 700; font-size: 18px; }',
       '.bn { font-weight: 700; font-size: 14pt; } .bs { font-size: 10pt; color: var(--muted); }',
-      '.meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 10.5pt; color: var(--ink-soft); border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 14px; }',
-      'h2 { font-size: 12.5pt; margin: 16px 0 6px; color: var(--accent); }',
+      '.meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 10.5pt; color: var(--ink-soft); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 10px; }',
+      'h2 { font-size: 12pt; margin: 12px 0 4px; color: var(--accent); break-after: avoid; }',
       'h3 { font-size: 11.5pt; margin: 12px 0 4px; }',
-      'ul { padding-inline-start: 18px; margin: 4px 0; }',
+      'ul { padding-inline-start: 18px; margin: 4px 0; } li { break-inside: avoid; }',
       '.why { margin: 2px 0; } .ev { margin: 2px 0; color: var(--ink-soft); }',
       '.src { margin: 2px 0; color: var(--muted); font-size: 9.5pt; }',
       '.cite { color: var(--muted); font-size: 9.5pt; }',
       '.verdict { border-bottom: 1px dotted var(--line); padding-bottom: 8px; }',
-      '.sign { margin-top: 26px; display: flex; gap: 24px; font-size: 10.5pt; }',
+      '.sign { margin-top: 14px; display: flex; gap: 24px; font-size: 10.5pt; break-inside: avoid; }',
       '.sign .line { flex: 1; }',
-      'footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; display: flex; justify-content: space-between; }'
+      'footer { margin-top: 18px; font-size: 9pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; display: flex; justify-content: space-between; }'
     ].join('\n');
 
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + TB + css + '</style></head><body>' +
