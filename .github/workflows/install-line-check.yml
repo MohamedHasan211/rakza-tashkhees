@@ -1,0 +1,43 @@
+name: Install line check
+
+# بيتأكد إن السطر اللي بنقوله لمحمد بيشتغل فعلاً على ويندوز، من أول تنزيل لحد ما البرنامج يفتح.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag, like v1.2.39'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - name: Run the exact one-line install command
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = "$env:INPUT_VERSION".Trim()
+          $b = "https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/$v"
+          foreach ($n in @('Rakza-Windows.zip', 'Rakza-Windows.zip.sha256', 'install.ps1')) {
+            $code = (Invoke-WebRequest -Uri "$b/$n" -Method Head -UseBasicParsing).StatusCode
+            Write-Host "$n -> HTTP $code"
+            if ($code -ne 200) { throw "$b/$n returned HTTP $code" }
+          }
+          $line = '$d="$env:TEMP\rakza-' + $v + '"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference=''SilentlyContinue''; $b=''' + $b + '''; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"'
+          Write-Host "running: $line"
+          powershell -NoProfile -Command $line
+          if ($LASTEXITCODE -ne 0) { throw "the one-line command failed with exit $LASTEXITCODE" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\Rakza.exe'
+          if (!(Test-Path $exe)) { throw "the one-liner did not install Rakza.exe to $exe" }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rakza.lnk'
+          if (!(Test-Path $lnk)) { throw "the one-liner did not create $lnk" }
+          Start-Sleep -Seconds 15
+          $p = Get-Process Rakza -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'the app is not running after the one-liner' }
+          Write-Host "ONE-LINER OK: $exe installed, $lnk created, app running (pid $($p.Id))."
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
