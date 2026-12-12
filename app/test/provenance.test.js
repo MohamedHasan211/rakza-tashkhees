@@ -1,5 +1,7 @@
 /* provenance.test.js — مفيش بند من غير أصل.
    ١) كل سؤال فورم متولّد لازم يكون معاه الحقل «pickedBy»: كلمات العميل اللي جابته، ووزنه > ٠.
+      استثناء واحد معلَّم: سؤال تغطية لمحور مالوش كلمة في كلامه — لازم يقول كده صريح (coverageWhy)
+      ومايدّعيش رابط مش موجود. ومن غير التغطية دي المحور عمره ما هيتقاس.
    ٢) كلام مافيهوش ولا كلمة من المكتبة → مفيش فورم خالص (رفض بسبب مكتوب).
    ٣) مفيش حكم → مفيش سؤال اختبار.
    ٤) مرصد مابيكتبش مكتبة (اتشالت) — مفيش addItem في العامل، والدور مش بيطلب مكتبة. */
@@ -33,8 +35,24 @@ const DEF = { field: 'ببيع مضخات', experience: '٥ سنين', daily: '�
   const qs = out.template.sections.reduce(function (a, s) { return a.concat(s.questions); }, []);
   const scored = qs.filter(function (q) { return q.id.indexOf('q_') === 0; });
   ok(scored.length > 0, 'مفيش أسئلة محاور في الفورم');
-  const noLink = scored.filter(function (q) { return !Array.isArray(q.pickedBy) || !q.pickedBy.length || !(q.pickedScore > 0); });
+  const noLink = scored.filter(function (q) {
+    if (q.coverage) {
+      /* سؤال تغطية: ممنوع يدّعي كلمة من كلامه، ولازم يقول إنه تغطية */
+      return !q.coverageWhy || (Array.isArray(q.pickedBy) && q.pickedBy.length) || q.pickedScore > 0;
+    }
+    return !Array.isArray(q.pickedBy) || !q.pickedBy.length || !(q.pickedScore > 0);
+  });
   ok(noLink.length === 0, 'أسئلة من غير رابط لكلام العميل: ' + noLink.map(function (q) { return q.id; }).join('، '));
+
+  /* التغطية: الست محاور كلهم لازم يكون ليهم سؤال في الفورم، وإلا محور يفضل «مش مقاس» مهما جاوب */
+  const bankDim = {};
+  (E.BANK || []).forEach(function (b) { bankDim[b.id] = b.dim; });
+  const dimsInForm = {};
+  scored.forEach(function (q) { if (bankDim[q.id]) dimsInForm[bankDim[q.id]] = (dimsInForm[bankDim[q.id]] || 0) + 1; });
+  const missingDims = ['offer', 'team', 'process', 'problem', 'money', 'buyer'].filter(function (d) { return !dimsInForm[d]; });
+  ok(missingDims.length === 0, 'محاور من غير ولا سؤال في الفورم (عمرها ما هتتقاس): ' + missingDims.join('، '));
+  ok((out.signals.coverageDims || []).length >= 1, 'محور اتغطّى من غير ما يتعلّم إنه تغطية');
+  ok(qs.filter(function (q) { return q.coverage; }).every(function (q) { return q.help && q.help.indexOf('مش جاي من كلمة') >= 0; }), 'سؤال تغطية مساعدتوش بتقول إنه مش جاي من كلامه');
 
   const empty = E.designForm('كلام عشوائي تماماً عن الطقس والمواصلات والدنيا', { definition: DEF, library: null, clientType: 'owner', perDimension: 2 });
   ok(empty.refused === true, 'كلام من غير كلمات المكتبة طلّع فورم');
