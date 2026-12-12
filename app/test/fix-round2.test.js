@@ -28,34 +28,93 @@ const TXT = 'أنا ببيع مضخات وخدمات للشركات الصغير
 const DEF = { field: 'ببيع مضخات', experience: '٥ سنين', daily: 'بزور عملاء', size: '٣ عملاء', buyer: 'صاحب المصنع', evidence: {} };
 const TYPES = ['owner', 'freelance', 'prelaunch', 'small', 'large'];
 
-/* ---------- #٤: كل قاعدة قياس بتشتغل من أول مدى حقيقي في الفورم بتاع نوعها ---------- */
+/* ---------- #٤: كل قاعدة قياس بتشتغل على أسوأ إجابة بس، ومابتشتغلش على الأحسن ----------
+   الاختبار القديم كان بيسأل «بتشتغل من أول اختيار؟» — وده اللي خلّى t_owner_source تحكم
+   «مش عارف عملاءه جايين منين» على عميل قال «ترشيح». الاختبار ده بيسأل الاتنين:
+   بتشتغل على الأسوأ، ومابتشتغلش على أي إجابة تانية. */
+const Q = {};
+(E.BANK || []).concat(E.CONTEXT || []).forEach(function (q) { if (q && q.id) Q[q.id] = q; });
+Object.keys(E.TYPE_QUESTIONS || {}).forEach(function (k) { (E.TYPE_QUESTIONS[k] || []).forEach(function (q) { if (q && q.id) Q[q.id] = q; }); });
+function optionsOf(qid) {
+  const q = Q[qid];
+  if (!q) return [];
+  if (q.type === 'scale') return ['١', '٢', '٣', '٤', '٥'];
+  return (q.options || []).slice();
+}
+
 const measure = R.RULES.filter(function (r) { return String(r.id).indexOf('قياس ') === 0; });
 ok(measure.length >= 20, '#٤: قواعد القياس مش موجودة (' + measure.length + ')');
-let firedAnywhere = 0;
-const neverFires = [];
+
+const notFiringOnWorst = [];
+const firingOnBetter = [];
 measure.forEach(function (r) {
   const qid = (r.when || [])[0] && r.when[0].q;
-  let fired = false, seen = false;
+  const opts = optionsOf(qid);
+  const worst = (r.when[0].in || [])[0];
+  if (!opts.length || !worst) { notFiringOnWorst.push(r.id + ' (مفيش اختيارات)'); return; }
+  /* ١) بتشتغل على أسوأ إجابة (النص اللي القاعدة بتسميه) */
+  const ansWorst = {}; ansWorst[qid] = worst;
+  const firedWorst = R.analyze(ansWorst, { at: 'x' }).fired.map(function (x) { return x.id; });
+  if (firedWorst.indexOf(r.id) < 0) notFiringOnWorst.push(r.id + ' (أسوأ إجابة «' + worst + '» ماشغّلتش القاعدة)');
+  /* ٢) مابتشتغلش على أي إجابة تانية — ده اللي بيمنع حكم غلط على إجابة كويسة */
+  opts.forEach(function (o) {
+    if (o === worst) return;
+    const a = {}; a[qid] = o;
+    const ids = R.analyze(a, { at: 'x' }).fired.map(function (x) { return x.id; });
+    if (ids.indexOf(r.id) >= 0) firingOnBetter.push(r.id + ' على «' + o + '»');
+  });
+});
+ok(notFiringOnWorst.length === 0, '#٤: قواعد قياس مابتشتغلش على أسوأ إجابة: ' + notFiringOnWorst.join('، '));
+ok(firingOnBetter.length === 0, '#٤: قواعد قياس بتحكم على إجابة مش أسوأ: ' + firingOnBetter.join('، '));
+
+/* ٢-ب) نفس الفحص ومعاه حدود المدى بتاعة الفورم: العيب الأصلي ماكانش بيبان من غيرها،
+   لأن bandLow بيقرا من BANDS. القوايم الثابتة كمان ليها مدى مسجل في القالب، فلازم تتفحص بيه. */
+const withBandsOverreach = [];
+measure.forEach(function (r) {
+  const qid = (r.when || [])[0] && r.when[0].q;
+  const worst = (r.when[0].in || [])[0];
   TYPES.forEach(function (t) {
     const f = E.designForm(TXT, { definition: DEF, library: null, clientType: t, perDimension: 50 });
     if (!f || !f.template) return;
     const bands = f.template.bands || {};
-    let opts = [];
-    (f.template.sections || []).forEach(function (sec) {
-      (sec.questions || []).forEach(function (q) { if (q.id === qid && !opts.length) opts = q.options || []; });
+    const list = bands[qid];
+    if (!list || !list.length) return;
+    /* أسوأ إجابة في المدى الرقمي هي أول مدى متولّد، وفي القايمة الثابتة هي النص الصريح */
+    const worstHere = (E.NUM_METRIC && E.NUM_METRIC[qid]) ? list[0] : worst;
+    list.forEach(function (o) {
+      if (o === worstHere) return;
+      const a = {}; a[qid] = o;
+      const ids = R.analyze(a, { at: 'x', bands: bands }).fired.map(function (x) { return x.id; });
+      if (ids.indexOf(r.id) >= 0) withBandsOverreach.push(r.id + '/' + t + ' على «' + o + '»');
     });
-    if (!opts.length) return;
-    seen = true;
-    /* أول اختيار في السؤال = أسوأ إجابة (المدى مرتّب من الأقل للأعلى) */
-    const ans = {}; ans[qid] = opts[0];
-    const ids = R.analyze(ans, { at: 'x', bands: bands }).fired.map(function (x) { return x.id; });
-    if (ids.indexOf(r.id) >= 0) fired = true;
   });
-  if (fired) firedAnywhere++;
-  else neverFires.push(r.id + (seen ? ' (السؤال موجود والقاعدة ماشتغلتش)' : ' (السؤال مش في أي فورم)'));
 });
-ok(neverFires.length === 0, '#٤: قواعد قياس مابتشتغلش من أول مدى حقيقي: ' + neverFires.join('، '));
-ok(firedAnywhere === measure.length, '#٤: ' + (measure.length - firedAnywhere) + ' قاعدة قياس مش بتشتغل');
+ok(withBandsOverreach.length === 0, '#٤: ' + withBandsOverreach.length + ' قاعدة بتحكم على إجابة مش أسوأ لما حدود المدى بتتبعت: ' + withBandsOverreach.slice(0, 12).join('، '));
+
+/* ٣) ومع المدى المتولّد من فورم حقيقي: بتشتغل على أول مدى (الأقل) ومابتشتغلش على آخر مدى (الأعلى) */
+const bandMisses = [];
+const bandOverreach = [];
+measure.forEach(function (r) {
+  const qid = (r.when || [])[0] && r.when[0].q;
+  /* الفحص ده للمدى الرقمي بس: هو الوحيد اللي بيتولّد تصاعدي من الأقل للأعلى.
+     القايمة الثابتة أسوأ إجابة فيها مش أول اختيار (زي «مش عارف» في آخر قايمة القنوات). */
+  if (!(E.NUM_METRIC && E.NUM_METRIC[qid])) return;
+  TYPES.forEach(function (t) {
+    const f = E.designForm(TXT, { definition: DEF, library: null, clientType: t, perDimension: 50 });
+    if (!f || !f.template) return;
+    const bands = f.template.bands || {};
+    const list = bands[qid];
+    if (!list || list.length < 2) return;
+    const aLow = {}; aLow[qid] = list[0];
+    const aHigh = {}; aHigh[qid] = list[list.length - 1];
+    const lowIds = R.analyze(aLow, { at: 'x', bands: bands }).fired.map(function (x) { return x.id; });
+    const highIds = R.analyze(aHigh, { at: 'x', bands: bands }).fired.map(function (x) { return x.id; });
+    if (lowIds.indexOf(r.id) < 0) bandMisses.push(r.id + '/' + t);
+    if (highIds.indexOf(r.id) >= 0) bandOverreach.push(r.id + '/' + t + ' على أعلى مدى');
+  });
+});
+ok(bandMisses.length === 0, '#٤: قواعد ماشغّلتش على أقل مدى في فورم حقيقي: ' + bandMisses.slice(0, 6).join('، '));
+ok(bandOverreach.length === 0, '#٤: قواعد بتحكم على أعلى مدى (أحسن إجابة): ' + bandOverreach.slice(0, 6).join('، '));
 
 /* ---------- #١٩ ---------- */
 [['مليون ونص', 1500000], ['مليونين', 2000000], ['نص مليون', 500000], ['ألفين', 2000], ['١.٥ مليون', 1500000], ['٣٠ ألف', 30000]].forEach(function (pair) {
