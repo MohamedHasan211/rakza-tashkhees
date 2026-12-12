@@ -369,6 +369,21 @@
     return Promise.all([st, q, rv, sc]).then(function () { marsadView.loaded = true; render(); });
   }
 
+  /* جملة فيها مسار ويندوز جوّه عربي بتتقرا مقلوبة («marsad\bin» تبان «tarsdata»).
+     بنفصل المسار في عنصر LTR عشان يتقرا زي ما هو. */
+  function msSplit(txt) {
+    var t = String(txt || '');
+    var m = t.match(/[A-Za-z]:\\[^\s]+|\/[^\s]+/);
+    if (!m) return [document.createTextNode(t)];
+    var before = t.slice(0, m.index).trim();
+    var after = t.slice(m.index + m[0].length).trim();
+    var out = [];
+    if (before) out.push(document.createTextNode(before + ' '));
+    out.push(el('span', { class: 'ms-path', dir: 'ltr', text: m[0] }));
+    if (after) out.push(document.createTextNode(' ' + after));
+    return out;
+  }
+
   /* الروابط العربي بتوصل مشفّرة (%d8%a3…) وبتلف سطرين — بنفكّها ونقصّرها للعرض بس */
   function msPath(txt) {
     var raw = String(txt || '');
@@ -410,12 +425,12 @@
       chips.appendChild(el('span', { class: 'ms-tool' + (ytdlpMiss ? ' miss' : ''), 'data-no-i18n': '1', text: (ytdlpMiss ? '✕ ' : '✓ ') + 'yt-dlp' }));
       tcard.appendChild(chips);
       if (missNames.length) {
-        tcard.appendChild(el('p', { class: 'hint', text: 'ناقص ' + ar(missNames.length) + ' من ' + ar(want.length) + '. لحد ما تتحط، أي شغلانة بتفشل برسالة تقول الناقص وفين مكانه — مش بتفضل مستنية.' }));
+        tcard.appendChild(el('p', { class: 'hint', text: 'ناقص ' + ar(missNames.length) + ' من ' + ar(want.length) + '، والشغلانة اللي محتاجاه هتفشل برسالة تقول إيه الناقص.' }));
         (tools.missing || []).forEach(function (m) {
           tcard.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
             el('div', { class: 'qhelp-head', text: m.tool }),
             el('div', { text: m.why }),
-            el('div', { text: m.fix })
+            el('div', { class: 'qhelp-fix' }, msSplit(m.fix))
           ]));
         });
       } else {
@@ -464,8 +479,8 @@
     ]));
     var hasYtdlp = !!(tools && tools.ytdlp);
     addCard.appendChild(el('p', { class: 'hint', text: hasYtdlp
-      ? 'الرابط بيتنزّل بأداة yt-dlp. المصادر اللي محتاجة تسجيل دخول بتترفض بسببها، وبتظهر في «مطلوب من برّه».'
-      : 'الرابط محتاج yt-dlp، وهو مش موجود في النسخة دي. الشغلانة هتفشل برسالة تسمّيه وتقول مكانه بدل ما تفضل مستنية.' }));
+      ? 'الصق رابط فيديو عادي، ومرصد بينزّله على جهازك ويدخله الطابور لوحده.'
+      : 'الصق رابط فيديو عادي، بس النسخة دي مش فيها أداة التنزيل، فالرابط هيفشل برسالة تقول الناقص.' }));
     s.appendChild(addCard);
 
     /* الطابور */
