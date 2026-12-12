@@ -6,11 +6,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const httpMod = require('./http');
+const { arabicWhy } = require('./why');
 
 function nowIso() { return new Date().toISOString(); }
 function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
 
 const MEDIA_EXT = /\.(mp4|webm|mov|m4v|mkv|m4a|mp3)(\?|$)/i;
+/* صور وأصول مش مصادر: الفيد بيحط صور كـ«link» في بعض الأحيان، وده كان بيملا القايمة بالصور */
+const ASSET_EXT = /\.(jpg|jpeg|png|gif|webp|svg|ico|css|js|woff2?|ttf)(\?|$)/i;
 
 function createSources(opts) {
   opts = opts || {};
@@ -55,13 +58,16 @@ function createSources(opts) {
     return rec;
   }
 
-  /* نقطة البداية: الجامع مابيخترعش مصادر من نفسه. لو مفيش ولا مصدر، بياخد
-     اللي في MARSAD_SEED_URLS (قايمة مفصولة بفواصل). لو فاضية، بيفضل فاضي
-     وبطاقة «المصادر» بتقول كده — مفيش تخمين ومفيش رقم وهمي. */
+  /* نقطة البداية: قايمة صغيرة جوّه البرنامج (marsad/seeds.js)، كل رابط فيها
+     اتجاب فعلاً واتحسب عناصره. MARSAD_SEED_URLS بتغلبها (للتجربة والبرهان بس).
+     مفيش تخمين: اللي بيفشل بيبان بسببه في «المصادر». */
   function seedIfEmpty(urls) {
     const doc = readAll();
     if (doc.sources.length) return 0;
-    const list = (urls || String(process.env.MARSAD_SEED_URLS || '')).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    const env = String(process.env.MARSAD_SEED_URLS || '').trim();
+    const base = env ? env : require('./seeds').seedUrls().join(',');
+    const raw = (urls === undefined) ? base : String(urls || '');
+    const list = raw.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     let added = 0;
     list.forEach(function (u) { try { add({ url: u, addedBy: 'مرصد (بداية)' }); added++; } catch (e) {} });
     return added;
@@ -169,6 +175,8 @@ function createSources(opts) {
     opts2 = opts2 || {};
     const maxSources = opts2.maxSources || 12;
     const maxItems = opts2.maxItems || 6;
+    const maxAdds = opts2.maxAdds || 8;            // سقف النمو في الدورة: مفيش فيضان مصادر في مرة واحدة
+    let addedThisCycle = 0;
     const doc = readAll();
     const summary = { at: now(), sources: 0, items: 0, collected: [], refused: [], jobs: [] };
     /* التحديثات بتتجمّع وتتكتب مرة واحدة في الآخر على قراءة حديثة —
@@ -194,7 +202,7 @@ function createSources(opts) {
       catch (e) {
         /* مصدر كان شغال وفشلت محاولة واحدة (الشبكة قطعت مثلًا) مابيتقلبش «مرفوض»:
            بنسجّل آخر خطأ جنبه، والحالة تفضل زي ما هي. الرفض لللي ماعمرهوش نجح. */
-        const why = String(e && e.message || e);
+        const why = 'فشل الطلب: ' + arabicWhy(e);
         if (src.state === 'ok') {
           updates[src.url] = { lastError: why, lastFetchAt: now(), tries: (src.tries || 0) + 1 };
           summary.failed = (summary.failed || 0) + 1;
@@ -248,7 +256,10 @@ function createSources(opts) {
           if (!target) continue;
           /* عنصر الفيد: بيدخل مصدر جديد لو رابط ميديا، أو بيفضل مصدر صفحة */
           const abs = new URL(target, src.url).toString();
+          if (ASSET_EXT.test(abs)) continue;                     // صورة أو ملف مش مصدر
+          if (addedThisCycle >= maxAdds) break;
           add({ url: abs, kind: MEDIA_EXT.test(abs) ? 'media' : 'page', addedBy: 'مرصد (من فيد)', title: it.title });
+          addedThisCycle++;
         }
         continue;
       }
@@ -266,12 +277,13 @@ function createSources(opts) {
         continue;
       }
       updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', text: text.slice(0, 500) });
-      if (media) {
+      if (media && !ASSET_EXT.test(media) && addedThisCycle < maxAdds) {
         add({ url: media, kind: 'media', addedBy: 'مرصد (من صفحة)', title: src.title || '' });
-        summary.items++;
+        summary.items++; addedThisCycle++;
       }
       pageFeeds.slice(0, 3).forEach(function (f) {
-        try { add({ url: f, kind: 'feed', addedBy: 'مرصد (من صفحة)' }); summary.items++; } catch (e) {}
+        if (ASSET_EXT.test(f) || addedThisCycle >= maxAdds) return;
+        try { add({ url: f, kind: 'feed', addedBy: 'مرصد (من صفحة)' }); summary.items++; addedThisCycle++; } catch (e) {}
       });
     }
     const fresh = readAll();
