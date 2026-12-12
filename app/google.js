@@ -234,7 +234,15 @@ module.exports = function createGoogle(options) {
         else resolve(data);
       }
 
+      /* #١٤: الصفحة دي بتفتح في المتصفح من رابط محلي، والـnote بتيجي من ?error= في الرابط.
+         أي حد يقدر يبعت رابط فيه HTML؛ التهريب مش رفاهية هنا. */
+      function escHtml(v) {
+        return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+      }
       function page(res, title, note) {
+        title = escHtml(title); note = escHtml(note);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end('<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><title>' + title + '</title>' +
           '<body style="font-family:Segoe UI,Tahoma,sans-serif;background:#f4f6f9;margin:0;display:flex;' +
@@ -497,7 +505,11 @@ module.exports = function createGoogle(options) {
     meta.items.forEach(function (it) { if (it.questionId) byQuestionId[it.questionId] = it; });
     const out = [];
     let pageToken = '';
-    for (let page = 0; page < 20; page++) {
+    /* #١٥: بنكمّل لحد آخر صفحة. لو وقفنا عند حد أقصى، بنقول ده صريح بدل ما الردود تختفي. */
+    const MAX_PAGES = 400;
+    let pages = 0, truncated = false;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      pages++;
       const url = endpoints.api + '/v1/forms/' + String(formId) + '/responses?pageSize=50' +
         (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
       const res = await apiJson('GET', url, null, token);
@@ -519,9 +531,12 @@ module.exports = function createGoogle(options) {
       });
       pageToken = (res && res.nextPageToken) || '';
       if (!pageToken) break;
+      if (page === MAX_PAGES - 1) truncated = true;
     }
     out.sort(function (a, b) { return String(b.submittedAt).localeCompare(String(a.submittedAt)); });
-    return { formId: String(formId), title: meta.title, items: meta.items, diag: meta.diag || null, responses: out };
+    return { formId: String(formId), title: meta.title, items: meta.items, diag: meta.diag || null, responses: out,
+      pages: pages, truncated: truncated,
+      truncatedNote: truncated ? ('في ردود أكتر من ' + out.length + ' ومقدرناش نقراها كلها — الفورم كبير أكتر من الحد.') : '' };
   }
 
   return {
