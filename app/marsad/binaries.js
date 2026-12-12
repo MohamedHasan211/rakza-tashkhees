@@ -46,6 +46,7 @@ function resolve(opts) {
     path.join(appDir, 'vendor', 'ffmpeg'),
     path.join(appDir, 'vendor', 'marsad'),
     path.join(appDir, 'vendor', 'tesseract'),
+    path.join(appDir, 'vendor', 'yt-dlp'),
     path.join(appDir, 'marsad', 'vendor'),
     userDir ? path.join(userDir, 'marsad', 'bin') : ''
   ];
@@ -95,7 +96,7 @@ function resolve(opts) {
       tool: 'yt-dlp',
       optional: true,
       why: 'مفيش أداة تنزيل للروابط. الفيديوهات من جهازك بتشتغل عادي؛ الروابط بس هي اللي بتقف.',
-      fix: 'نزّل ملف yt-dlp المستقل (مش باكيدج بايثون). ' + where,
+      fix: 'yt-dlp لازم يتشحن جوّه البرنامج في vendor/yt-dlp. ' + where,
       tried: ytdlp.tried
     });
   }
