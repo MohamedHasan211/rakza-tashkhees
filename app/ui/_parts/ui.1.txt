@@ -1408,15 +1408,37 @@
     }, [document.createTextNode('احفظ الرسالة (TXT)')]));
     s.appendChild(bar);
 
-    var recCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'رد العميل (فويس نوت)' })]);
-    recCard.appendChild(el('p', { class: 'hint', text: 'ارفع التسجيل من جهازك، أو الزق النص بتاعه هنا. البرنامج بيفرّغه ويكمّل بيه.' }));
+    /* رد العميل: الكتابة هي المسار الأساسي — مافيش موديل ولا محرك ولا صوت في السكة.
+       الفويس نوت بقى اختياري تحت، وبيطلع مسودة في الصندوق، ومابيكمّلش حاجة لوحده.
+       السبب: التفريغ الآلي غلط في نص الكلام (مقيس على تسجيل حقيقي)، والرد الغلط أسوأ من
+       إن العميل يكتب ردّه بإيده. */
+    var recCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'رد العميل' })]);
+    recCard.appendChild(el('p', { class: 'hint', text: 'اكتب رد العميل هنا بكلامه. ده المسار الأساسي، ومحتاجش موديل ولا محرك ولا نت.' }));
+    var answerBox = el('textarea', {
+      rows: 7, style: 'width:100%;font-family:inherit;line-height:1.9', 'data-fkey': 'voice:text',
+      placeholder: 'اكتب رد العميل هنا…',
+      value: d.text || '',
+      oninput: function (e) {
+        d.text = e.target.value; save();
+        /* الفحص بيعيد الرسم بعد وقفة قصيرة، عشان سطر النتيجة يتحدّث مع الكتابة */
+        if (screenScript._t) clearTimeout(screenScript._t);
+        screenScript._t = setTimeout(function () { if (view === 'script') render(); }, 600);
+      }
+    });
+    recCard.appendChild(answerBox);
+    recCard.appendChild(el('p', { class: 'hint', text: (d.text || '').trim() ? ('مكتوب: ' + ar((d.text || '').trim().split(/\s+/).filter(Boolean).length) + ' كلمة. تقدر تكمّل، أو ترفع فويس نوت تحت.') : 'لسه فاضي. اكتب الرد، أو ارفع فويس نوت تحت وعدّل اللي يطلع منه.' }));
+
+    /* ---------- اختياري: فويس نوت ---------- */
+    var voiceWrap = el('div', { style: 'margin-top:14px;border-top:1px solid var(--line);padding-top:12px' });
+    voiceWrap.appendChild(el('h3', { style: 'margin:0 0 4px', text: 'اختياري: فويس نوت' }));
+    voiceWrap.appendChild(el('p', { class: 'hint', text: 'التفريغ الآلي مسودة محتاجة مراجعة — مش نص نهائي ومابيتسجلش لوحده. اللي بيطلع بيتحط في الصندوق فوق، وتصحّحه قبل ما تكمّل. لو فشل، الصندوق زي ما هو والتشخيص بيكمّل.' }));
     var recBar = el('div', { class: 'stepbar' });
     recBar.appendChild(el('button', {
       class: 'btn', type: 'button',
       onclick: function () {
         var btn = this;
         var box = null;
-        function done() { btn.disabled = null; btn.textContent = 'ارفع الفويس نوت'; }
+        function done() { btn.disabled = null; btn.textContent = 'ارفع فويس نوت (مسودة)'; }
         /* العيب اللي كان هنا: الملف كان بيتقرا ويتحسب بايتس وبيتبعت للمحرك من غير مسار
            ومن غير تحويل لـWAV ١٦ كيلو، فالمحرك كان بيرجّع فاضي والشاشة كانت تقول
            «التفريغ مارجعش نص» من غير أي تفصيلة. دلوقتي: نفس مسار التسجيل بالظبط،
@@ -1432,10 +1454,11 @@
           if (t && t.reasonAr) lines.push('السبب: ' + t.reasonAr);
           if (g.stderrTail && g.stderrTail.length) lines.push('آخر اللي طبعه المحرك: ' + g.stderrTail.join(' / '));
           if (g.exitCode !== null && g.exitCode !== undefined) lines.push('كود الخروج: ' + g.exitCode);
+          lines.push('الصندوق فوق زي ما هو — اكتب الرد بإيدك وكمّل عادي.');
           box = el('div', { class: 'voice-diag', 'data-no-i18n': '1', style: 'margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.9' }, [
             el('div', { style: 'font-weight:700;margin-bottom:4px', text: 'التفريغ مارجعش نص — اللي اتجرّب:' })
           ].concat(lines.map(function (t2) { return el('div', { text: t2 }); })));
-          recCard.appendChild(box);
+          voiceWrap.appendChild(box);
         }
         btn.disabled = 'disabled';
         btn.textContent = 'بيفرّغ…';
@@ -1459,29 +1482,22 @@
               return null;
             }
             if (box) { box.parentNode.removeChild(box); box = null; }
-            d.text = t.text; save(); render();
-            toast('اتفرّغ — راجع النص تحت');
+            /* المسودة بتحط في الصندوق — مابتنشرش ومابتكمّلش لوحدها */
+            var draft = String(t.text || '').trim();
+            d.text = d.text && d.text.trim() ? (d.text.trim() + '\n' + draft) : draft;
+            save(); render();
+            toast('حطيت المسودة في الصندوق — راجعها وصحّحها قبل ما تكمّل');
             return null;
           });
         }).catch(function (e) {
           done();
           diag({ reasonAr: String(e && e.message || e) }, { name: '' }, 'الملف ماقريناش أصلاً');
-          toast('حصلت مشكلة في الرفع');
+          toast('الفويس نوت مامشيش — اكتب الرد في الصندوق وكمّل');
         });
       }
-    }, [document.createTextNode('ارفع الفويس نوت')]));
-    s.appendChild(recBar);
-    recCard.appendChild(el('textarea', {
-      rows: 6, style: 'width:100%;font-family:inherit;line-height:1.8', 'data-fkey': 'voice:text',
-      placeholder: 'أو الزق نص التسجيل هنا…',
-      value: d.text || '',
-      oninput: function (e) {
-        d.text = e.target.value; save();
-        /* الفحص بيعيد الرسم بعد وقفة قصيرة، عشان سطر النتيجة يتحدّث مع الكتابة */
-        if (screenScript._t) clearTimeout(screenScript._t);
-        screenScript._t = setTimeout(function () { if (view === 'script') render(); }, 600);
-      }
-    }));
+    }, [document.createTextNode('ارفع فويس نوت (مسودة)')]));
+    voiceWrap.appendChild(recBar);
+    recCard.appendChild(voiceWrap);
     s.appendChild(recCard);
 
     var transcript = d.text || '';
@@ -1489,8 +1505,8 @@
     var chk = window.RakzaScript ? window.RakzaScript.check(transcript, qs) : null;
     if (chk && chk.total) {
       var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [
-        el('h2', { text: 'فحص التسجيل' }),
-        el('p', { class: 'hint', text: transcript ? chk.line : 'لسه مفيش تسجيل.' })
+        el('h2', { text: 'فحص الرد' }),
+        el('p', { class: 'hint', text: transcript ? chk.line : 'لسه مفيش رد مكتوب.' })
       ]);
       if (transcript) {
         var ul = el('ul', { class: 'why-list' });
@@ -1863,41 +1879,3 @@
     money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
     buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
   };
-  function dimsInText(t) {
-    var low = segNorm(t);
-    var out = [];
-    Object.keys(DIM_WORDS).forEach(function (d) {
-      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
-      if (hit) out.push(d);
-    });
-    return out;
-  }
-
-  function optionHitsFor(q, text) {
-    var t = segNorm(text);
-    var hits = [];
-    ((q && q.options) || []).forEach(function (o) {
-      var on = segNorm(o);
-      if (on && t.indexOf(on) >= 0) hits.push(o);
-    });
-    return hits;
-  }
-  function negatedBefore(text, option) {
-    var t = segNorm(text), on = segNorm(option);
-    var i = t.indexOf(on);
-    if (i < 0) return false;
-    var before = t.slice(Math.max(0, i - 14), i);
-    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
-  }
-  function rejectReason(text, tokens) {
-    var t = String(text || '').trim();
-    if (t.length < 8 || (tokens || []).length < 2) return 'مش مفهوم — الجملة قصيرة أو مافيهاش كلام كفاية';
-    var dimWords = ['سعر', 'منتج', 'عميل', 'فريق', 'مندوب', 'بيع', 'صفقة', 'عرض', 'هامش', 'ربح', 'إيراد',
-      'ايراد', 'تكلفة', 'مشكلة', 'قرار', 'متابعة', 'تدريب', 'شغل', 'شركة', 'سوق', 'منافس', 'قيمة'];
-    var low = segNorm(t);
-    var hit = dimWords.filter(function (w) { return low.indexOf(w) >= 0; });
-    if (!hit.length) return 'مفيش أي كلمة تدل على محور من محاور التشخيص';
-    return 'الكلام مالوش علاقة بأسئلة المتابعة';
-  }
-
-  /* أسئلة الفورم اللي بتخص محور — عشان نتأكد إن جملة الفويس واضحة قبل ما تتطبق */
