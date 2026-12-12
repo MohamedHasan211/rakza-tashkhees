@@ -8,10 +8,10 @@
 افتح PowerShell عادي (مش أدمن) والصق السطر ده. بينزّل النسخة الحالية، بيتحقق من البصمة، ويثبّتها في `%LOCALAPPDATA%\Rakza`، ويعمل اختصار `Rakza.lnk` على الديسكتوب ويفتح البرنامج:
 
 ```
-$d="$env:TEMP\rakza-v1.2.40"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/v1.2.40'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
+$d="$env:TEMP\rakza-v1.2.41"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/v1.2.41'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
 ```
 
-`v1.2.40` هي النسخة الحالية — لو نزلت أحدث، غيّرها في السطر وفي المسار.
+`v1.2.41` هي النسخة الحالية — لو نزلت أحدث، غيّرها في السطر وفي المسار.
 
 المثبّت بيعمل نسخة احتياطية من النسخة القديمة (مجلد `backup-<التاريخ>` جوه `%LOCALAPPDATA%\Rakza`) قبل ما يبدّلها، ومابيمسحش `%APPDATA%\Rakza` اللي فيها التشخيص.
 
