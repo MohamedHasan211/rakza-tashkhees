@@ -115,6 +115,12 @@ async function processJob(job) {
       stageDone(job, 'fetch', {});
       job = store.getJob(job.id);
       log({ event: 'collected', job: job.id, bytes: got.bytes, ms: got.ms, file: path.basename(got.file) });
+      /* مصدر الفيديو اللي اتحلّل بيدخل قايمة المصادر بنفسه: ده اللي بيخلّي القايمة تكبر
+         من شغل حقيقي، مش من قايمة إحنا مختارينها. */
+      try {
+        const { createSources } = require('./sources');
+        createSources({ root: ROOT, log: log }).add({ url: job.sourceUrl, kind: 'page', addedBy: 'مرصد (فيديو اتحلّل)' });
+      } catch (e) { log({ event: 'source-add-failed', url: job.sourceUrl, error: String(e && e.message || e).slice(0, 120) }); }
     } catch (e) {
       store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: String(e && e.message || e).slice(0, 300) });
       log({ event: 'job-failed', job: job.id, reason: 'collect', error: String(e && e.message || e).slice(0, 200) });
@@ -325,13 +331,40 @@ async function processJob(job) {
   currentId = null;
 }
 
+/* ---------- الجامع: مرصد بيجيب الفيديوهات والمصادر بنفسه ----------
+   دورة كل COLLECT_EVERY_MS، وأي ملف اتجمع بيدخل الطابور كشغلانة ملف جاهزة.
+   محمد مالوش دور هنا: مفيش إدخال، ومفيش زرار. */
+const COLLECT_EVERY_MS = parseInt(process.env.MARSAD_COLLECT_EVERY_MS || String(10 * 60 * 1000), 10);
+let lastCollectAt = 0;
+async function collectOnce(force) {
+  const now = Date.now();
+  if (!force && now - lastCollectAt < COLLECT_EVERY_MS) return null;
+  lastCollectAt = now;
+  try {
+    const { createSources } = require('./sources');
+    const src = createSources({ root: ROOT, log: log });
+    src.seedIfEmpty();
+    const sum = await src.cycle({});
+    sum.collected.forEach(function (c) {
+      const j = store.addJob({ kind: 'local-video', source: c.file, collectedFrom: c.url, sourceUrl: c.url });
+      log({ event: 'collected-enqueued', job: j.id, file: c.file, bytes: c.bytes });
+    });
+    return sum;
+  } catch (e) {
+    log({ event: 'collect-failed', error: String(e && e.message || e).slice(0, 200) });
+    return null;
+  }
+}
+
 (async function main() {
   log({ event: 'worker-started', root: ROOT, once: ONCE });
+  await collectOnce(true);
   for (;;) {
     if (stopping) break;
     const job = store.nextJob();
     if (!job) {
       if (ONCE) break;
+      await collectOnce(false);
       await new Promise(function (r) { setTimeout(r, 2000); });
       continue;
     }
