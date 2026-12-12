@@ -77,7 +77,7 @@
     var s = el('div', { class: 'screen' });
     if (!rec) { s.appendChild(el('div', { class: 'card' }, [el('h2', { text: 'مفيش عميل مفتوح' })])); mainEl.appendChild(s); return; }
     var Arep = analysesOf(rec);
-    var R = Arep ? Arep.three.R : (window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO() }) : null);
+    var R = Arep ? Arep.three.R : (window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO(), bands: bandsOfRecord(rec) }) : null);
     var mergedAnswers = {};
     Object.keys(rec.answers || {}).forEach(function (k) { mergedAnswers[k] = rec.answers[k]; });
     if (Arep && Arep.three.follow) Object.keys(Arep.three.follow.answers).forEach(function (k) { mergedAnswers[k] = Arep.three.follow.answers[k]; });
