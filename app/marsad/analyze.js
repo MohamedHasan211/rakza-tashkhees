@@ -163,6 +163,48 @@ async function colourSample(file, at) {
   };
 }
 
+/* قرار محور «النص على الشاشة» في مكان واحد: مقاس ولا «مش مقاس» بسببه.
+   القاعدة: صفر مشهد فيه نص = رقم حقيقي بس لو كل مشهد اتقرا فعلاً وطلع فاضي.
+   لو مافيش tesseract، أو OCR فشل في كل المشاهد، فده «مش مقاس» مش صفر. */
+/* tesseract: opts.tesseract ممكن ييجي اسم الأمر ('tesseract') مش مسار موجود —
+   بنتأكد إنه ملف فعلاً قبل ما نقول إن الأداة موجودة. */
+function resolveTesseract(opts) {
+  opts = opts || {};
+  const given = opts.tesseract || '';
+  if (given) { try { if (fs.statSync(given).isFile()) return given; } catch (e) {} }
+  return tesseractPath(opts.env);
+}
+
+function textOnScreenVerdict(ocrScenes, info) {
+  info = info || {};
+  const scenes = ocrScenes || [];
+  const tried = info.tried || scenes.length;
+  const errors = info.errors || 0;
+  const allFailed = scenes.length > 0 && errors >= tried;
+  const tess = info.tesseract;
+  if (!tess || !scenes.length || allFailed) {
+    const why = !tess
+      ? 'tesseract مش موجود في النسخة دي، فالنص اللي على الشاشة مش مقاس. باقي المحاور اتقاست عادي.'
+      : (allFailed
+        ? 'OCR فشل في كل المشاهد (' + errors + ' من ' + tried + ')، فالنص اللي على الشاشة مش مقاس.'
+        : 'tesseract موجود، بس OCR ماتشغّلش للفيديو ده، فالنص اللي على الشاشة مش مقاس.');
+    return { measured: false, axis: { measured: false, why: why, tesseractFound: !!tess } };
+  }
+  const withText = scenes.filter(function (x) { return x.text; });
+  return {
+    measured: true,
+    axis: {
+      measured: true,
+      scenes: scenes.length,
+      scenesWithText: withText.length,
+      chars: withText.reduce(function (a, x) { return a + x.text.length; }, 0),
+      failedScenes: errors,
+      by: 'tesseract على إطارات المشاهد'
+    }
+  };
+}
+
+
 async function analyse(file, opts) {
   opts = opts || {};
   const info = await probe(file);
@@ -295,28 +337,19 @@ async function analyse(file, opts) {
   /* ٦) النص على الشاشة (OCR): مقاس لو فيه نص مقروء، وإلا «مش مقاس» بالسبب.
      لو tesseract مش موجود في النسخة، ده السبب — بنقوله بدل ما نطلّع صفر. */
   const ocrMap = opts.ocr || null;
-  const tess = opts.tesseract || tesseractPath(opts.env);
+  const tess = resolveTesseract(opts);
   const ocrScenes = ocrMap ? Object.keys(ocrMap).map(function (k) {
     return { id: Number(k), text: String(ocrMap[k] || '').trim() };
   }) : [];
-  if (ocrScenes.length) {
-    const withText = ocrScenes.filter(function (x) { return x.text; });
-    out.axes.textOnScreen = {
-      measured: true,
-      scenes: ocrScenes.length,
-      scenesWithText: withText.length,
-      chars: withText.reduce(function (a, x) { return a + x.text.length; }, 0),
-      by: 'tesseract على إطارات المشاهد'
-    };
+  const ocrVerdict = textOnScreenVerdict(ocrScenes, { tesseract: tess, errors: opts.ocrErrors || 0, tried: opts.ocrTried || ocrScenes.length });
+  if (ocrVerdict.measured) {
+    out.axes.textOnScreen = ocrVerdict.axis;
     out.scenes.forEach(function (sc) {
       const hit = ocrScenes.filter(function (x) { return String(x.id) === String(sc.id); })[0];
       sc.axes.textOnScreen = hit ? { measured: true, text: hit.text, chars: hit.text.length } : { measured: false, why: 'مفيش قراءة نص للمشهد ده' };
     });
   } else {
-    const why = !tess
-      ? 'tesseract مش موجود في النسخة دي، فالنص اللي على الشاشة مش مقاس. باقي المحاور اتقاست عادي.'
-      : 'tesseract موجود، بس OCR ماتشغّلش للفيديو ده، فالنص اللي على الشاشة مش مقاس.';
-    out.axes.textOnScreen = { measured: false, why: why, tesseractFound: !!tess };
+    out.axes.textOnScreen = ocrVerdict.axis;
     out.notMeasured.push('textOnScreen');
   }
 
@@ -345,4 +378,4 @@ async function analyse(file, opts) {
   return out;
 }
 
-module.exports = { analyse: analyse, tesseractPath: tesseractPath, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, motionScore: motionScore, colourSample: colourSample, median: median };
+module.exports = { analyse: analyse, textOnScreenVerdict: textOnScreenVerdict, resolveTesseract: resolveTesseract, tesseractPath: tesseractPath, probe: probe, cuts: cuts, loudness: loudness, silences: silences, lumaStats: lumaStats, sharpness: sharpness, motionScore: motionScore, colourSample: colourSample, median: median };
