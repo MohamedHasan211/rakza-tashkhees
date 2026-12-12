@@ -20,10 +20,10 @@ const preload = fs.readFileSync(path.join(path.dirname(P.mainFile), 'preload.js'
 ok(main.indexOf("ipcMain.handle('form:export'") >= 0, 'مفيش تصدير فورم كملف في main');
 ok(preload.indexOf('exportForm:') >= 0, 'الواجهة مالهاش طريق للتصدير');
 
-const a = main.indexOf('function formExportFiles(');
+const a = main.indexOf('var BARE_ID =');
 const b = main.indexOf("ipcMain.handle('form:export'");
 ok(a > 0 && b > a, 'مفيش دالة بناء ملف التصدير');
-const build = new Function('return (' + main.slice(a, b).trim() + ')')();
+const build = new Function(main.slice(a, b).trim() + '\nreturn formExportFiles;')();
 
 const spec = {
   title: 'فورم تشخيص — تجربة',
@@ -50,6 +50,23 @@ ok(out.txt.indexOf('[اختيار واحد]') >= 0 && out.txt.indexOf('[مقيا
 ok(build({ title: 'فاضي', sections: [] }).questions === 0, 'فورم من غير أسئلة طلّع ملف');
 /* الملف بيتكتب جنب بعضه: HTML و TXT */
 ok(main.indexOf("htmlPath.replace(/\\.html?$/i, '') + '.txt'") >= 0, 'ملف الأسئلة مش بيتكتب جنب ملف الطباعة');
+
+/* ---------- ١-ب) ممنوع رمز داخلي في ورقة العميل ---------- */
+const BARE = /^[a-z][a-z0-9_.-]*$/;
+const withId = build({ title: 'فورم', sections: [{ title: 'الجزء ١', questions: [{ type: 'choice', title: 'نوع العميل', options: ['owner'], required: true }] }] });
+ok(withId.refused === true, 'اختيار برمز داخلي (owner) عدّى وبني ملف');
+ok(withId.questions === 0, 'اتبنى ملف رغم الرفض');
+ok(/[\u0600-\u06FF]/.test(withId.error || ''), 'سبب الرفض مش عربي: ' + withId.error);
+ok((withId.error || '').indexOf('owner') >= 0, 'سبب الرفض مابيقولش أنهي رمز: ' + withId.error);
+ok((withId.offenders || []).length === 1, 'عدد الرموز الداخلية المتعلَّمة ' + (withId.offenders || []).length + ' مش ١');
+
+/* الملف النضيف: مفيش ولا كلمة لاتينية صغيرة في الأسئلة/الاختيارات */
+const bodyOnly = out.html.replace(/<style>[\s\S]*?<\/style>/g, '');
+const cleanHtmlText = (bodyOnly.match(/>([^<>]+)</g) || []).map(function (t) { return t.slice(1, -1).trim(); }).filter(Boolean);
+const badWords = cleanHtmlText.filter(function (t) { return t.split(/\s+/).some(function (w) { return BARE.test(w); }); });
+ok(badWords.length === 0, 'فيه كلمة لاتينية صغيرة في ملف الطباعة: ' + badWords.slice(0, 3).join(' | '));
+const badTxt = out.txt.split('\n').filter(function (l) { return /^\s*[-\d)]*\s*[a-z][a-z0-9_.-]*\s*$/.test(l); });
+ok(badTxt.length === 0, 'فيه سطر برمز داخلي في ملف الأسئلة: ' + badTxt.slice(0, 3).join(' | '));
 
 /* ---------- ٢) رسالة جوجل الإنجليزي ---------- */
 const g1 = ui.indexOf('function googleArError(');
