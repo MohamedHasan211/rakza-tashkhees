@@ -1044,6 +1044,106 @@ ipcMain.handle('google:responses', async function (evt, formId) {
   }
 });
 
+/* ---------- تصدير الفورم كملف ----------
+   الطريق اللي مابيعتمدش على أي اعتماد من جوجل: ملف HTML يتطبع (ورق أو PDF)،
+   وملف TXT فيه الأسئلة بنوعها واختياراتها يبقى يتحوّل لجوجل فورم في دقيقة.
+   السبب: الاعتماد اللي البرنامج بيستخدمه اتقفل من جوجل، والزر المباشر وقف. */
+function formExportFiles(spec) {
+  const esc = function (v) {
+    return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  };
+  const TYPE_AR = { choice: 'اختيار واحد', multi: 'اختيار متعدد', scale: 'مقياس ١–٥', text: 'كتابة' };
+  const title = spec.title || 'فورم تشخيص';
+  const desc = spec.description || '';
+  const sections = spec.sections || [];
+
+  /* نص للنسخ في جوجل فورم */
+  const t = [];
+  t.push(title);
+  if (desc) t.push(desc);
+  t.push('');
+  t.push('الأسئلة — كل سؤال بنوعه واختياراته. في جوجل فورم: أنشئ سؤال، اختار النوع، الصق النص، وضيف الاختيارات.');
+  t.push('');
+  let count = 0;
+  sections.forEach(function (sec, si) {
+    t.push('— ' + (sec.title || ('الجزء ' + (si + 1))) + ' —');
+    (sec.questions || []).forEach(function (q) {
+      count++;
+      t.push(count + ') ' + (q.title || '') + '   [' + (TYPE_AR[q.type] || q.type) + ']' + (q.required === false ? ' (اختياري)' : ''));
+      if (q.description) t.push('   ملاحظة: ' + q.description);
+      if (q.type === 'scale') t.push('   من ' + (q.lowLabel || '١') + ' لـ ' + (q.highLabel || '٥'));
+      (q.options || []).forEach(function (o) { t.push('   - ' + o); });
+    });
+    t.push('');
+  });
+  t.push('عدد الأسئلة: ' + count);
+
+  /* HTML للطباعة أو الـPDF */
+  const h = [];
+  h.push('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title>');
+  h.push('<style>@page{size:A4;margin:16mm 14mm}body{font-family:"Segoe UI","Tahoma",Arial,sans-serif;font-size:11.5pt;line-height:1.8;color:#222}');
+  h.push('h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:18px 0 6px;color:#8a4b1f;border-bottom:1px solid #ddd;padding-bottom:3px}');
+  h.push('.sub{color:#555;font-size:10pt;white-space:pre-line;margin-bottom:10px}.q{margin:10px 0 14px;page-break-inside:avoid}');
+  h.push('.qt{font-weight:600}.opts{margin:4px 18px 0 0;padding:0;list-style:none}.opts li{margin:2px 0}');
+  h.push('.box{display:inline-block;width:11px;height:11px;border:1px solid #555;margin-inline-end:6px;vertical-align:middle}');
+  h.push('.line{border-bottom:1px dotted #999;height:18px;margin-top:6px}.hint{color:#666;font-size:9.5pt}footer{margin-top:18px;color:#777;font-size:9pt;border-top:1px solid #ddd;padding-top:6px}</style>');
+  h.push('</head><body>');
+  h.push('<h1>' + esc(title) + '</h1>');
+  if (desc) h.push('<div class="sub">' + esc(desc) + '</div>');
+  let n = 0;
+  sections.forEach(function (sec, si) {
+    h.push('<h2>' + esc(sec.title || ('الجزء ' + (si + 1))) + '</h2>');
+    (sec.questions || []).forEach(function (q) {
+      n++;
+      h.push('<div class="q"><div class="qt">' + n + '. ' + esc(q.title || '') + (q.required === false ? ' <span class="hint">(اختياري)</span>' : '') + '</div>');
+      if (q.description) h.push('<div class="hint">' + esc(q.description) + '</div>');
+      if (q.type === 'scale') {
+        h.push('<div class="opts">من ' + esc(q.lowLabel || '١') + ' لـ ' + esc(q.highLabel || '٥') + ' — اكتب رقم من ١ لـ ٥: ______</div>');
+      } else if (q.type === 'text') {
+        h.push('<div class="line"></div>');
+      } else {
+        h.push('<ul class="opts">');
+        (q.options || []).forEach(function (o) {
+          h.push('<li><span class="box"></span>' + esc(o) + '</li>');
+        });
+        h.push('</ul>');
+      }
+      h.push('</div>');
+    });
+  });
+  h.push('<footer>عدد الأسئلة: ' + n + ' · اتصدّر من راكزا — يتطبع على ورق أو يتحفظ PDF من نفس المتصفح.</footer>');
+  h.push('</body></html>');
+
+  return { html: h.join('\n'), txt: t.join('\n'), questions: count };
+}
+
+ipcMain.handle('form:export', async function (evt, spec, name) {
+  try {
+    const out = formExportFiles(spec || {});
+    if (!out.questions) return { ok: false, error: 'مفيش أسئلة في الفورم' };
+    const stamp = new Date().toISOString().slice(0, 10) + '-' + String(new Date().getHours()).padStart(2, '0') + String(new Date().getMinutes()).padStart(2, '0');
+    const base = 'rakza-form-' + stamp;
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const r = await dialog.showSaveDialog(win, {
+      title: 'نزّل الفورم كملف',
+      defaultPath: path.join(app.getPath('downloads'), base + '.html'),
+      filters: [{ name: 'HTML', extensions: ['html'] }]
+    });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    const htmlPath = /\.html?$/i.test(r.filePath) ? r.filePath : r.filePath + '.html';
+    const txtPath = htmlPath.replace(/\.html?$/i, '') + '.txt';
+    fs.writeFileSync(htmlPath, out.html, 'utf8');
+    fs.writeFileSync(txtPath, out.txt, 'utf8');
+    try { shell.showItemInFolder(htmlPath); } catch (e) {}
+    log('form:export ' + out.questions + ' questions -> ' + htmlPath);
+    return { ok: true, html: htmlPath, txt: txtPath, questions: out.questions };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+});
+
 ipcMain.handle('google:open-link', function (evt, url) {
   const u = String(url || '');
   if (!/^https:\/\/(docs|forms)\.google\.com\//.test(u) && !/^https:\/\/forms\.gle\//.test(u)) {
@@ -1616,4 +1716,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-}
+     }
