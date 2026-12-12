@@ -61,11 +61,15 @@ async function waitForRoom(label, jobId) {
   return true;
 }
 
+/* بتقرا الشغلانة من المخزن الأول: الشغلانة اللي في الإيد ممكن تكون قديمة،
+   ولو كتبنا عليها هنمسح مراحل خلصت (ده اللي ضيّع «timeline» من الشغلانة الحقيقية). */
 function stageDone(job, name, artifacts) {
-  const done = Object.assign({}, job.done);
+  const cur = (store.getJob && store.getJob(job.id)) || job;
+  const done = Object.assign({}, cur.done || {});
   done[name] = new Date().toISOString();
-  const arts = Object.assign({}, job.artifacts, artifacts || {});
+  const arts = Object.assign({}, cur.artifacts || {}, artifacts || {});
   store.updateJob(job.id, { done: done, artifacts: arts, stage: name });
+  return store.getJob ? store.getJob(job.id) : job;
 }
 
 /* قبل أي شغلانة: الأدوات موجودة؟ لو لأ، الشغلانة بتفشل برسالة عربي واضحة،
@@ -236,9 +240,16 @@ async function processJob(job) {
 
   if (!job.done.timeline) {
     const tl = ing.buildTimeline(meta, sceneList, segs, motions, ocrByScene);
+    /* مين عمل التفريغ: الموديل أو الكابشن. الشاشة بتقول ده جنب النص
+       عشان محدش ياخد نص موديل صغير على إنه شهادة. */
+    tl.asr = {
+      by: segs && segs.length ? (job.captions ? 'captions' : 'whisper') : 'none',
+      model: job.captions ? '' : path.basename(String(ing.config.WHISPER_MODEL || '')),
+      segments: (segs || []).length
+    };
     const tlPath = path.join(textDir, 'timeline.json');
     fs.writeFileSync(tlPath, JSON.stringify(tl, null, 2));
-    stageDone(job, 'timeline', { timeline: tlPath });
+    job = stageDone(job, 'timeline', { timeline: tlPath });
     log({ event: 'stage', job: job.id, stage: 'timeline', scenes: tl.scenes.length, coverageGap: tl.coverageGap });
   }
 
