@@ -369,8 +369,19 @@
     return Promise.all([st, q, rv, sc]).then(function () { marsadView.loaded = true; render(); });
   }
 
+  /* الروابط العربي بتوصل مشفّرة (%d8%a3…) وبتلف سطرين — بنفكّها ونقصّرها للعرض بس */
   function msPath(txt) {
-    return el('span', { class: 'ms-path', dir: 'ltr', text: String(txt || '') });
+    var raw = String(txt || '');
+    var show = raw;
+    try { show = decodeURIComponent(raw); } catch (e) { show = raw; }
+    if (show.length > 72) {
+      var u = null;
+      try { u = new URL(show); } catch (e) { u = null; }
+      show = u ? (u.host + (u.pathname.length > 40 ? u.pathname.slice(0, 40) + '…' : u.pathname)) : (show.slice(0, 72) + '…');
+    }
+    var sp = el('span', { class: 'ms-path', dir: 'ltr', text: show });
+    if (show !== raw) sp.setAttribute('title', raw);
+    return sp;
   }
 
   function screenMarsad() {
@@ -818,6 +829,9 @@
       var t = (marsadView.timelines || {})[j.id];
       if (!t) return;
       tlcard.appendChild(el('p', { class: 'hint', text: 'مدة الفيديو ' + durTxt(Math.round((t.duration || 0) * 1000)) + ' · متغطي ' + ar(Math.round(t.coveredSeconds || 0)) + ' ثانية · فجوة التغطية ' + ar(Math.abs(t.coverageGap || 0).toFixed(3)) + ' ثانية' }));
+      if (t.asr && t.asr.by === 'whisper' && t.asr.model) {
+        tlcard.appendChild(el('p', { class: 'ms-note', text: 'التفريغ بموديل ' + t.asr.model + ' — الأسماء والأرقام فيه بتغلط، راجعه قبل ما تعتمد عليه.' }));
+      }
       (t.scenes || []).forEach(function (sc) {
         var box = el('div', { class: 'ms-item', 'data-marsad-scene': String(sc.id) }, [
           el('div', { class: 'ms-head' }, [
