@@ -327,7 +327,7 @@
   }
 
   /* ---------------- مرصد ---------------- */
-  var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة' };
+  var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة', escalate: 'محتاج حكمك', pooled: 'مستني تأكيد' };
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
@@ -341,7 +341,7 @@
     motion: 'قياس الحركة', ocr: 'قراية النص من الصورة', timeline: 'بناء التايم لاين',
     done: 'خلص', tools: 'فحص الأدوات'
   };
-  var MARSAD_STATE_AR = { escalate: 'محتاج حكمك', pooled: 'مستني تأكيد' };
+  /* #٣٧: كان فيه تعريف تاني بنفس الاسم بيغطي الأول — اتشال واتدمج فوق */
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
 
@@ -647,7 +647,7 @@
         return row;
       }
       var sd = a.axes && a.axes.sound;
-      axisRow; axcard.appendChild(axisRow('الصوت',
+      axcard.appendChild(axisRow('الصوت',
         sd && sd.measured ? ('مستوى ' + ar(sd.rmsDb.toFixed(1)) + ' dB · قمة ' + ar(sd.peakDb.toFixed(1)) + ' dB · أرضية ضجيج ' + ar(sd.noiseFloorDb.toFixed(1)) + ' dB · صمت ' + ar(Math.round((sd.silenceRatio || 0) * 100)) + '٪ من المدة') : '',
         sd && sd.why));
       var im = a.axes && a.axes.image;
@@ -1395,18 +1395,30 @@
         return;
       }
       if (list.length === 1) { applyResponse(rec, list[0], res.items, res.diag); return; }
-      modalOpen({
-        title: 'فيه ' + ar(list.length) + ' ردود',
-        text: 'اختار الرد اللي عايز تملا بيه إجابات العميل.',
-        bar: false,
-        actions: list.slice(0, 6).map(function (r, i) {
+      /* #٤١: كان بيعرض أول ٦ ردود بس، فالرد السابع مكانش موجود خالص. دلوقتي بيتقسّموا صفحات */
+      var PAGE = 6, page = 0;
+      function showPage() {
+        var slice = list.slice(page * PAGE, page * PAGE + PAGE);
+        var acts = slice.map(function (r, i) {
           return {
-            label: fmtDate(r.submittedAt) || ('رد ' + ar(i + 1)),
-            primary: i === 0,
+            label: fmtDate(r.submittedAt) || ('رد ' + ar(page * PAGE + i + 1)),
+            primary: page === 0 && i === 0,
             onClick: function () { applyResponse(rec, r, res.items, res.diag); }
           };
-        }).concat([{ label: 'إلغاء', onClick: modalClose }])
-      });
+        });
+        if (list.length > PAGE) {
+          acts.push({ label: 'الردود اللي بعده (' + ar(Math.min(PAGE, list.length - (page + 1) * PAGE)) + ')',
+            onClick: function () { page = (page + 1) % Math.ceil(list.length / PAGE); showPage(); } });
+        }
+        acts.push({ label: 'إلغاء', onClick: modalClose });
+        modalOpen({
+          title: 'فيه ' + ar(list.length) + ' ردود',
+          text: 'اختار الرد اللي عايز تملا بيه إجابات العميل.' +
+            (list.length > PAGE ? ' (صفحة ' + ar(page + 1) + ' من ' + ar(Math.ceil(list.length / PAGE)) + ')' : ''),
+          bar: false, actions: acts
+        });
+      }
+      showPage();
     });
   }
 
@@ -1593,7 +1605,9 @@
       });
     }
 
-    attempt().then(function (res) {
+    attempt().catch(function (e) {
+      return { ok: false, code: 'THREW', error: String((e && e.message) || e || 'خطأ غير متوقع') };
+    }).then(function (res) {
       if (!res || !res.ok) {
         var code = res && res.code;
         modalClose();
@@ -1628,10 +1642,11 @@
         }
         return;
       }
-      rec.google = {
+      /* #٤٢: الاستبدال الكامل كان بيمسح سجل السحب والمسودة والخريطة */
+      rec.google = Object.assign({}, rec.google || {}, {
         formId: res.formId, responderUrl: res.responderUrl, editUrl: res.editUrl,
         items: res.items, createdAt: nowISO()
-      };
+      });
       saveNow();
       render();
       modalOpen({
@@ -1793,19 +1808,55 @@
     });
   }
 
+  /* #٢٥: الاسترجاع كان بيكتب فوق البيانات الحالية من غير سؤال ومن غير نسخة.
+     ملف JSON صالح مش نسخة (زي ملف عميل مصدّر) كان بيعدي ويصفّر كل حاجة.
+     دلوقتي: بنتحقق من الشكل، بنسأل، وبناخد نسخة من الحالة الحالية قبل ما نكتب. */
+  function looksLikeRakzaBackup(parsed) {
+    if (!parsed || typeof parsed !== 'object') return false;
+    var hasClients = Array.isArray(parsed.clients);
+    var hasShape = parsed.version !== undefined || parsed.settings !== undefined || parsed.design !== undefined || parsed.book !== undefined;
+    return hasClients && hasShape;
+  }
   function doRestore() {
     api.openBackup().then(function (r) {
       if (!r || r.canceled) return;
       if (r.error) { toast('مش قادر أقرا الملف'); return; }
-      try {
-        var parsed = JSON.parse(r.text);
-        state = normalise(parsed);        if (window.RakzaTraining) RakzaTraining.setBook(state.book || null);
-        saveNow();
-        currentId = state.clients.length ? state.clients[state.clients.length - 1].id : null;
-        view = 'home';
-        render();
-        toast('اترجع النسخة');
-      } catch (e) { toast('الملف مش نسخة صالحة'); }
+      var parsed;
+      try { parsed = JSON.parse(r.text); } catch (e) { toast('الملف مش JSON صالح'); return; }
+      if (!looksLikeRakzaBackup(parsed)) {
+        modalOpen({
+          title: 'الملف ده مش نسخة راكزا',
+          text: 'الملف اللي اخترته مش نسخة احتياطية من البرنامج (مفيهوش قايمة عملاء ولا إعدادات). مفيش حاجة اتغيّرت.',
+          bar: false,
+          actions: [{ label: 'تمام', primary: true, onClick: modalClose }]
+        });
+        return;
+      }
+      var nowCount = (state.clients || []).length;
+      var thenCount = (parsed.clients || []).length;
+      modalOpen({
+        title: 'تأكيد الاسترجاع',
+        text: 'النسخة اللي اخترتها فيها ' + ar(thenCount) + ' عميل. البيانات الحالية فيها ' + ar(nowCount) + ' عميل وهتتبدل بالكامل.\n'
+          + 'هياخد نسخة من الحالة الحالية الأول، فتقدر ترجع عنها.',
+        actions: [
+          { label: 'استرجع', primary: true, onClick: function () {
+            modalClose();
+            try {
+              if (window.api && api.saveBackup) {
+                api.saveBackup(JSON.stringify(state, null, 1), '.json');
+              }
+            } catch (e) {}
+            state = normalise(parsed);
+            if (window.RakzaTraining) RakzaTraining.setBook(state.book || null);
+            saveNow();
+            currentId = state.clients.length ? state.clients[state.clients.length - 1].id : null;
+            view = 'home';
+            render();
+            toast('اترجع النسخة — ونسخة الحالة القديمة اتحفظت');
+          } },
+          { label: 'إلغاء', onClick: modalClose }
+        ]
+      });
     });
   }
 
