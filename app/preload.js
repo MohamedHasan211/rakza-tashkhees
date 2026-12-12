@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('rakza', {
     decide: (id, action, note) => ipcRenderer.invoke('marsad:decide', id, action, note),
     timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId),
     axes: (jobId) => ipcRenderer.invoke('marsad:axes', jobId),
+    sources: () => ipcRenderer.invoke('marsad:sources'),
     modState: () => ipcRenderer.invoke('marsad:mod-state'),
     modList: () => ipcRenderer.invoke('marsad:mod-list'),
     modEnable: (on) => ipcRenderer.invoke('marsad:mod-enable', on),
