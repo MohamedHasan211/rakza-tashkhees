@@ -10,7 +10,8 @@ window.RakzaEngine = (function () {
    'مش عشان علشان لكن بس كمان كده كدا جدا قوي قوى اوي أو او ثم بعد قبل كل بعض اي أي فين ازاي إزاي ايه إيه ' +
    'ليه ليش دا ده دي دول زي لحد عنده عندها عندهم فيه فيها فيهم عليه عليها عليهم منه منها منهم له لها لهم ' +
    'بين لما لو كانو كانوا حاجة حاجه حاجات شوية شويه برضه برضو يعني خلاص طيب تمام لا نعم شيئ شيء اكتر أكثر ' +
-   'اقل أقل اول أول تاني تانيه تالت بقى بقا').split(/\s+/).forEach(function (w) { STOP[w] = 1; });
+   'اقل أقل اول أول تاني تانيه تالت بقى بقا').split(/\s+/).forEach(function (w) { STOP[norm(w)] = 1; });
+  /* #١٨: المفاتيح بتتطبع بنفس تطبيع الكلام، وإلا «على» و«الى» و«أكثر» و«بقى» تفضل كلمات مفتاحية */
 
   function norm(s) {
     return String(s || '')
@@ -46,6 +47,9 @@ window.RakzaEngine = (function () {
   }
 
   /* ---------------- الأبعاد ---------------- */
+  /* #٧: أسئلة المكتبة اسمها q_proc_ وq_prob_، والمحاور اسمها process وproblem.
+     المقارنة بالبادئة الحرفية كانت بتخلّي محورين من ستة «صفر سؤال» مهما اتجاوبوا. */
+  var DIM_PREFIX = { offer: 'q_offer_', team: 'q_team_', process: 'q_proc_', problem: 'q_prob_', money: 'q_money_', buyer: 'q_buyer_' };
   var DIMENSIONS = [
     { id: 'offer', name: 'المنتج والسعر' },
     { id: 'team', name: 'الفريق' },
@@ -153,7 +157,11 @@ window.RakzaEngine = (function () {
       kw: ['شركه', 'مصنع', 'تاجر', 'فرد'], why: 'نوع العميل بيغير طول الدورة وشكل الاعتراض.', source: 'rackham1988' },
     { id: 'q_buyer_concentration', dim: 'buyer', type: 'choice', q: 'أهم عميل بيمثل كام من شغلك؟',
       options: ['أقل من ١٠٪', '١٠ – ٢٥٪', '٢٥ – ٥٠٪', 'أكثر من ٥٠٪', 'عندي عميل واحد بس'],
-      kw: ['عميل', 'عملاء', 'تركيز'], why: 'التركيز العالي في عميل واحد خطر على الشغل كله.', source: 'jordan2012', help: 'إزاي تحسبها: خد إجمالي اللي دخل لك في آخر ١٢ شهر، وخد اللي جالك من أكبر عميل لوحده، واقسم التاني على الأول، واضرب في ١٠٠.\nمثال بالأرقام: دخل السنة ٢٠٠ ألف، وأكبر عميل دفع ٦٠ ألف: ٦٠ ÷ ٢٠٠ × ١٠٠ = ٣٠٪.\n«٢٥ – ٥٠٪» معناها أكبر عميل بيمثل ربع شغلك لحد نصه.' }
+      kw: ['عميل', 'عملاء', 'تركيز'], why: 'التركيز العالي في عميل واحد خطر على الشغل كله.', source: 'jordan2012', help: 'إزاي تحسبها: خد إجمالي اللي دخل لك في آخر ١٢ شهر، وخد اللي جالك من أكبر عميل لوحده، واقسم التاني على الأول، واضرب في ١٠٠.\nمثال بالأرقام: دخل السنة ٢٠٠ ألف، وأكبر عميل دفع ٦٠ ألف: ٦٠ ÷ ٢٠٠ × ١٠٠ = ٣٠٪.\n«٢٥ – ٥٠٪» معناها أكبر عميل بيمثل ربع شغلك لحد نصه.' },
+    /* الترتيب بين أهل الشغل: سؤال ثابت في كل فورم، ومكانه في البنك عشان قاعدته تلاقيه */
+    { id: 'rank_ten', dim: 'problem', type: 'choice', q: 'تخيّل عشر أشخاص بيشتغلوا نفس شغلك. انت رقم كام فيهم؟',
+      options: ['١ — الأقل فيهم', '٢ – ٣', '٤ – ٦', '٧ – ٩', '١٠ — الأعلى فيهم', 'مش عارف أقيّم'],
+      kw: ['ترتيب', 'الترتيب'], weight: 1, why: 'الترتيب بين شغلانة زي شغلك بيقول فين المشكلة، والتقييم المجرد بيقول إحساس.', source: 'voice2026' }
   ];
 
   /* أسئلة القياس حسب نوع العميل — كلها اختيارات ومقاييس */
@@ -330,21 +338,59 @@ window.RakzaEngine = (function () {
   }
 
   function registerBands(qid, labels) { BAND_REGISTRY[qid] = (labels || []).slice(); }
+  /* #١: حدود المدى مايصحّش تيجي من ذاكرة الجلسة. الترتيب: حدود الفورم اللي معاه (مخزّنة مع العميل)،
+     وبعدها اختيارات السؤال نفسه في البنك، وبعدها جداول الأنواع الثابتة. كلها ثابتة، فنفس السجل = نفس الحكم. */
+  function bandIndexAny(qid, label, extra) {
+    var sets = [];
+    if (extra && extra[qid] && extra[qid].length) sets.push(extra[qid]);
+    var bank = null;
+    for (var i = 0; i < BANK.length; i++) { if (BANK[i].id === qid) { bank = BANK[i]; break; } }
+    if (bank && bank.options && bank.options.length) sets.push(bank.options);
+    var metric = NUM_METRIC[qid];
+    if (metric) {
+      Object.keys(TYPE_BANDS).forEach(function (t) {
+        var arr = TYPE_BANDS[t] && TYPE_BANDS[t][metric];
+        if (arr && arr.length) sets.push(arr);
+      });
+    }
+    for (var j = 0; j < sets.length; j++) {
+      var k = sets[j].indexOf(label);
+      if (k >= 0) return { i: k, len: sets[j].length, set: sets[j] };
+    }
+    return null;
+  }
+  /* حدود المدى المحفوظة مع سجل العميل: من سجله، أو من فورمته، أو مفيش */
+  function bandsFromRecord(rec) {
+    if (!rec || typeof rec !== 'object') return {};
+    if (rec.bands && typeof rec.bands === 'object' && Object.keys(rec.bands).length) return rec.bands;
+    if (rec.template && rec.template.bands && typeof rec.template.bands === 'object') return rec.template.bands;
+    return {};
+  }
   function bandLabels(qid) { return BAND_REGISTRY[qid] || []; }
   function bandIndex(qid, label) { return bandLabels(qid).indexOf(label); }
 
-  /* رقم اتقال في الفويس نوت: بنطلعه بأرقام عربية أو إنجليزي، مع ألف/مليون */
+  /* رقم اتقال في الفويس نوت: عربي أو إنجليزي، بفواصل آلاف أو عشرية، وبألف/مليون بالكلام.
+     #١٩: «٢٠٠،٠٠٠» كانت بتتقري ٢٠٠، و«١٫٥ مليون» كانت بتتقري ١ و٥٠٠٠٠٠، و«مليون ونص» مكانتش بتتقري خالص.
+     و#٣: السنة اللي بعد «سنة/عام» مش رقم شغل، فبتتشال قبل أي حساب. */
   function spokenNumbers(text) {
-    var src = String(text || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+    var src = String(text || '')
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/\u066B/g, '.')
+      .replace(/(\d)[\u066C\u060C](\d{3})/g, '$1$2')
+      .replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
     var out = [];
-    var re = /(\d+(?:\.\d+)?)\s*(مليون|مليونين|ألف|الف|آلاف|الاف|k|K|m|M)?/g;
+    var re = /(\d+(?:\.\d+)?)\s*(مليون|مليونين|ألف|الف|آلاف|الاف|k|K|m|M)?(?:\s*(ونص|ونصف))?/g;
     var m;
     while ((m = re.exec(src))) {
       var n = parseFloat(m[1]);
       if (!isFinite(n)) continue;
       var unit = m[2] || '';
+      var half = m[3] || '';
       if (/مليون/.test(unit) || /^[mM]$/.test(unit)) n *= 1000000;
       else if (/ألف|الف|آلاف|الاف/.test(unit) || /^[kK]$/.test(unit)) n *= 1000;
+      if (half) n += (unit && /مليون/.test(unit)) ? 500000 : (/ألف|الف/.test(unit) ? 500 : 0.5);
+      var before = src.slice(Math.max(0, m.index - 8), m.index);
+      if (!unit && !half && n >= 1900 && n <= 2100 && /(سنة|عام|سنه)\s*$/.test(before)) continue;
       if (n > 0) out.push(Math.round(n));
     }
     return out;
@@ -355,35 +401,71 @@ window.RakzaEngine = (function () {
   }
 
   function nice(n) {
-    if (n >= 1000000) return arDigits(Math.round(n / 100000) / 10) + ' مليون';
-    if (n >= 1000) return arDigits(Math.round(n / 1000)) + ' ألف';
+    if (n >= 1000000) {
+      var m = Math.round(n / 100000) / 10;
+      return arDigits(m % 1 === 0 ? String(m) : String(m).replace('.', '٫')) + ' مليون';
+    }
+    if (n >= 1000) {
+      var k = Math.round(n / 100) / 10;
+      return arDigits(k % 1 === 0 ? String(k) : String(k).replace('.', '٫')) + ' ألف';
+    }
     return arDigits(Math.round(n));
   }
 
   /* مدى حوالين رقم اتقال: نصه، أقل منه شوية، حواليه، أكبر، وأكبر بكتير */
+  /* مدى حوالين رقم اتقال. #٩: الطرفين مايطلعوش نفس الرقم (كان بيطلع «٢ ألف – ٢ ألف جنيه»)،
+     والخانات مايتداخلوش، والخمس خانات كلهم بيمشوا تصاعدي. */
   function bandsAround(n, withCurrency) {
     var cur = withCurrency ? ' جنيه' : '';
-    var a = Math.round(n * 0.5), b = Math.round(n * 0.85), c = Math.round(n * 1.2), d = Math.round(n * 2);
+    var raw = [Math.round(n * 0.5), Math.round(n * 0.85), Math.round(n * 1.2), Math.round(n * 2)];
+    var steps = [1000000, 100000, 10000, 1000, 100, 10, 1];
+    function round(nn) {
+      for (var i = 0; i < steps.length; i++) { if (nn >= steps[i] * 2) return Math.round(nn / steps[i]) * steps[i]; }
+      return Math.max(1, Math.round(nn));
+    }
+    var edges = [];
+    raw.forEach(function (v, i) {
+      var r = round(v);
+      var prev = i ? edges[i - 1] : 0;
+      if (r <= prev) r = prev + Math.max(1, round(Math.max(1, prev * 0.25)));
+      /* الحد لازم يبان مختلف عن اللي قبله بعد التقريب للعرض، وإلا الخانة تبقى فاضية */
+      var guard = 0;
+      while (i && nice(r) === nice(edges[i - 1]) && guard++ < 20) {
+        r = Math.round(r * 1.3) + 1;
+      }
+      edges.push(r);
+    });
     return [
-      'أقل من ' + nice(a) + cur,
-      nice(a) + ' – ' + nice(b) + cur,
-      nice(b) + ' – ' + nice(c) + cur,
-      nice(c) + ' – ' + nice(d) + cur,
-      'أكثر من ' + nice(d) + cur
+      'أقل من ' + nice(edges[0]) + cur,
+      nice(edges[0]) + ' – ' + nice(edges[1]) + cur,
+      nice(edges[1]) + ' – ' + nice(edges[2]) + cur,
+      nice(edges[2]) + ' – ' + nice(edges[3]) + cur,
+      'أكثر من ' + nice(edges[3]) + cur
     ];
   }
 
-  /* المدى النهائي لسؤال: رقم من الفويس نوت الأول، وبعده نوع العميل */
+  /* #٣: الرقم بيتحسب للمقياس اللي هو فيه بس. «المبيعات ٢٠٠ ألف» مش عدد مندوبين،
+     وسنة زي ٢٠١٩ مش إيراد. لكل مقياس مدى معقول، وخارج المدى يبقى الرقم مش بتاعه. */
+  var METRIC_PLAUSIBLE = {
+    revenue: { min: 1000, max: 500000000 },
+    clients: { min: 1, max: 5000 },
+    sellers: { min: 1, max: 200 },
+    leads: { min: 1, max: 100000 }
+  };
+  function numberForMetric(spoken, metric) {
+    var lim = METRIC_PLAUSIBLE[metric];
+    if (!spoken || !spoken.length || !lim) return null;
+    var ok = spoken.filter(function (n) { return n >= lim.min && n <= lim.max; });
+    if (!ok.length) return null;
+    return ok.sort(function (a, b) { return b - a; })[0];
+  }
+
+  /* المدى النهائي لسؤال: رقم من الفويس نوت لو الرقم ده بتاع المقياس ده، وبعده نوع العميل */
   function numericOptions(q, typeId, spoken) {
     var metric = NUM_METRIC[q.id];
     if (!metric) return null;
-    if (spoken && spoken.length) {
-      var n = spoken[0];
-      /* المدى بيتحسب حوالين رقم اتقال في الفويس نوت لو الرقم ده في مقاس المقياس.
-         «٣ عملاء» مش إيراد: قبل كده كان أول رقم في الكلام بيبني مدى الإيراد،
-         فالسؤال بيقول «أقل من ٢ جنيه» — ده مش سؤال بيتقال لعميل. */
-      if (n >= 1000) return bandsAround(n, metric === 'revenue');
-    }
+    var n = numberForMetric(spoken, metric);
+    if (n) return bandsAround(n, metric === 'revenue');
     return bandsFor(metric, typeId);
   }
 
@@ -446,6 +528,7 @@ window.RakzaEngine = (function () {
 
   function designForm(transcript, opts) {
     opts = opts || {};
+    var FORM_BANDS = {};
     /* حالة التعريف شرط قبل أي فورم: مفيش افتراض ومفيش قيمة افتراضية */
     if (window.RakzaDef) {
       var ds = window.RakzaDef.status(opts.definition);
@@ -508,6 +591,7 @@ window.RakzaEngine = (function () {
         questions: withoutMoneyQuestions(TYPE_QUESTIONS[typeId]).map(function (q) {
           var opts = numericOptions(q, typeId, spoken) || q.options || [];
           registerBands(q.id, opts);
+          FORM_BANDS[q.id] = (opts || []).slice();
           return { id: q.id, type: q.type, q: q.q, options: opts, low: q.low, high: q.high, required: true, why: q.why, source: q.source, help: q.why, howto: howtoOf(q), bandsBasis: NUM_METRIC[q.id] ? 'design' : null };
         })
       });
@@ -627,6 +711,7 @@ window.RakzaEngine = (function () {
           var isCov = !!coverageIds[it.id];
           var opts2 = numericOptions(it, typeId, spoken) || it.options || [];
           registerBands(it.id, opts2);
+          FORM_BANDS[it.id] = (opts2 || []).slice();
           return {
             id: it.id, type: it.type, q: it.q, options: opts2, low: it.low, high: it.high,
             required: true, why: it.why, source: it.source,
@@ -675,8 +760,21 @@ window.RakzaEngine = (function () {
       sections = sections.filter(function (s) { return s.questions.length > 0; });
     }
 
-    /* سؤال الترتيب: ثابت في كل فورم، مش في القسم اللي بيتفتح ويقفل */
-    sections.unshift({
+    /* #١٧: التقاعد بالعدّاد بيتطبق على كل أسئلة الفورم — قبل كده كان على السياق الثابت بس،
+       فالسؤال اللي بيفشل ٣ مرات من ٥ كان بيفضل جاي من البنك ومن القياسات زي ما هو */
+    if (window.RakzaQlog) {
+      sections.forEach(function (sec) { sec.questions = keepActive(sec.questions || []); });
+      sections = sections.filter(function (sec) { return (sec.questions || []).length > 0; });
+    }
+
+    /* سؤال الترتيب: ثابت في كل فورم. لو اختير كمان بالكلمات، بنشيل النسخة التانية عشان ما يتسألش مرتين */
+    sections.forEach(function (sec) {
+      sec.questions = (sec.questions || []).filter(function (q) { return q.id !== 'rank_ten'; });
+    });
+    sections = sections.filter(function (sec) { return (sec.questions || []).length > 0; });
+
+    /* سؤال الترتيب: ثابت في كل فورم، مش في القسم اللي بيتفتح ويقفل — وبيتقاعد برضه لو اتقاعد (#١٧) */
+    if (!window.RakzaQlog || window.RakzaQlog.isActive({ qlog: opts.qlog || {} }, 'rank_ten')) sections.unshift({
       id: 'sec-rank',
       title: 'مكانه بين اللي بيشتغلوا نفس الشغل',
       hint: 'مقارنة مش رقم مطلق: الترتيب بين أهل الشغل بيقول فين المشكلة.',
@@ -715,7 +813,7 @@ window.RakzaEngine = (function () {
     }
 
     return {
-      template: { version: 2, title: 'فورم تشخيص — متولّد من الفويس نوت', sections: sections },
+      template: { version: 2, title: 'فورم تشخيص — متولّد من الفويس نوت', sections: sections, bands: FORM_BANDS },
       signals: {
         dimensions: dimTotals,
         keywords: topKeywords(transcript || '', 12),
@@ -783,7 +881,7 @@ window.RakzaEngine = (function () {
       var total = 0, answered = 0;
       (template.sections || []).forEach(function (s) {
         (s.questions || []).forEach(function (q) {
-          if (q.dim === d.id || (q.id && q.id.indexOf('q_' + d.id) === 0)) {
+          if (q.dim === d.id || (q.id && q.id.indexOf(DIM_PREFIX[d.id] || ('q_' + d.id)) === 0)) {
             total++; if (!isEmpty(answers[q.id])) answered++;
           }
         });
@@ -911,6 +1009,8 @@ window.RakzaEngine = (function () {
     setBandOverrides: setBandOverrides,
     TYPE_BANDS: TYPE_BANDS,
     bandLabels: bandLabels,
+    bandIndexAny: bandIndexAny,
+    bandsFromRecord: bandsFromRecord,
     bandIndex: bandIndex,
     registerBands: registerBands,
     spokenNumbers: spokenNumbers,
