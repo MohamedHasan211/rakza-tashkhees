@@ -379,7 +379,10 @@ window.RakzaEngine = (function () {
     if (!metric) return null;
     if (spoken && spoken.length) {
       var n = spoken[0];
-      if (n >= 1000 || metric === 'revenue') return bandsAround(n, metric === 'revenue');
+      /* المدى بيتحسب حوالين رقم اتقال في الفويس نوت لو الرقم ده في مقاس المقياس.
+         «٣ عملاء» مش إيراد: قبل كده كان أول رقم في الكلام بيبني مدى الإيراد،
+         فالسؤال بيقول «أقل من ٢ جنيه» — ده مش سؤال بيتقال لعميل. */
+      if (n >= 1000) return bandsAround(n, metric === 'revenue');
     }
     return bandsFor(metric, typeId);
   }
@@ -512,25 +515,118 @@ window.RakzaEngine = (function () {
     var dimOrder = DIMENSIONS.slice().sort(function (a, b) { return dimTotals[b.id] - dimTotals[a.id]; });
 
     /* كل سؤال لازم يشاور على الكلمات اللي جابته. سؤال مالوش كلمة = مايدخلش الفورم. */
+    /* التغطية بتحصل بعد ما نتأكد إن كلامه اختار سؤال واحد على الأقل:
+       فورم من كلام مالوش ولا كلمة من المكتبة بيتفضل مرفوض زي ما هو. */
+    var realPicks = dimOrder.map(function (d) {
+      return byDim[d.id].filter(function (x) { return x.score > 0 && (x.why || []).length; }).slice(0, perDim);
+    });
+    var realTotal = realPicks.reduce(function (a, p) { return a + p.length; }, 0);
+    if (!realTotal) {
+      return {
+        refused: true,
+        reason: 'كلام العميل مافيهوش كلمة واحدة تختار سؤال من المكتبة. مفيش فورم هيتعمل من غير دليل من كلامه — ارجع للتسجيل وزوّد الكلام.',
+        signals: { dimensions: dimTotals, keywords: topKeywords(transcript || '', 12), words: tokens(transcript || '').length, questions: 0 }
+      };
+    }
+
     var pickedTotal = 0;
+    var coverageDims = [];
     dimOrder.forEach(function (d, idx) {
-      var picks = byDim[d.id].filter(function (x) { return x.score > 0 && (x.why || []).length; }).slice(0, perDim);
+      /* أسئلة القواعد للمحور ده: سؤال مالوش قاعدة في المحور بيتسأل ويفضل «مش مقاس» */
+      var ruleQs = {};
+      var RR = window.RakzaRules && window.RakzaRules.RULES;
+      if (RR) RR.forEach(function (r) {
+        if (r.dim !== d.id) return;
+        (r.when || []).forEach(function (c) { if (c && c.q) ruleQs[c.q] = true; });
+      });
+      var scoredDim = byDim[d.id].filter(function (x) { return x.score > 0 && (x.why || []).length; })
+        .sort(function (a, b) {
+          var ra = ruleQs[a.item.id] ? 1 : 0, rb = ruleQs[b.item.id] ? 1 : 0;
+          if (ra !== rb) return rb - ra;
+          return b.score - a.score;
+        });
+      var picks = scoredDim.slice(0, perDim);
+      var coverageIds = {};
+      var coverage = false;
+      if (!picks.length) {
+        /* محور مالوش كلمة في كلامه: أقل حاجة عشان يتقاس، وبتتعلّم عليه صريح */
+        var pool = byDim[d.id].slice().sort(function (a, b) {
+          var ra = ruleQs[a.item.id] ? 1 : 0, rb = ruleQs[b.item.id] ? 1 : 0;
+          if (ra !== rb) return rb - ra;
+          return (b.item.weight || 1) - (a.item.weight || 1);
+        });
+        picks = pool.slice(0, Math.min(2, perDim));
+        picks.forEach(function (p) { coverageIds[p.item.id] = true; });
+        coverage = picks.length > 0;
+      } else if (!picks.some(function (p) { return ruleQs[p.item.id]; })) {
+        /* المحور اتسأل، بس ولا سؤال من أسئلته بيشغّل قاعدة: بنزوّد سؤال قاعدة واحد
+           وبيتعلّم عليه إنه تغطية، عشان المحور مايفضلش «مش مقاس» وهو متسأل */
+        var extra = byDim[d.id].filter(function (x) { return ruleQs[x.item.id]; })
+          .sort(function (a, b) { return (b.item.weight || 1) - (a.item.weight || 1); })[0];
+        if (extra) { picks = picks.concat([extra]); coverageIds[extra.item.id] = true; coverage = true; }
+      }
+      /* ضمان القياس: لازم في الفورم سؤال (أو أسئلة) تكفي لتشغيل قاعدة واحدة على الأقل
+         للمحور ده — وإلا المحور بيتسأل ويفضل «مش مقاس» مهما جاوب. */
+      if (RR) {
+        var bankById = {};
+        BANK.forEach(function (b) { bankById[b.id] = b; });
+        var have = {};
+        picks.forEach(function (p) { have[p.item.id] = true; });
+        var rulesOfDim = RR.filter(function (r) { return r.dim === d.id; });
+        function ruleMissing(r) {
+          var miss = [];
+          (r.when || []).forEach(function (c) {
+            if (!c || !c.q || have[c.q]) return;
+            if (!bankById[c.q]) { miss.push(null); return; }   /* سؤال مش في البنك: القاعدة دي مش قابلة */
+            miss.push(c.q);
+          });
+          return miss;
+        }
+        var okRule = rulesOfDim.some(function (r) { var m = ruleMissing(r); return m.length === 0; });
+        if (!okRule && rulesOfDim.length) {
+          var best = null;
+          rulesOfDim.forEach(function (r) {
+            var m = ruleMissing(r);
+            if (m.indexOf(null) >= 0 || !m.length) return;
+            if (!best || m.length < best.miss.length) best = { rule: r, miss: m };
+          });
+          if (best) {
+            best.miss.forEach(function (qid) {
+              var it = bankById[qid];
+              if (!it) return;
+              picks = picks.concat([{ item: it, score: 0, why: [] }]);
+              coverageIds[qid] = true;
+            });
+            coverage = true;
+          }
+        }
+      }
+
       if (!picks.length) return;
+      if (coverage) coverageDims.push(d.name);
       pickedTotal += picks.length;
       sections.push({
         id: 'sec-' + d.id,
         title: (5 + idx) + '. ' + d.name,
-        hint: 'أوزان البعد ده في كلامه: ' + dimTotals[d.id],
+        hint: coverage
+          ? 'المحور ده ناقص في كلامه — فيه سؤال تغطية عشان المحور يتقاس بدل ما يفضل «مش مقاس»'
+          : ('أوزان البعد ده في كلامه: ' + dimTotals[d.id]),
         questions: withoutMoneyQuestions(picks.map(function (p) {
           var it = p.item;
+          var isCov = !!coverageIds[it.id];
           var opts2 = numericOptions(it, typeId, spoken) || it.options || [];
           registerBands(it.id, opts2);
           return {
             id: it.id, type: it.type, q: it.q, options: opts2, low: it.low, high: it.high,
             required: true, why: it.why, source: it.source,
-            /* الرابط المنظم: الكلمات من كلام العميل اللي اختارت السؤال، ووزنه */
-            pickedBy: p.why.slice(), pickedScore: p.score,
-            help: it.why + ' (ظهر في كلامه: ' + p.why.join('، ') + ')',
+            /* الرابط المنظم: الكلمات من كلام العميل اللي اختارت السؤال، ووزنه.
+               سؤال التغطية مالوش كلمة، وبيتعلّم عليه بدل ما يزعم رابط مش موجود. */
+            pickedBy: isCov ? [] : p.why.slice(), pickedScore: isCov ? 0 : p.score,
+            coverage: isCov || null,
+            coverageWhy: isCov ? 'سؤال تغطية: المحور مالوش كلمة في كلامه، والسؤال ده اللي بيشغّل قاعدته' : null,
+            help: isCov
+              ? (it.why + ' (سؤال تغطية: مش جاي من كلمة في كلامه، والسؤال ده اللي بيشغّل قاعدة المحور)')
+              : (it.why + ' (ظهر في كلامه: ' + p.why.join('، ') + ')'),
             howto: howtoOf(it)
           };
         }))
@@ -615,6 +711,7 @@ window.RakzaEngine = (function () {
         words: tokens(transcript || '').length,
         questions: qcount,
         droppedNoPurpose: dropped,
+        coverageDims: coverageDims,
         speech: speech,
         speechLine: 'قاعدة «كلام عادي مش استمارة»: اتفحص ' + speech.scanned + ' سؤال — وقع ' + speech.flagged + ' — اتعادت صياغته ' + speech.rephrased + ' — اترفض ' + speech.rejected
       }
