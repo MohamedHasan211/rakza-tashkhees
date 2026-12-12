@@ -208,12 +208,15 @@ window.RakzaRules = (function () {
     { q: 't_large_retention', dim: 'buyer', worst: 'أقل من النص', sev: 2, signal: 'عملاء قدام بيسيبوا', why: 'فقدان العملاء القدام بيمسح أثر أي جهد بيع جديد.' }
   ];
   MEASURE_RULES.forEach(function (m) {
+    /* #٤: المدى الرقمي بيتولّد من كلام العميل وبيتصاعد من الأقل للأعلى، فأسوأ إجابة = أول مدى.
+       القايمة الثابتة (زي «ترشيح/سوشيال/…/مش عارف») مابتتصاعدش، فأسوأ إجابة ممكن تكون آخر اختيار —
+       فبنستخدم النص الصريح ومابنستخدمش «أول اختيار» عليها. */
+    var isBand = !!(window.RakzaEngine && window.RakzaEngine.NUM_METRIC && window.RakzaEngine.NUM_METRIC[m.q]);
+    var cond = isBand ? { q: m.q, bandLow: true, in: [m.worst] } : { q: m.q, in: [m.worst] };
     RULES.push({
       id: 'قياس ' + m.q, dim: m.dim, sev: m.sev || 2,
       signal: m.signal, why: m.why + ' (ده استنتاج من القياس نفسه، مش من مصدر.)',
-      /* #٤: المدى بيتولّد من كلام العميل، فالنص الثابت مش موجود في كل فورم.
-         الشرط بقى «أول مدى» (bandLow) — يعني أسوأ إجابة — والنص الثابت احتياطي بس لو مفيش مدى مسجل. */
-      when: [{ q: m.q, bandLow: true, in: [m.worst] }], source: null, method: 'غير محددة'
+      when: [cond], source: null, method: 'غير محددة'
     });
   });
 
