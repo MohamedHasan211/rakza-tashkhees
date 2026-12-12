@@ -3,6 +3,7 @@
    التشغيل: node worker.js <مجلد البيانات> [مرة واحدة|دائم] */
 'use strict';
 const path = require('path');
+const { arabicWhy } = require('./why');
 const fs = require('fs');
 const { Store } = require('./store');
 const ing = require('./ingest');
@@ -170,6 +171,10 @@ async function processJob(job) {
     }
     if (!job.done.transcribe) {
       const t0 = Date.now();
+      /* المرحلة بتتكتب قبل الشغل الطويل، مش بعده: التفريغ بياخد دقيقة وزيادة،
+         والكارت مايصحّش يقول «المرحلة: audio» وهو بيفرّغ */
+      store.updateJob(job.id, { stage: 'transcribe' });
+      job = store.getJob(job.id);
       segs = await ing.transcribe(wav, path.join(textDir, 'transcript'), job.lang || 'ar');
       fs.writeFileSync(path.join(textDir, 'segments.json'), JSON.stringify(segs, null, 2));
       stageDone(job, 'transcribe', { segments: path.join(textDir, 'segments.json') });
@@ -230,7 +235,7 @@ async function processJob(job) {
     log({ event: 'stage', job: job.id, stage: 'ocr', frames: limit, errors: ocrErrors.length });
     if (ocrErrors.length) {
       /* مشهد من غير نص مقروء = البند بيعدّي بالنص الصوتي بس، والسبب مكتوب في الطابور */
-      store.updateJob(job.id, { note: 'OCR فشل في ' + ocrErrors.length + ' مشهد من ' + limit + ': ' + ocrErrors[0].why });
+      store.updateJob(job.id, { note: 'OCR فشل في ' + ocrErrors.length + ' مشهد من ' + limit + ': ' + arabicWhy(ocrErrors[0].why) });
       job = store.getJob(job.id);
     }
   }
