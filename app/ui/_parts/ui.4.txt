@@ -1007,6 +1007,50 @@
     return spec;
   }
 
+  /* ---------- الاعتماد اللي جوجل قفلته ----------
+     اللي بيوصل من جوجل بالإنجليزي مابيتعرضش زي ما هو: الشاشة عربية، والمستخدم مش مسؤول عن اعتمادنا.
+     الحالة اللي حصلت فعلًا: The OAuth client was disabled — الاعتماد اتقفل من ناحية جوجل. */
+  var GOOGLE_DEAD_RE = /disabled_client|OAuth client was disabled|client.*disabled|unauthorized_client/i;
+  function googleArError(res) {
+    var raw = String((res && (res.error || res.code)) || '');
+    if (GOOGLE_DEAD_RE.test(raw)) {
+      return 'الاعتماد اللي البرنامج بيستخدمه لجوجل اتقفل من ناحية جوجل (OAuth client disabled). ده مش عيب في حسابك ولا في جهازك، ومش هيرجع لوحده. '
+        + 'الطريق اللي شغال: نزّل الفورم كملف — يتطبع على ورق أو يتحفظ PDF، وكمان فيه قايمة أسئلة تتحوّل لجوجل فورم في دقيقة.';
+    }
+    return raw || 'حصل خطأ';
+  }
+  function googleLooksDead(res) { return GOOGLE_DEAD_RE.test(String((res && (res.error || res.code)) || '')); }
+
+  /* تصدير الفورم كملف: الطريق اللي مابيعتمدش على جوجل ولا على نت */
+  function exportFormFile(rec, specOverride) {
+    var spec = specOverride || null;
+    if (!spec) {
+      if (!state.template || !(state.template.sections || []).length) { toast('اعتمد الفورم الأول'); return; }
+      spec = googleSpec(rec);
+    }
+    var total = 0;
+    spec.sections.forEach(function (sec) { total += sec.questions.length; });
+    if (!total) { toast('مفيش أسئلة في الفورم'); return; }
+    api.gform.exportForm(spec, (rec && rec.name) || '').then(function (r) {
+      if (!r || r.canceled) return;
+      if (!r.ok) {
+        modalOpen({ title: 'التصدير مامشيش', text: (r && r.error) || 'حصل خطأ', bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+        return;
+      }
+      modalOpen({
+        title: 'الفورم نزل كملف',
+        text: 'الأسئلة: ' + ar(r.questions) + '\n'
+          + 'ملف للطباعة أو PDF: ' + r.html + '\n'
+          + 'قايمة الأسئلة (تلزقها في جوجل فورم سؤال ورا سؤال): ' + r.txt + '\n'
+          + 'مفيش نت ولا حساب جوجل في الطريق ده.',
+        bar: false,
+        actions: [{ label: 'تمام', primary: true, onClick: modalClose }]
+      });
+    }).catch(function (e) {
+      modalOpen({ title: 'التصدير مامشيش', text: String((e && e.message) || e), bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }] });
+    });
+  }
+
   /* ---------------- جلب إجابات الفورم من جوجل ----------------
      بيقرا أسئلة الفورم من جوجل، ويطابقها بالعنوان مع أسئلة الفورم المعتمد،
      ويملا إجابات العميل. لو فيه أكتر من رد، بيسأله يختار. */
@@ -1327,7 +1371,7 @@
           lastError: { code: (res && res.code) || 'ERROR', error: (res && res.error) || '', status: (res && res.status) || 0, at: nowISO() }
         });
         saveNow();
-        var errText = (res && res.error) || 'حصل خطأ';
+        var errText = googleArError(res);
         var codeTxt = 'جوجل رجّع: ' + ((res && res.status) ? (res.status + ' · ') : '') + ((res && res.code) || 'ERROR') + (errText ? (' · ' + errText) : '');
         if (/scope|PERMISSION_DENIED|insufficient/i.test(errText)) {
           errText = 'جوجل محتاج إذن جديد لقراءة ردود الفورم. افتح الإعدادات، اعمل «خروج» من جوجل، وبعدها «دخول» تاني — الإذن الجديد بيطلب مرة واحدة بس.';
@@ -1487,6 +1531,7 @@
         }
       }
       card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, [
+        el('button', { class: 'btn', type: 'button', onclick: function () { exportFormFile(rec); } }, [document.createTextNode('نزّل الفورم كملف')]),
         el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { pullGoogleAnswers(rec); } }, [document.createTextNode('هات الإجابات من جوجل')]),
         el('button', { class: 'btn', type: 'button', onclick: function () { api.gform.openLink(rec.google.editUrl); } }, [document.createTextNode('افتح الفورم في جوجل')]),
         el('button', { class: 'btn', type: 'button', onclick: function () { toast(copyText(rec.google.responderUrl) ? 'اتنسخ اللينك' : 'مش قادر أنسخ'); } }, [document.createTextNode('انسخ لينك الإرسال')]),
@@ -1508,10 +1553,12 @@
           : null
       ]));
     } else {
-      card.appendChild(el('div', { style: 'margin-top:12px' }, [
-        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { makeGoogleForm(rec); } }, [document.createTextNode('حوّله لجوجل فورم')])
+      card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, [
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { exportFormFile(rec); } }, [document.createTextNode('نزّل الفورم كملف')]),
+        el('button', { class: 'btn btn-soft', type: 'button', onclick: function () { makeGoogleForm(rec); } }, [document.createTextNode('جرّب جوجل فورم مباشرة')])
       ]));
-      card.appendChild(el('p', { class: 'hint', text: googleStatus.signedIn ? 'متوصل بحساب ' + (googleStatus.email || 'جوجل') : 'أول مرة هيفتح جوجل تسجّل دخول مرة واحدة بس.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'الملف بيتطبع على ورق أو يتحفظ PDF، وفيه قايمة أسئلة تتحوّل لجوجل فورم في دقيقة. مابيحتاجش نت ولا حساب جوجل.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'زر جوجل المباشر واقف دلوقتي: الاعتماد اللي البرنامج بيستخدمه اتقفل من ناحية جوجل، ومش هيرجع لوحده.' }));
     }
     return card;
   }
@@ -1572,7 +1619,7 @@
             ]
           });
         } else {
-          var msg = tr((res && res.error) || 'حصل خطأ');
+          var msg = googleArError(res);
           if (res && res.formId) {
             if (!/[.!?]\s*$/.test(msg)) msg += '.';
             msg += ' ' + tr('اتعمل فورم مسودة على جوجل وما اكتملش. جرّب تاني وهنكمّل على نفس الفورم بدل ما نعمل واحد جديد.');
@@ -1611,7 +1658,7 @@
         googleStatus = res.status || googleStatus;
         toast('اتربط جوجل' + (googleStatus.email ? ': ' + googleStatus.email : ''));
       } else {
-        toast((res && res.error) || 'ماحصلش الربط');
+        toast(googleArError(res));
       }
       render();
     });
