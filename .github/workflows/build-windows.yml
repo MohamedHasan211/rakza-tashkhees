@@ -136,9 +136,78 @@ jobs:
           $ytVer | Select-Object -First 1
           Get-ChildItem vendor/yt-dlp | Select-Object Name,Length
 
-          # tesseract اتشال بالكامل: الباني قرر ميشحنش لا البايناري ولا tessdata
+          # ---- tesseract: المحرك + بيانات اللغة (عربي وإنجليزي) جوّه الباكدج ----
+          # المصدر مثبّت ببصمة، والمثبّت NSIS فـ7z بيفكّه (مش Inno).
+          $teSetup = Join-Path $env:RUNNER_TEMP 'tesseract-setup.exe'
+          Get-Pinned 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $teSetup 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9' 'tesseract installer'
+
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          if (!(Test-Path $sevenZip)) { $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source }
+          if (!$sevenZip -or !(Test-Path $sevenZip)) { throw '7z.exe was not found on the runner, so the tesseract installer cannot be unpacked' }
+          $teRaw = Join-Path $env:RUNNER_TEMP 'tesseract-raw'
+          Remove-Item $teRaw -Recurse -Force -ErrorAction SilentlyContinue
+          & $sevenZip x -y "-o$teRaw" $teSetup | Select-Object -Last 2
+          if ($LASTEXITCODE -ne 0) { throw "7z could not unpack the tesseract installer (exit $LASTEXITCODE)" }
+
+          New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
+          # المانيفست هو العقد: كل ملف لازم يكون موجود وبالبصمة نفسها، وإلا البيلد يفشل
+          $manifest = @(Get-Content 'build/مرصد-tesseract-manifest.txt' | Where-Object { $_ -match '^\s*[0-9a-f]{64}\s+\d+\s+\S+' })
+          if ($manifest.Count -ne 27) { throw "The tesseract manifest should list 27 files, found $($manifest.Count)" }
+          $total = 0
+          foreach ($line in $manifest) {
+            $parts = $line.Trim() -split '\s+'
+            $sha = $parts[0]; $size = [int64]$parts[1]; $name = $parts[2]
+            $src = Get-ChildItem $teRaw -Recurse -File -Filter $name | Where-Object { $_.Length -eq $size } | Select-Object -First 1
+            if (-not $src) { throw "The tesseract installer does not contain $name ($size bytes)" }
+            $got = (Get-FileHash $src.FullName -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "$name sha256 mismatch: $got != $sha" }
+            Copy-Item $src.FullName "vendor/tesseract/$name" -Force
+            $total += $size
+          }
+          if ($total -ne 121408797) { throw "The tesseract engine files total $total bytes, expected 121408797" }
+          Write-Host "tesseract engine: $($manifest.Count) files, $total bytes, every sha256 matched the manifest"
+
+          # بيانات اللغة من tessdata_fast بإصدار مقفول (الأخف اللي بيقرا شاشة بشكل مقبول)
+          $tdBase = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd'
+          Get-Pinned "$tdBase/ara.traineddata" 'vendor/tesseract/tessdata/ara.traineddata' 'e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729' 'ara.traineddata'
+          Get-Pinned "$tdBase/eng.traineddata" 'vendor/tesseract/tessdata/eng.traineddata' '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2' 'eng.traineddata'
+          Get-ChildItem vendor/tesseract/tessdata | Select-Object Name,Length
+          Get-ChildItem vendor/tesseract -File | Measure-Object -Property Length -Sum | Select-Object Count,Sum
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
 
+
+      - name: Prove tesseract reads Arabic on Windows
+        shell: pwsh
+        run: |
+          # الحكم النهائي: المحرك اللي هيتشحن لازم يطلّع ara و eng، ويقرا عربي من صورة حقيقية.
+          # لو أي حارس فشل، بنطبع مخرجات tesseract نفسها مش بس إن الحارس فشل.
+          $tess = Join-Path $PWD 'vendor/tesseract/tesseract.exe'
+          if (!(Test-Path $tess)) { throw 'tesseract.exe is not in vendor/tesseract' }
+          $td = Join-Path $PWD 'vendor/tesseract/tessdata'
+          (& $tess --version 2>&1) | Select-Object -First 3
+          $langs = (& $tess --list-langs 2>&1 | Out-String).Trim()
+          Write-Host "tesseract --list-langs said:"
+          Write-Host $langs
+          if ($langs -notmatch '(?m)^\s*ara\s*$') { throw "tesseract --list-langs did not show ara. Actual output: $langs" }
+          if ($langs -notmatch '(?m)^\s*eng\s*$') { throw "tesseract --list-langs did not show eng. Actual output: $langs" }
+          $img = Join-Path $PWD 'app/test/fixtures/arabic-screen.png'
+          if (!(Test-Path $img)) { throw "the Arabic test image is missing: $img" }
+          $out = (& $tess $img stdout -l ara+eng --tessdata-dir $td 2>&1 | Out-String).Trim()
+          $code = $LASTEXITCODE
+          Write-Host "OCR output (exit $code):"
+          Write-Host $out
+          if ($code -ne 0) { throw "tesseract exited $code on the Arabic test image. Actual output: $out" }
+          if ($out -notmatch '[\u0600-\u06FF]') { throw "OCR on the Arabic test image returned no Arabic characters. Actual output: $out" }
+          $words = @($out -split '\s+' | Where-Object { $_ -match '[\u0600-\u06FF]' })
+          if ($words.Count -lt 3) { throw "OCR found only $($words.Count) Arabic words. Actual output: $out" }
+          Write-Host "OCR is real on Windows: $($words.Count) Arabic words."
+          # اختبارات الباني نفسها، بنفس المحرك وبيانات اللغة اللي هتتشحن
+          $env:MARSAD_TESSERACT = $tess
+          $env:TESSDATA_PREFIX = $td
+          node app/test/marsad-ocr-real.test.js
+          if ($LASTEXITCODE -ne 0) { throw "marsad-ocr-real.test.js failed with exit code $LASTEXITCODE" }
+          node app/test/marsad-tessdata-wire.test.js
+          if ($LASTEXITCODE -ne 0) { throw "marsad-tessdata-wire.test.js failed with exit code $LASTEXITCODE" }
 
       - name: Assemble the app folder
         shell: pwsh
@@ -158,6 +227,8 @@ jobs:
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
           Copy-Item vendor/ffmpeg/ffmpeg.exe,vendor/ffmpeg/ffprobe.exe Rakza/resources/app/vendor/ffmpeg/
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/yt-dlp | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
+          Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
           Copy-Item vendor/yt-dlp/yt-dlp.exe Rakza/resources/app/vendor/yt-dlp/
           Copy-Item build/README.txt Rakza/README.txt
           Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
@@ -184,11 +255,19 @@ jobs:
             'Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe',
             'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
             'Rakza/resources/app/vendor/whisper/whisper-cli.exe',
-            'Rakza/resources/app/vendor/yt-dlp/yt-dlp.exe'
+            'Rakza/resources/app/vendor/yt-dlp/yt-dlp.exe',
+            'Rakza/resources/app/vendor/tesseract/tesseract.exe',
+            'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
+            'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata'
           )) {
             if (!(Test-Path $f)) { throw "Missing from the package: $f" }
             if ((Get-Item $f).Length -eq 0) { throw "Empty file in the package: $f" }
           }
+          # محرك tesseract بيتشحن مع كل DLLs بتاعته (26) — ناقص واحد = المحور بيموت
+          $tessDlls = @(Get-ChildItem 'Rakza/resources/app/vendor/tesseract' -Filter *.dll)
+          if ($tessDlls.Count -ne 26) { throw "the packaged app has $($tessDlls.Count) tesseract DLLs, expected 26" }
+          $tessBytes = (Get-ChildItem 'Rakza/resources/app/vendor/tesseract' -File -Recurse | Measure-Object -Property Length -Sum).Sum
+          Write-Host "tesseract in the package: engine + $($tessDlls.Count) DLLs + tessdata, $tessBytes bytes"
           # مرصد جزء من البرنامج: ملفاته لازم تبقى في الباكدج
           foreach ($f in @('app/marsad-supervisor.js')) {
             if (Test-Path $f) {
@@ -329,8 +408,8 @@ jobs:
 
             راكزا ${{ inputs.version }} — النسخة الكاملة للويندوز.
 
-            ملاحظة: محور «النص على الشاشة» متوقف في النسخة دي — أداة قراءة النص من الصور (tesseract)
-            مش متنزّلة في البيلد ده، فالمحور بيقول «مش مقاس» وبيقول السبب. باقي المحاور بتتقاس عادي.
+            محور «النص على الشاشة» بقى شغّال: محرك قراءة النص من الصور (tesseract) وبيانات اللغة
+            العربية والإنجليزية جوّه البرنامج، فالمحور بيتقاس بدل ما يقول «مش مقاس».
 
             برنامج التشخيص — المرحلة الأولى. نافذة واحدة، خطوة ورا خطوة، محلي بالكامل.
 
