@@ -37,6 +37,19 @@ function server() {
           + '<item><title>صفحة تانية</title><link>http://HOST/page2</link></item>'
           + '</channel></rss>'.replace(/HOST/g, req.headers.host));
       }
+      if (u === '/feedimages.xml') {
+        res.writeHead(200, { 'content-type': 'application/rss+xml' });
+        return res.end('<rss><channel>'
+          + '<item><title>خبر</title><link>http://' + req.headers.host + '/img/a.jpg</link></item>'
+          + '<item><title>خبر ٢</title><link>http://' + req.headers.host + '/img/b.webp</link></item>'
+          + '</channel></rss>');
+      }
+      if (u === '/feedmany.xml') {
+        res.writeHead(200, { 'content-type': 'application/rss+xml' });
+        let body = '<rss><channel>';
+        for (let k = 0; k < 20; k++) body += '<item><title>ع' + k + '</title><link>http://' + req.headers.host + '/p/' + k + '</link></item>';
+        return res.end(body + '</channel></rss>');
+      }
       if (u === '/pagewithfeed') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end('<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"><title>صفحة فيها فيد</title></head><body><p>صفحة بتعلن عن فيد بتاعها، والجامع بيلاقيه ويضيفه لوحده من غير ما حد يقوله.</p></body></html>');
@@ -114,8 +127,8 @@ function server() {
 (async function () {
   const root3 = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-'));
   const s3 = createSources({ root: root3 });
-  const zero = s3.seedIfEmpty();
-  ok(zero === 0 && s3.list().sources.length === 0, 'اخترع مصادر من غير قايمة');
+  const zero = s3.seedIfEmpty('');
+  ok(zero === 0 && s3.list().sources.length === 0, 'زرع مصادر من غير قايمة');
   const one = s3.seedIfEmpty('https://example.invalid/a.xml,https://example.invalid/b');
   ok(one === 2 && s3.list().sources.length === 2, 'قايمة البداية ماتسجلتش');
   ok(s3.list().sources.every(function (x) { return /بداية/.test(x.addedBy); }), 'المصدر مش معلّم إنه بداية');
@@ -194,4 +207,29 @@ function server() {
   ok(s7b.list().sources.filter(function (x) { return x.kind === 'feed'; }).length === 1, 'الفيد اتضاف مرتين عبر التشغيلات');
   srv7.srv.close();
   console.log('feed-discovery: ' + (feeds.length === 1 ? 'ok' : 'fail'));
+})();
+
+/* صور الفيد مش مصادر، والنمو في الدورة ليه سقف */
+(async function () {
+  const root8 = fs.mkdtempSync(path.join(os.tmpdir(), 'assets-'));
+  const srv8 = await server();
+  const s8 = createSources({ root: root8 });
+  s8.add({ url: srv8.base + '/feedimages.xml', kind: 'feed' });
+  await s8.cycle({});
+  const urls = s8.list().sources.map(function (x) { return x.url; });
+  ok(!urls.some(function (u) { return /\.(jpg|png|webp)(\?|$)/i.test(u); }), 'صورة دخلت القايمة: ' + urls.join(','));
+  srv8.srv.close();
+  console.log('assets: ' + (urls.length === 1 ? 'ok' : 'fail'));
+})();
+
+(async function () {
+  const root9 = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-'));
+  const srv9 = await server();
+  const s9 = createSources({ root: root9 });
+  s9.add({ url: srv9.base + '/feedmany.xml', kind: 'feed' });
+  const r = await s9.cycle({ maxAdds: 3 });
+  const added = s9.list().sources.length - 1;
+  ok(added <= 3, 'النمو عدّى السقف: ' + added);
+  srv9.srv.close();
+  console.log('cap: ' + (added <= 3 ? 'ok' : 'fail'));
 })();
