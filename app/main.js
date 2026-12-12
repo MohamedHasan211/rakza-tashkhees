@@ -1048,6 +1048,9 @@ ipcMain.handle('google:responses', async function (evt, formId) {
    الطريق اللي مابيعتمدش على أي اعتماد من جوجل: ملف HTML يتطبع (ورق أو PDF)،
    وملف TXT فيه الأسئلة بنوعها واختياراتها يبقى يتحوّل لجوجل فورم في دقيقة.
    السبب: الاعتماد اللي البرنامج بيستخدمه اتقفل من جوجل، والزر المباشر وقف. */
+/* أي نص في ورقة العميل لازم يكون كلام: رمز داخلي زي «owner» مابيطلعش في ورقة بتتطبع.
+   لو لقينا واحد، بنرفض نبني الملف ونقول أنهي سؤال — أحسن من فورم نصّه لاتيني. */
+var BARE_ID = /^[a-z][a-z0-9_.-]*$/;
 function formExportFiles(spec) {
   const esc = function (v) {
     return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -1058,6 +1061,30 @@ function formExportFiles(spec) {
   const title = spec.title || 'فورم تشخيص';
   const desc = spec.description || '';
   const sections = spec.sections || [];
+
+  /* فحص النصوص: عنوان، وصف، عنوان جزء، نص سؤال، اختيارات. أي رمز داخلي = رفض */
+  const offenders = [];
+  const checkText = function (where, val) {
+    const v = String(val === undefined || val === null ? '' : val).trim();
+    if (v && BARE_ID.test(v)) offenders.push(where + ': «' + v + '»');
+  };
+  checkText('عنوان الفورم', title);
+  checkText('وصف الفورم', desc);
+  sections.forEach(function (sec, si) {
+    checkText('عنوان الجزء ' + (si + 1), sec.title);
+    (sec.questions || []).forEach(function (q, qi) {
+      checkText('سؤال ' + (qi + 1), q.title);
+      checkText('ملاحظة سؤال ' + (qi + 1), q.description);
+      (q.options || []).forEach(function (o) { checkText('اختيار في سؤال ' + (qi + 1), o); });
+      if (q.lowLabel) checkText('طرف المقياس في سؤال ' + (qi + 1), q.lowLabel);
+      if (q.highLabel) checkText('طرف المقياس في سؤال ' + (qi + 1), q.highLabel);
+    });
+  });
+  if (offenders.length) {
+    return { refused: true, questions: 0, offenders: offenders,
+      error: 'الفورم فيه ' + offenders.length + ' نص طالع برمز داخلي بدل كلام: ' + offenders.slice(0, 4).join(' · ')
+        + '. مش هينفع أطلّع ورقة فيها رموز داخلية — اتأكد إن مكتبة الأنواع محمّلة وجرّب تاني.' };
+  }
 
   /* نص للنسخ في جوجل فورم */
   const t = [];
@@ -1122,10 +1149,22 @@ function formExportFiles(spec) {
 ipcMain.handle('form:export', async function (evt, spec, name) {
   try {
     const out = formExportFiles(spec || {});
+    if (out.refused) return { ok: false, refused: true, offenders: out.offenders || [], error: out.error };
     if (!out.questions) return { ok: false, error: 'مفيش أسئلة في الفورم' };
     const stamp = new Date().toISOString().slice(0, 10) + '-' + String(new Date().getHours()).padStart(2, '0') + String(new Date().getMinutes()).padStart(2, '0');
     const base = 'rakza-form-' + stamp;
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    /* تصدير من غير نافذة حفظ (تشغيل آلي/اختبار المسار الحقيقي): RAKZA_EXPORT_DIR */
+    if (process.env.RAKZA_EXPORT_DIR) {
+      const dir = process.env.RAKZA_EXPORT_DIR;
+      try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+      const htmlPath = path.join(dir, base + '.html');
+      const txtPath = path.join(dir, base + '.txt');
+      fs.writeFileSync(htmlPath, out.html, 'utf8');
+      fs.writeFileSync(txtPath, out.txt, 'utf8');
+      log('form:export (dir) ' + out.questions + ' questions -> ' + htmlPath);
+      return { ok: true, html: htmlPath, txt: txtPath, questions: out.questions };
+    }
     const r = await dialog.showSaveDialog(win, {
       title: 'نزّل الفورم كملف',
       defaultPath: path.join(app.getPath('downloads'), base + '.html'),
@@ -1716,4 +1755,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-     }
+       }
