@@ -63,7 +63,9 @@ jobs:
           mkdir -p app/vision-lab/bench/frames
           for i in 0 1 2 3 4 5 6 7 8 9; do
             dst="app/vision-lab/bench/frames/f$i.png"
-            cat $(git ls-tree -r --name-only origin/vision-bench build/vision-bench/frames-b64/ | grep "f$i.png.b64" | sort) | tr -d ' \t\r\n' | base64 -d > "$dst"
+            for part in $(git ls-tree -r --name-only origin/vision-bench build/vision-bench/frames-b64/ | grep "f$i.png.b64" | sort); do
+              git show "origin/vision-bench:$part"
+            done | tr -d ' \t\r\n' | base64 -d > "$dst"
             got=$(sha256sum "$dst" | cut -d' ' -f1)
             [ "$got" = "${WANT[$dst]}" ] || { echo "sha256 mismatch $dst: $got"; exit 1; }
             echo "$dst $(stat -c%s "$dst") bytes sha256 $got"
