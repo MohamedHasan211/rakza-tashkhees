@@ -1,3 +1,45 @@
+  function followTokens(t) {
+    return segNorm(t).split(' ').filter(function (w) { return w.length >= 3 && FOLLOW_STOP.indexOf(w) < 0; });
+  }
+
+  /* توزيع كلام الفويس نوتس على الأسئلة: تطابق بكلمات السؤال.
+     أي جملة مش واضحة بتروح قايمة «محتاج تحديد» — ممنوع تخمين سؤال. */
+  /* اختيارين في نفس الجملة، أو نفي قبل الاختيار = مفيش تطبيق. الجملة تروح المراجعة بسبب مكتوب. */
+  /* كلمات الفويس بتربط الجملة بمحور — من غير ما نعتمد على نص سؤال المتابعة */
+  var DIM_WORDS = {
+    offer: ['سعر', 'أسعار', 'اسعار', 'أرخص', 'ارخص', 'أغلى', 'اغلى', 'غالي', 'رخيص', 'منافس', 'منافسين', 'سوق', 'قيمة', 'عرض', 'عروض', 'منتج', 'بضاعة'],
+    team: ['فريق', 'مندوب', 'مندوبين', 'موظف', 'موظفين', 'تدريب', 'مبتدئ', 'خبرة', 'تعيين'],
+    process: ['بيع', 'بيبيع', 'صفقة', 'صفقات', 'طريقة', 'خطوات', 'مكالمة', 'كول', 'واتساب', 'متابعة'],
+    problem: ['مشكلة', 'مشاكل', 'خسارة', 'بنخسر', 'شكوى', 'تأخير', 'غلط', 'تعطل'],
+    money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
+    buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
+  };
+  function dimsInText(t) {
+    var low = segNorm(t);
+    var out = [];
+    Object.keys(DIM_WORDS).forEach(function (d) {
+      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
+      if (hit) out.push(d);
+    });
+    return out;
+  }
+
+  function optionHitsFor(q, text) {
+    var t = segNorm(text);
+    var hits = [];
+    ((q && q.options) || []).forEach(function (o) {
+      var on = segNorm(o);
+      if (on && t.indexOf(on) >= 0) hits.push(o);
+    });
+    return hits;
+  }
+  function negatedBefore(text, option) {
+    var t = segNorm(text), on = segNorm(option);
+    var i = t.indexOf(on);
+    if (i < 0) return false;
+    var before = t.slice(Math.max(0, i - 14), i);
+    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
+  }
   function rejectReason(text, tokens) {
     var t = String(text || '').trim();
     if (t.length < 8 || (tokens || []).length < 2) return 'مش مفهوم — الجملة قصيرة أو مافيهاش كلام كفاية';
@@ -38,7 +80,8 @@
   function followDistribute(rec) {
     var f = followOf(rec);
     f.review = [];
-    f.questions.forEach(function (q) { q.answer = null; });
+    /* #٣٣: اللي محمد ربطه بإيده بيفضل مكانه — التوزيع بيملا الفاضي بس */
+    f.questions.forEach(function (q) { if (!(q.answer && q.answer.manual)) q.answer = null; });
     var all = [];
     f.notes.forEach(function (n, ni) {
       (n.segs || []).forEach(function (sg) { all.push({ noteIdx: ni, from: sg.from, text: String(sg.text || '') }); });
@@ -129,7 +172,8 @@
       if (!saved || !saved.path) { modalClose(); return null; }
       modalOpen({ title: 'بيحوّل الصوت لمكتوب…', text: 'بيشتغل على المعالج.', pct: 3 });
       /* initial prompt: كلمات المجال + نص أسئلة المتابعة — بيرفع دقة اللهجة، ومش بيغيّر كلام العميل */
-      var prompt = 'تشخيص، هامش ربح، مضخات، فريق البيع، السعر، الاعتراض، متابعة، صفقة، عميل، تدريب. ' +
+      /* #٣١: «مضخات» كانت بتتحقن في تفريغ كل عميل — الكلمات المجالية بقت عامة */
+      var prompt = 'تشخيص، هامش ربح، فريق البيع، السعر، الاعتراض، متابعة، صفقة، عميل، تدريب. ' +
         String(f.text || followBuildText(rec)).slice(0, 220);
       return api.transcribe({ wavPath: saved.path, model: model, prompt: prompt }).then(function (r) {
         if (!r || !r.ok) {
@@ -292,7 +336,9 @@
     return {
       one: { n: 1, at: at1, R: R1, inputs: { form: true, follow: false, test: false }, follow: null, test: null },
       two: { n: 2, at: at2, R: R2, inputs: { form: true, follow: ov.applied.length > 0, test: false }, follow: ov, test: null },
-      three: { n: 3, at: at3, R: R2, inputs: { form: true, follow: ov.applied.length > 0, test: !!last }, follow: ov, test: last ? last.score : null }
+      /* #٢٦: تحليل ٣ هو تحليل ٢ بالحرف + نتيجة الاختبار محفوظة معاه. مفيش حكم تالت،
+         فالكارت بيقول كده بدل ما يدّعي إن الاختبار دخل ترتيب الجلسات. */
+      three: { n: 3, at: at3, R: R2, sameAs: last ? 2 : 0, inputs: { form: true, follow: ov.applied.length > 0, test: !!last }, follow: ov, test: last ? last.score : null }
     };
   }
 
@@ -336,8 +382,8 @@
 
   function analysesCard(rec, A) {
     var card = el('div', { class: 'card', 'data-no-i18n': '1' });
-    card.appendChild(el('h2', { text: 'التحليلات التلاتة' }));
-    card.appendChild(el('p', { class: 'hint', text: 'نفس المحرك في التلاتة، والفرق في المدخلات. التدريب النهائي مبني على تحليل ٣.' }));
+    card.appendChild(el('h2', { text: 'التحليل ومدخلاته' }));
+    card.appendChild(el('p', { class: 'hint', text: 'نفس المحرك في كل مرة، والفرق في المدخلات. التحليل ٣ هو التحليل ٢ بعد ما تتسجل نتيجة الاختبار — الأحكام زي ما هي، والاختبار بيتحفظ كقياس.' }));
     var list = el('ul', { class: 'why-list' });
     [A.one, A.two, A.three].forEach(function (x) {
       var parts = ['الفورم'];
@@ -376,9 +422,9 @@
       card.appendChild(el('p', { class: 'hint', text: 'فحص الاتساق: مفيش حكم اتغيّر بين التحليلات التلاتة.' }));
     }
     if (A.three && A.three.test) {
-      card.appendChild(el('p', { class: 'hint', text: 'الاختبار: ' + ar(A.three.test.correct) + ' من ' + ar(A.three.test.total) + ' · ' + ar(A.three.test.pct) + '٪ — دخل ترتيب الجلسات في الخطة.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'الاختبار: ' + ar(A.three.test.correct) + ' من ' + ar(A.three.test.total) + ' · ' + ar(A.three.test.pct) + '٪ — محفوظ كقياس، ومابيغيّرش الأحكام.' }));
     } else {
-      card.appendChild(el('p', { class: 'hint', text: 'لسه مفيش نتيجة اختبار، فتحليل ٣ زي تحليل ٢.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'لسه مفيش نتيجة اختبار، فمفيش تحليل ٣.' }));
     }
     return card;
   }
@@ -480,7 +526,8 @@
         ta2.addEventListener('change', function () {
           n.text = ta2.value;
           var segs = String(n.text || '').split(/[.؟!]\s+/).filter(function (x) { return x.trim(); });
-          n.segs = segs.map(function (t, i) { return { from: i * 3, to: i * 3 + 3, text: t.trim() }; });
+          /* #٣٢: كان بيدّي كل مقطع وقت مخترع (٠:٠٠، ٠:٠٣، ٠:٠٦…) بعد تعديل النص بإيد */
+          n.segs = segs.map(function (t) { return { from: null, to: null, untimed: true, text: t.trim() }; });
           n.edited = true;
           followDistribute(rec);
           save(); render();
@@ -591,7 +638,9 @@
         return res;
       });
     }
-    attempt().then(function (res) {
+    attempt().catch(function (e) {
+      return { ok: false, code: 'THREW', error: String((e && e.message) || e || 'خطأ غير متوقع') };
+    }).then(function (res) {
       if (!res || !res.ok) {
         tg.lastError = { code: (res && res.code) || 'ERROR', error: (res && res.error) || '', at: nowISO() };
         saveNow();
@@ -650,6 +699,17 @@
         return;
       }
       var r = responses[0];
+      /* #٣٤: نفس الرد لو اتسحب تاني مابيتسجلش مرتين (كان بيطلع baseline وretest من نفس الرد) */
+      var rid = String((r && (r.responseId || r.id)) || '');
+      var already = rid ? testsOf(rec).filter(function (t) { return String(t.responseId || '') === rid; })[0] : null;
+      if (!already && rid && String(tg.lastPullResponseId || '') === rid) {
+        modalOpen({
+          title: 'الرد ده متسجل قبل كده',
+          text: 'آخر رد اتحفظ هو نفسه اللي رجع دلوقتي. مفيش نتيجة جديدة تتحفظ، ولو العميل ملاش الرد تاني هيتحفظ لوحده.',
+          bar: false, actions: [{ label: 'تمام', primary: true, onClick: modalClose }]
+        });
+        return;
+      }
       var byTitle = {};
       (r.answers || []).forEach(function (a) { if (a && a.title) byTitle[normTitle(a.title)] = String(a.value || ''); });
       var answers = {}, missing = [];
@@ -672,7 +732,7 @@
       var sc = window.RakzaTest.score(test, answers);
       var kind = testsOf(rec).length ? 'retest' : 'baseline';
       testsOf(rec).push({
-        id: test.id, kind: kind, at: sc.at || nowISO(), source: 'google',
+        id: test.id, kind: kind, at: sc.at || nowISO(), source: 'google', responseId: rid,
         dims: test.dims, version: test.version,
         itemIds: (test.items || []).map(function (x) { return x.id; }),
         answers: answers, score: sc
@@ -897,11 +957,14 @@
   }
 
   /* ---------------- ٥. خريطة الفجوة ---------------- */
+  /* #٣٠: البادئة الصحيحة لكل محور — q_proc_ وq_prob_ مش q_process_ وq_problem_ */
+  var DIM_Q_PREFIX = { offer: 'q_offer_', team: 'q_team_', process: 'q_proc_', problem: 'q_prob_', money: 'q_money_', buyer: 'q_buyer_' };
   function dimEvidence(rec, dimId) {
     var total = 0, answered = 0;
-    (template().sections || []).forEach(function (sec) {
+    var pre = DIM_Q_PREFIX[dimId] || ('q_' + dimId);
+    (templateOf(rec).sections || []).forEach(function (sec) {
       (sec.questions || []).forEach(function (q) {
-        if (q.dim === dimId || (q.id && q.id.indexOf('q_' + dimId) === 0)) {
+        if (q.dim === dimId || (q.id && q.id.indexOf(pre) === 0)) {
           total++;
           var v = (rec.answers || {})[q.id];
           if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length))) answered++;
@@ -1205,12 +1268,22 @@
     var bar = el('div', { class: 'stepbar' });
     bar.appendChild(el('button', {
       class: 'big-btn', type: 'button', 'data-gate': 'result',
-      disabled: nVerdicts ? null : 'disabled',
       onclick: function () {
-        if (!nVerdicts) { toast(whyBlocked); return; }
+        /* #٢٤: الحالة بتتحسب وقت الضغط — الإجابة بتنادي save() ومابتستدعيش رسم،
+           فالزر كان بيفضل مقفول بعد الإجابة اللي بتفتحه. */
+        var now = analysisOf(rec);
+        var n = (now && now.verdicts || []).length;
+        if (!n) {
+          var pr = (window.RakzaEngine && rec) ? RakzaEngine.analyzeClient(rec, rec.template || template()) : null;
+          var done = pr ? pr.requiredDone : 0, req = pr ? pr.requiredTotal : 0;
+          toast(done
+            ? ('التحليل مقفول: اتجاوب ' + ar(done) + ' من ' + ar(req) + ' سؤال، ومفيش ولا إجابة شغّلت قاعدة من المكتبة. كمّل الإجابات اللي عليها القواعد.')
+            : ('التحليل مقفول: مفيش ولا إجابة متسجلة. اتجاوب ' + ar(req) + ' سؤال مطلوب الأول.'));
+          return;
+        }
         saveNow(); view = 'result'; render();
       }
-    }, [document.createTextNode(nVerdicts ? 'خلصت — شوف التحليل' : 'التحليل مقفول — محتاج إجابة تشغّل قاعدة')]));
+    }, [document.createTextNode('خلصت — شوف التحليل')]));
     if (whyBlocked) {
       bar.appendChild(el('p', { class: 'hint', 'data-no-i18n': '1', 'data-gate-why': 'result', text: whyBlocked }));
     }
@@ -1547,7 +1620,8 @@
         el('p', { class: 'hint', text: 'مكتبة القواعد ' + R.version + ' · ' + R.packDate + ' · ' + ar(R.rulesTotal) + ' قاعدة. كل حكم جنبه القاعدة اللي شغلتها، والإجابة اللي اتبنى عليها، ومصدرها.' })
       ]);
       if (R.verdicts.length) {
-        R.verdicts.slice(0, 4).forEach(function (v) {
+        /* #٣٥: كل الأحكام تتعرض، ومعاها عددها — كان بيقطع عند ٤ من غير ما يقول */
+        R.verdicts.forEach(function (v) {
           var box = el('div', { class: 'rule-verdict' });
           box.appendChild(el('div', { class: 'rv-head' }, [
             el('span', { class: 'rv-dim', text: v.name }),
