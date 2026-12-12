@@ -28,7 +28,9 @@
     var repObj = null;
     if (window.RakzaReports && R) {
       if (reportKind === 'client') {
-        repObj = RakzaReports.buildClient(rec, R, plan, analysisOpts || {});
+        var cOpts = analysisOpts || {};
+        cOpts.template = template();
+        repObj = RakzaReports.buildClient(rec, R, plan, cOpts);
         var leak = RakzaReports.leakTest(repObj, { otherNames: otherNames });
         text = RakzaReports.clientText(repObj);
         s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
