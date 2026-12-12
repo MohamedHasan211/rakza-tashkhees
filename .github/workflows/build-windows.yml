@@ -136,26 +136,9 @@ jobs:
           $ytVer | Select-Object -First 1
           Get-ChildItem vendor/yt-dlp | Select-Object Name,Length
 
-          # ---- tesseract: متأجل (مؤقتاً) ----
-          # مثبّت Inno مابيشتغلش صامت على العامل (بيعلّق قبل ما يكتب سطر لوج واحد)،
-          # وقررنا نشحن البيلد ده من غير tesseract ونقولها في الإصدار. tessdata بينزل
-          # هنا عشان يبقى جاهز في مكانه لما tesseract يتحل في بيلد جاي.
-          # ---- tessdata: ara + eng من tessdata_best عند كوميت مقفول، جنب tesseract.exe ----
-          New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
-          $tdBase = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec'
-          Get-Pinned "$tdBase/ara.traineddata" (Join-Path $env:RUNNER_TEMP 'ara.traineddata') 'ab9d157d8e38ca00e7e39c7d5363a5239e053f5b0dbdb3167dde9d8124335896' 'ara.traineddata'
-          Get-Pinned "$tdBase/eng.traineddata" (Join-Path $env:RUNNER_TEMP 'eng.traineddata') '8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba' 'eng.traineddata'
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'ara.traineddata') vendor/tesseract/tessdata/ara.traineddata -Force
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'eng.traineddata') vendor/tesseract/tessdata/eng.traineddata -Force
-
-          # tesseract.exe مش موجود في البيلد ده (متأجل)، فبنتأكد بس إن tessdata نزل واتنسخ سليم
-          foreach ($f in 'vendor/tesseract/tessdata/ara.traineddata','vendor/tesseract/tessdata/eng.traineddata') {
-            if (-not (Test-Path $f)) { throw "$f missing" }
-            if ((Get-Item $f).Length -le 0) { throw "$f is empty" }
-          }
+          # tesseract اتشال بالكامل: الباني قرر ميشحنش لا البايناري ولا tessdata
           Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
-          Get-ChildItem vendor/tesseract | Select-Object Name,Length
-          Get-ChildItem vendor/tesseract/tessdata | Select-Object Name,Length
+
 
       - name: Assemble the app folder
         shell: pwsh
@@ -176,8 +159,6 @@ jobs:
           Copy-Item vendor/ffmpeg/ffmpeg.exe,vendor/ffmpeg/ffprobe.exe Rakza/resources/app/vendor/ffmpeg/
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/yt-dlp | Out-Null
           Copy-Item vendor/yt-dlp/yt-dlp.exe Rakza/resources/app/vendor/yt-dlp/
-          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
-          Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
           Copy-Item build/README.txt Rakza/README.txt
           Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
           Copy-Item "build/اللي-مستحيل-أختبره.md" "Rakza/اللي-مستحيل-أختبره.md"
@@ -202,8 +183,6 @@ jobs:
           foreach ($f in @(
             'Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe',
             'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
-            'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
-            'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata',
             'Rakza/resources/app/vendor/whisper/whisper-cli.exe',
             'Rakza/resources/app/vendor/yt-dlp/yt-dlp.exe'
           )) {
@@ -342,7 +321,7 @@ jobs:
           body: |
             ركازا — أداة التشخيص: المتدرب، الجدول المرجعي، كارت المتابعة، سجل التقدم.
             وجوّاها مرصد: بيحلّل الفيديو على خمس محاور بأرقام — الصوت، الصورة، الكلام، الانتقالات، اللون — وكل رقم جنبه رقم من فيديوهات مهنية والفرق.
-            تنزيل: Rakza-Windows.zip، فك الضغط، وشغّل Rakza.exe.
+            الكوليكتور بيلاقي المصادر وبيجيب الفيديو بنفسه، وأي مصدر محتاج تسجيل دخول بيترفض وبيتكتب في لستة مع السبب.
 
             ---
 
