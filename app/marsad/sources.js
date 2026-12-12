@@ -1,0 +1,260 @@
+/* مرصد — الجامع: بيجيب الفيديوهات والمصادر بنفسه، من غير أي دور لمحمد.
+   كل حاجة HTTP عادي: بدون كوكيز، بدون متصفح، بدون تسجيل دخول.
+   اللي محتاج دخول بيترفض بسببه، وبيتحط في قايمة «مطلوب من برّه» — مش بنحاول نلتف على الحجب. */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const httpMod = require('./http');
+
+function nowIso() { return new Date().toISOString(); }
+function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
+
+const MEDIA_EXT = /\.(mp4|webm|mov|m4v|mkv|m4a|mp3)(\?|$)/i;
+
+function createSources(opts) {
+  opts = opts || {};
+  const root = opts.root;                       // فولدر بيانات مرصد
+  const mediaDir = opts.mediaDir || path.join(root, 'media');
+  /* ملف الجامع منفصل عن sources.json بتاع البوابة:
+     ده سجل أدوات (كائن فيه sources/requests)، وده سجل أدلة (مصفوفة).
+     خلطهم كان بيخلّي البوابة تقع على أول شغلانة حقيقية. */
+  const file = opts.file || path.join(root, 'collector.json');
+  const get = opts.get || httpMod.get;
+  const log = opts.log || function () {};
+  const now = opts.now || nowIso;
+
+  function readAll() {
+    try {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return { sources: Array.isArray(d.sources) ? d.sources : [], requests: Array.isArray(d.requests) ? d.requests : [] };
+    } catch (e) { return { sources: [], requests: [] }; }
+  }
+  function writeAll(doc) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+    fs.renameSync(tmp, file);
+    return doc;
+  }
+  function list() { return readAll(); }
+
+  function add(src) {
+    const doc = readAll();
+    const url = String(src.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) throw new Error('المصدر لازم يبدأ بـ http أو https');
+    if (doc.sources.some(function (s) { return s.url === url; })) return doc.sources.filter(function (s) { return s.url === url; })[0];
+    const rec = {
+      url: url, kind: src.kind || classify(url), addedBy: src.addedBy || 'مرصد',
+      state: 'new', reason: '', lastFetchAt: null, items: 0, collected: 0,
+      title: src.title || '', addedAt: now()
+    };
+    doc.sources.push(rec);
+    writeAll(doc);
+    log({ event: 'source-added', url: url, kind: rec.kind });
+    return rec;
+  }
+
+  /* نقطة البداية: الجامع مابيخترعش مصادر من نفسه. لو مفيش ولا مصدر، بياخد
+     اللي في MARSAD_SEED_URLS (قايمة مفصولة بفواصل). لو فاضية، بيفضل فاضي
+     وبطاقة «المصادر» بتقول كده — مفيش تخمين ومفيش رقم وهمي. */
+  function seedIfEmpty(urls) {
+    const doc = readAll();
+    if (doc.sources.length) return 0;
+    const list = (urls || String(process.env.MARSAD_SEED_URLS || '')).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    let added = 0;
+    list.forEach(function (u) { try { add({ url: u, addedBy: 'مرصد (بداية)' }); added++; } catch (e) {} });
+    return added;
+  }
+
+  function classify(url) {
+    if (MEDIA_EXT.test(url)) return 'media';
+    if (/\.(xml|rss|atom)(\?|$)/i.test(url) || /\/feeds?\//i.test(url)) return 'feed';
+    return 'page';
+  }
+
+  function noteRequest(url, why, kind) {
+    const doc = readAll();
+    const hit = doc.requests.filter(function (r) { return r.url === url; })[0];
+    if (hit) { hit.why = why; hit.at = now(); hit.tries = (hit.tries || 1) + 1; }
+    else doc.requests.push({ url: url, why: why, kind: kind || classify(url), at: now(), tries: 1 });
+    writeAll(doc);
+    log({ event: 'source-refused', url: url, why: why });
+  }
+
+  /* هل الصفحة محتاجة دخول؟ الحكم من علامات صريحة، مش تخمين */
+  function loginWall(res) {
+    if (res.status === 401 || res.status === 403) return 'الموقع رفض الوصول (' + res.status + ') — محتاج تسجيل دخول أو إذن';
+    if (/(^|\/)(login|signin|sign-in|auth|accounts?)(\/|\?|$)/i.test(res.finalUrl)) return 'بيحوّلك لصفحة تسجيل دخول';
+    const head = res.body.slice(0, 40000).toString('utf8');
+    if (/<input[^>]+type=["']password["']/i.test(head)) return 'الصفحة فيها خانة باسورد — محتاجة تسجيل دخول';
+    return '';
+  }
+
+  function looksScriptOnly(res) {
+    const txt = res.body.toString('utf8');
+    const noScript = txt.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
+    const visible = noScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return visible.length < 120;
+  }
+
+  function extractMediaUrl(html, baseUrl) {
+    const txt = String(html);
+    const pats = [
+      /<meta[^>]+property=["']og:video(?::url)?["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video/i,
+      /<video[^>]*\ssrc=["']([^"']+)["']/i,
+      /<source[^>]*\ssrc=["']([^"']+)["']/i,
+      /"contentUrl"\s*:\s*"([^"]+)"/i
+    ];
+    for (let i = 0; i < pats.length; i++) {
+      const m = txt.match(pats[i]);
+      if (m && m[1]) { try { return new URL(m[1], baseUrl).toString(); } catch (e) {} }
+    }
+    return null;
+  }
+
+  function extractFeedItems(xml) {
+    const out = [];
+    const re = /<(item|entry)\b[\s\S]*?<\/\1>/gi;
+    let m;
+    while ((m = re.exec(xml))) {
+      const block = m[0];
+      const link = (block.match(/<link[^>]*href=["']([^"']+)["']/i) || [])[1]
+        || (block.match(/<link>([^<]+)<\/link>/i) || [])[1] || '';
+      const enc = (block.match(/<enclosure[^>]+url=["']([^"']+)["']/i) || [])[1] || '';
+      const title = ((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+      if (link || enc) out.push({ link: link, media: enc, title: title });
+    }
+    return out;
+  }
+
+  function extractPageText(html) {
+    const noScript = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
+    return noScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 4000);
+  }
+
+  async function robotsFor(url) {
+    try {
+      const u = new URL(url);
+      const res = await get(u.origin + '/robots.txt', { maxBytes: 256 * 1024, timeoutMs: 8000 });
+      if (res.status !== 200) return { disallow: [] };
+      return httpMod.parseRobots(res.body.toString('utf8'));
+    } catch (e) { return { disallow: [] }; }
+  }
+
+  /* دورة جمع واحدة. بترجّع أرقام حقيقية: كم مصدر اتقرا، كم عنصر اتجمع، كم اترفض وليه. */
+  async function cycle(opts2) {
+    opts2 = opts2 || {};
+    const maxSources = opts2.maxSources || 12;
+    const maxItems = opts2.maxItems || 6;
+    const doc = readAll();
+    const summary = { at: now(), sources: 0, items: 0, collected: [], refused: [], jobs: [] };
+    /* التحديثات بتتجمّع وتتكتب مرة واحدة في الآخر على قراءة حديثة —
+       لأن `add()` بيكتب الملف بنفسه، ولو كتبنا نسخة قديمة فوقه هنمسح المصادر الجديدة. */
+    const updates = {};
+    const refusals = [];
+    fs.mkdirSync(mediaDir, { recursive: true });
+
+    for (let i = 0; i < doc.sources.length && summary.sources < maxSources; i++) {
+      const src = doc.sources[i];
+      if (src.state === 'refused' && src.tries > 3) continue;
+      const robots = await robotsFor(src.url);
+      let pathname = '/';
+      try { pathname = new URL(src.url).pathname; } catch (e) {}
+      if (!httpMod.robotsAllows(robots, pathname)) {
+        updates[src.url] = { state: 'refused', reason: 'robots.txt بيمنع المسار ده', lastFetchAt: now(), tries: (src.tries || 0) + 1 };
+        summary.refused.push({ url: src.url, why: updates[src.url].reason });
+        refusals.push({ url: src.url, why: updates[src.url].reason, kind: src.kind });
+        continue;
+      }
+      let res;
+      try { res = await get(src.url); }
+      catch (e) {
+        updates[src.url] = { state: 'refused', reason: String(e && e.message || e), lastFetchAt: now(), tries: (src.tries || 0) + 1 };
+        summary.refused.push({ url: src.url, why: updates[src.url].reason });
+        refusals.push({ url: src.url, why: updates[src.url].reason, kind: src.kind });
+        continue;
+      }
+      summary.sources++;
+      updates[src.url] = Object.assign({}, updates[src.url], { lastFetchAt: now(), tries: (src.tries || 0) + 1 });
+      const wall = loginWall(res);
+      if (wall) {
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: wall });
+        summary.refused.push({ url: src.url, why: wall });
+        refusals.push({ url: src.url, why: wall, kind: src.kind });
+        continue;
+      }
+      if (res.status < 200 || res.status >= 300) {
+        const why = 'الموقع رجّع ' + res.status;
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why });
+        summary.refused.push({ url: src.url, why: why });
+        refusals.push({ url: src.url, why: why, kind: src.kind });
+        continue;
+      }
+
+      /* ميديا مباشرة */
+      if (/^(video|audio)\//i.test(res.contentType) || (src.kind === 'media' && MEDIA_EXT.test(src.url))) {
+        const name = sha8(res.body) + '-' + (path.basename(new URL(src.url).pathname) || 'media');
+        const dest = path.join(mediaDir, name);
+        /* نفس الملف مابيتكتبش ولا بيتحط في الطابور مرتين: البصمة اسمها، ولو موجود بنعديه */
+        const already = fs.existsSync(dest);
+        if (!already) fs.writeFileSync(dest, res.body);
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', file: dest, collected: (src.collected || 0) + (already ? 0 : 1) });
+        if (already) { summary.items++; continue; }
+        summary.collected.push({ url: src.url, file: dest, bytes: res.body.length, sha256: crypto.createHash('sha256').update(res.body).digest('hex') });
+        summary.items++;
+        continue;
+      }
+
+      const body = res.body.toString('utf8');
+      const isFeed = /(rss|atom|xml)/i.test(res.contentType) || src.kind === 'feed';
+      if (isFeed) {
+        const items = extractFeedItems(body).slice(0, maxItems);
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', items: items.length });
+        summary.items += items.length;
+        for (let k = 0; k < items.length; k++) {
+          const it = items[k];
+          const target = it.media || it.link;
+          if (!target) continue;
+          /* عنصر الفيد: بيدخل مصدر جديد لو رابط ميديا، أو بيفضل مصدر صفحة */
+          const abs = new URL(target, src.url).toString();
+          add({ url: abs, kind: MEDIA_EXT.test(abs) ? 'media' : 'page', addedBy: 'مرصد (من فيد)', title: it.title });
+        }
+        continue;
+      }
+
+      /* صفحة: لو كلها سكربت أو مفيهاش حاجة نستعملها = مرفوضة */
+      const media = extractMediaUrl(body, res.finalUrl);
+      const text = extractPageText(body);
+      if (!media && looksScriptOnly(res)) {
+        const why = 'الصفحة كلها سكربت — مفيش نص ولا رابط ميديا يتقرا بدون متصفح';
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why });
+        summary.refused.push({ url: src.url, why: why });
+        refusals.push({ url: src.url, why: why, kind: src.kind });
+        continue;
+      }
+      updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', text: text.slice(0, 500) });
+      if (media) {
+        add({ url: media, kind: 'media', addedBy: 'مرصد (من صفحة)', title: src.title || '' });
+        summary.items++;
+      }
+    }
+    const fresh = readAll();
+    fresh.sources.forEach(function (rec) {
+      if (updates[rec.url]) Object.assign(rec, updates[rec.url]);
+    });
+    refusals.forEach(function (r) {
+      const hit = fresh.requests.filter(function (x) { return x.url === r.url; })[0];
+      if (hit) { hit.why = r.why; hit.at = now(); hit.tries = (hit.tries || 1) + 1; }
+      else fresh.requests.push({ url: r.url, why: r.why, kind: r.kind, at: now(), tries: 1 });
+    });
+    writeAll(fresh);
+    log({ event: 'collect-cycle', sources: summary.sources, items: summary.items, collected: summary.collected.length, refused: summary.refused.length });
+    return summary;
+  }
+
+  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, _internals: { extractFeedItems: extractFeedItems, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
+}
+
+module.exports = { createSources: createSources, MEDIA_EXT: MEDIA_EXT };
