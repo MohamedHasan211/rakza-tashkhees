@@ -331,7 +331,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], loaded: false };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], loaded: false };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -363,9 +363,10 @@
     if (marsadView.loaded && !force) return Promise.resolve();
     if (api.marsad.modState) marsadModFetch();
     var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
+    var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; } }, function () {});
     var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
-    return Promise.all([st, q, rv]).then(function () { marsadView.loaded = true; render(); });
+    return Promise.all([st, q, rv, sc]).then(function () { marsadView.loaded = true; render(); });
   }
 
   function msPath(txt) {
@@ -475,6 +476,58 @@
       });
     }
     s.appendChild(qcard);
+
+    /* المصادر: مرصد بيجيبها بنفسه. محمد بيقرا بس — مفيش إدخال ولا زرار. */
+    var scard = el('div', { class: 'card' }, [el('h2', { text: 'المصادر' })]);
+    var srcs = marsadView.sources;
+    if (!srcs) {
+      scard.appendChild(el('p', { class: 'hint', text: 'حالة المصادر مش متاحة دلوقتي.' }));
+    } else if (!srcs.length) {
+      scard.appendChild(el('p', { class: 'hint', text: 'مفيش مصادر لسه. مرصد بيضيفها بنفسه من اللي بيشوفه، ومحمد مالوش دور هنا.' }));
+    } else {
+      var okCount = srcs.filter(function (x) { return x.state === 'ok'; }).length;
+      var refCount = srcs.filter(function (x) { return x.state === 'refused'; }).length;
+      scard.appendChild(el('p', { class: 'hint', text: 'المصادر: ' + ar(okCount) + ' شغالة · ' + ar(refCount) + ' مرفوضة · ' + ar(srcs.length) + ' في القايمة.' }));
+      srcs.slice().reverse().forEach(function (x) {
+        var st = x.state === 'refused' ? 'مرفوض' : (x.state === 'ok' ? 'شغال' : 'لسه ما اتقراش');
+        var box = el('div', { class: 'ms-item' }, [
+          el('div', { class: 'ms-head' }, [
+            el('span', { class: 'ms-state' + (x.state === 'refused' ? ' bad' : ''), text: st }),
+            el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' })
+          ])
+        ]);
+        var u = el('div', { class: 'ms-meta' });
+        u.appendChild(msPath(x.url));
+        box.appendChild(u);
+        if (x.reason) box.appendChild(el('div', { class: 'ms-text', text: x.reason }));
+        var parts = [];
+        if (x.collected) parts.push(ar(x.collected) + (x.collected === 1 ? ' ملف اتجمع' : ' ملفات اتجمعت'));
+        if (x.items) parts.push(ar(x.items) + (x.items === 1 ? ' عنصر في القايمة' : ' عناصر في القايمة'));
+        if (parts.length) box.appendChild(el('div', { class: 'ms-meta', text: parts.join(' · ') }));
+        scard.appendChild(box);
+      });
+    }
+    s.appendChild(scard);
+
+    var rqcard = el('div', { class: 'card' }, [el('h2', { text: 'مطلوب من برّه' })]);
+    var reqs = marsadView.requests || [];
+    if (!reqs.length) {
+      rqcard.appendChild(el('p', { class: 'hint', text: 'مفيش حاجة مرفوضة.' }));
+    } else {
+      rqcard.appendChild(el('p', { class: 'hint', text: 'مصادر مرصد ماقدرش ياخدها، وسبب كل واحد. مفيش هنا زرار: القايمة للقراءة بس.' }));
+      reqs.forEach(function (x) {
+        var box = el('div', { class: 'ms-item' });
+        var u = el('div', { class: 'ms-meta' });
+        u.appendChild(msPath(x.url));
+        box.appendChild(u);
+        box.appendChild(el('div', { class: 'ms-text', text: String(x.why || '') }));
+        if (x.tries > 1) box.appendChild(el('div', { class: 'ms-meta', text: 'اتجرب ' + ar(x.tries) + ' مرة' }));
+        rqcard.appendChild(box);
+      });
+    }
+    s.appendChild(rqcard);
+    /* مسافة تحت آخر كارت: شريط «حدّث / الإعدادات» ثابت في القاع وبيغطي آخر صف */
+    s.appendChild(el('div', { class: 'marsad-tail' }));
 
     /* المراجعة: البنود اللي البوابة سايباها لمحمد */
     var rv = marsadView.review;
@@ -776,7 +829,8 @@
     });
     s.appendChild(tlcard);
 
-    var bar = el('div', { class: 'stepbar' });
+    /* شريط مرصد مش ثابت في القاع: الثابت كان بيغطي آخر صف في الكروت */
+    var bar = el('div', { class: 'stepbar marsad-bar' });
     bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { marsadRefresh(true); toast('بيحدّث'); } }, [document.createTextNode('حدّث')]));
     bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { view = 'settings'; render(); } }, [document.createTextNode('الإعدادات')]));
     s.appendChild(bar);
