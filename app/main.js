@@ -27,6 +27,8 @@ const DATA_FILE = path.join(USER_DIR, 'rakza-data.json');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const MODELS_DIR = path.join(USER_DIR, 'models');
 const TMP_DIR = path.join(USER_DIR, 'tmp');
+/* مسارات صوت اختارها المستخدم بنفسه من نافذة الاختيار (#٢٢) */
+const PICKED_AUDIO = {};
 
 const UI_DIR = path.join(__dirname, 'ui');
 const UI_FILES = ['index.html', 'ui.js', 'ui.css', 'theme.css', 'theme.js', 'gates.js', 'i18n.js', 'engine.js', 'library.js', 'rules.js', 'training.js', 'reports.js', 'purpose.js', 'definition.js', 'script.js', 'gender.js', 'pack.json'];
@@ -224,14 +226,61 @@ function download(url, dest, onProgress, expectedBytes) {
   })();
 }
 
+/* ---------- نسخة احتياطية من ملف البيانات (#٦) ----------
+   ملف واحد بلا نسخة = أول كتابة غلط أو ملف اتلف بتمسح كل العملاء.
+   بنحتفظ بـ٣ نسخ متتالية، ولو الملف الحالي مش JSON صالح بننقله جانبًا بدل ما نبدأ فاضي ونكتب فوقه. */
+function dataBackupPaths() {
+  return ['.bak.json', '.bak2.json', '.bak3.json'].map(function (suf) { return DATA_FILE.replace(/\.json$/, suf); });
+}
+function rotateDataBackup() {
+  try {
+    if (!fs.existsSync(DATA_FILE)) return null;
+    const paths = dataBackupPaths();
+    for (let i = paths.length - 1; i > 0; i--) {
+      try { if (fs.existsSync(paths[i - 1])) fs.copyFileSync(paths[i - 1], paths[i]); } catch (e) {}
+    }
+    fs.copyFileSync(DATA_FILE, paths[0]);
+    return paths[0];
+  } catch (e) { return null; }
+}
+let LAST_CORRUPT = '';
+function loadDataFile() {
+  try {
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    return JSON.parse(raw);
+  } catch (e) {
+    if (!fs.existsSync(DATA_FILE)) return null;
+    /* ملف موجود ومش مقروء: بننقله جانبًا ونقول للمستخدم، بدل ما نفتح فاضي ونكتب فوقه */
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const aside = DATA_FILE.replace(/\.json$/, '.corrupt-' + stamp + '.json');
+      fs.renameSync(DATA_FILE, aside);
+      LAST_CORRUPT = aside;
+      log('state: corrupt data file moved to ' + aside + ' (' + (e && e.message) + ')');
+    } catch (e2) {}
+    return null;
+  }
+}
+
 /* ---------- IPC ---------- */
 ipcMain.handle('state:load', function () {
-  return readJson(DATA_FILE, null);
+  return loadDataFile();
 });
 
 ipcMain.handle('state:save', function (evt, state) {
-  try { writeJson(DATA_FILE, state); return { ok: true }; }
-  catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  try {
+    rotateDataBackup();
+    writeJson(DATA_FILE, state);
+    return { ok: true, backup: dataBackupPaths()[0] };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+});
+
+/* حالة البيانات على القرص: آخر نسخة احتياطية، ولو فيه ملف تالف اتلقى عند الفتح */
+ipcMain.handle('state:health', function () {
+  const paths = dataBackupPaths();
+  let backup = null;
+  try { const st = fs.statSync(paths[0]); backup = { path: paths[0], bytes: st.size, at: st.mtime.toISOString() }; } catch (e) {}
+  return { dataFile: DATA_FILE, backup: backup, corrupt: LAST_CORRUPT || '', backupPaths: paths };
 });
 
 ipcMain.handle('settings:get', function () {
@@ -363,6 +412,7 @@ ipcMain.handle('video:pick', async function () {
   const p = r.filePaths[0];
   let size = 0;
   try { size = fs.statSync(p).size; } catch (e) {}
+  PICKED_AUDIO[path.resolve(p)] = Date.now();
   return { path: p, name: path.basename(p), size: size };
 });
 
@@ -409,12 +459,20 @@ ipcMain.handle('audio:pick', async function () {
   const p = r.filePaths[0];
   let size = 0;
   try { size = fs.statSync(p).size; } catch (e) {}
+  PICKED_AUDIO[path.resolve(p)] = Date.now();
   return { path: p, name: path.basename(p), size: size };
 });
 
+/* #٢٢: قراءة ملف صوت بمسار جاي من الواجهة — بنقبل بس المسارات اللي المستخدم اختارها بنفسه
+   من نافذة الاختيار، أو ملفات مؤقتة جوه مجلد البرنامج. مش أي مسار على الجهاز. */
 ipcMain.handle('audio:read', function (evt, p) {
   try {
-    const b = fs.readFileSync(p);
+    const full = path.resolve(String(p || ''));
+    const inTmp = full.indexOf(path.resolve(TMP_DIR) + path.sep) === 0;
+    if (!inTmp && !PICKED_AUDIO[full]) {
+      return { ok: false, error: 'المسار ده مش من اللي اخترتهم بنفسك. اختار الملف من نافذة الاختيار.' };
+    }
+    const b = fs.readFileSync(full);
     return { ok: true, bytes: b };
   } catch (e) {
     return { ok: false, error: String(e && e.message || e) };
@@ -1050,7 +1108,18 @@ ipcMain.handle('google:responses', async function (evt, formId) {
    السبب: الاعتماد اللي البرنامج بيستخدمه اتقفل من جوجل، والزر المباشر وقف. */
 /* أي نص في ورقة العميل لازم يكون كلام: رمز داخلي زي «owner» مابيطلعش في ورقة بتتطبع.
    لو لقينا واحد، بنرفض نبني الملف ونقول أنهي سؤال — أحسن من فورم نصّه لاتيني. */
-var BARE_ID = /^[a-z][a-z0-9_.-]*$/;
+/* #١٠: الحارس بيمسك الرموز الداخلية المعروفة بس، مش أي كلمة لاتينية.
+   «whatsapp» أو «saas» في اختيار مش رمز — والرفض بسببها كان بيمنع تسليم الفورم.
+   الرمز الداخلي عندنا: أسماء أنواع العملاء، ومعرّفات الأسئلة (q_، t_، c_، learn_)، وأسماء الحقول الداخلية. */
+var KNOWN_IDS = ['owner', 'freelance', 'prelaunch', 'small', 'large', 'client_name', 'client_phone', 'client_type', 'rank_ten'];
+var ID_PATTERN = /^(q|t|c|learn)_[a-z0-9_]+$/;
+function looksInternalId(text) {
+  var v = String(text === undefined || text === null ? '' : text).trim();
+  if (!v || /\s/.test(v)) return false;
+  var low = v.toLowerCase();
+  if (KNOWN_IDS.indexOf(low) >= 0) return true;
+  return ID_PATTERN.test(low);
+}
 function formExportFiles(spec) {
   const esc = function (v) {
     return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -1066,7 +1135,7 @@ function formExportFiles(spec) {
   const offenders = [];
   const checkText = function (where, val) {
     const v = String(val === undefined || val === null ? '' : val).trim();
-    if (v && BARE_ID.test(v)) offenders.push(where + ': «' + v + '»');
+    if (v && looksInternalId(v)) offenders.push(where + ': «' + v + '»');
   };
   checkText('عنوان الفورم', title);
   checkText('وصف الفورم', desc);
@@ -1082,8 +1151,8 @@ function formExportFiles(spec) {
   });
   if (offenders.length) {
     return { refused: true, questions: 0, offenders: offenders,
-      error: 'الفورم فيه ' + offenders.length + ' نص طالع برمز داخلي بدل كلام: ' + offenders.slice(0, 4).join(' · ')
-        + '. مش هينفع أطلّع ورقة فيها رموز داخلية — اتأكد إن مكتبة الأنواع محمّلة وجرّب تاني.' };
+      error: 'الفورم فيه ' + offenders.length + ' نص طالع بمعرّف داخلي بدل كلام: ' + offenders.slice(0, 4).join(' · ')
+        + '. المعرّفات دي بتظهر لما اسم عربي يضيع من مكانه (زي اسم نوع العميل) — صلّح النص ده في الفورم وجرّب تاني.' };
   }
 
   /* نص للنسخ في جوجل فورم */
@@ -1151,7 +1220,11 @@ ipcMain.handle('form:export', async function (evt, spec, name) {
     const out = formExportFiles(spec || {});
     if (out.refused) return { ok: false, refused: true, offenders: out.offenders || [], error: out.error };
     if (!out.questions) return { ok: false, error: 'مفيش أسئلة في الفورم' };
-    const stamp = new Date().toISOString().slice(0, 10) + '-' + String(new Date().getHours()).padStart(2, '0') + String(new Date().getMinutes()).padStart(2, '0');
+    /* #٢١: بالثانية وبتاريخ محلي — تصديرين في نفس الدقيقة كانوا بيمسحوا بعض،
+       والتاريخ UTC كان بيقلب اليوم حوالين نص الليل. */
+    const now = new Date();
+    const stamp = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0')
+      + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0') + String(now.getSeconds()).padStart(2, '0');
     const base = 'rakza-form-' + stamp;
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     /* تصدير من غير نافذة حفظ (تشغيل آلي/اختبار المسار الحقيقي): RAKZA_EXPORT_DIR */
@@ -1755,4 +1828,4 @@ if (!gotLock) {
     });
   });
   app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
-       }
+}
