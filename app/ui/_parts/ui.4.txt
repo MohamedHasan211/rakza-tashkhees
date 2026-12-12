@@ -451,7 +451,10 @@
         }
       }, [document.createTextNode('ضيف رابط')])
     ]));
-    addCard.appendChild(el('p', { class: 'hint', text: 'الرابط محتاج الجامع، والجامع لسه مش مبني. الشغلانة هتفشل برسالة تقول كده بدل ما تفضل مستنية.' }));
+    var hasYtdlp = !!(tools && tools.ytdlp);
+    addCard.appendChild(el('p', { class: 'hint', text: hasYtdlp
+      ? 'الرابط بيتنزّل بأداة yt-dlp. المصادر اللي محتاجة تسجيل دخول بتترفض بسببها، وبتظهر في «مطلوب من برّه».'
+      : 'الرابط محتاج yt-dlp، وهو مش موجود في النسخة دي. الشغلانة هتفشل برسالة تسمّيه وتقول مكانه بدل ما تفضل مستنية.' }));
     s.appendChild(addCard);
 
     /* الطابور */
@@ -500,6 +503,7 @@
         u.appendChild(msPath(x.url));
         box.appendChild(u);
         if (x.reason) box.appendChild(el('div', { class: 'ms-text', text: x.reason }));
+        if (x.lastError) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة فشلت: ' + x.lastError }));
         var parts = [];
         if (x.collected) parts.push(ar(x.collected) + (x.collected === 1 ? ' ملف اتجمع' : ' ملفات اتجمعت'));
         if (x.items) parts.push(ar(x.items) + (x.items === 1 ? ' عنصر في القايمة' : ' عناصر في القايمة'));
@@ -639,7 +643,7 @@
 
       var tx = a.axes && a.axes.textOnScreen;
       axcard.appendChild(axisRow('النص على الشاشة',
-        tx && tx.measured ? (ar(tx.scenesWithText) + ' مشهد فيه نص · ' + ar(tx.chars) + ' حرف') : '',
+        tx && tx.measured ? (ar(tx.scenesWithText) + ' مشهد فيه نص · ' + ar(tx.chars) + ' حرف' + (tx.failedScenes ? ' · فشل ' + ar(tx.failedScenes) + ' مشهد' : '')) : '',
         tx && tx.why));
 
       var o = got.outliers;
