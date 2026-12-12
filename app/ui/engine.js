@@ -1020,6 +1020,8 @@ window.RakzaEngine = (function () {
 
   return {
     DIMENSIONS: DIMENSIONS,
+    /* خريطة السؤال → المقياس: القواعد بتعرف بيها إن السؤال مدى رقمي (بيتولّد من كلام العميل) */
+    NUM_METRIC: NUM_METRIC,
     BANK: BANK,
     TYPE_QUESTIONS: TYPE_QUESTIONS,
     CONTEXT: CONTEXT,
