@@ -1,0 +1,134 @@
+name: Vision bench (MiniCPM-V)
+
+# على الفرع vision-bench بس. مش بيلمس main ولا الإصدار ولا الريلز.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rebuild the ten frames from the base64 copies and check every sha256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'build/vision-bench/frames-b64'
+          $dst = 'build/vision-bench/frames'
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          $want = @{
+            'f0.png' = 'a98e5763b937a239d62de7bf199c7138ebc43daaabfdae53c28e22661fcf8555'
+            'f1.png' = 'ca16d509e1e1bd5d4422cf92f7de0cbf4571885269a4df9afc639e18c0f4647d'
+            'f2.png' = '2c4412914521a9ee899780661cd9bb9a492ceac080ce418a2fa27a04cb323d87'
+            'f3.png' = 'eceeb35b4ac54dca3534adc3f6a2b1ea82de837483ace970af4049341eb27cd6'
+            'f4.png' = '410e029665c75c93d44be9bcd2a206e21471f763cba4ef325596fbc432927e7e'
+            'f5.png' = 'ce64982f7f6c7256a5ba54185e27fea52b0031acb38f84621b1c8f506541297a'
+            'f6.png' = '31a4b34f2a721b483f46781e4ac0ce5eac877ea2d28882fb47bc4769ff8ea885'
+            'f7.png' = 'a2dcfd98f534c71f28e7b6d61e9de8f7a5db046a417f5d84e434651c29a751d9'
+            'f8.png' = 'db12b6db12791ac2b8990d10318a1c011b17a83c786fb5d7f89b063b3102d197'
+            'f9.png' = 'e13f401080d677123f224ac819a00b4c5fa229263889a61e2e5946cba41d0690'
+          }
+          foreach ($name in ($want.Keys | Sort-Object)) {
+            $parts = @(Get-ChildItem $src -Filter "$name.b64*" | Sort-Object Name)
+            if ($parts.Count -eq 0) { throw "no base64 data for $name in $src" }
+            $b64 = ($parts | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
+            $b64 = $b64 -replace '\s', ''
+            $bytes = [Convert]::FromBase64String($b64)
+            $p = Join-Path $dst $name
+            [IO.File]::WriteAllBytes((Join-Path $PWD $p), $bytes)
+            $got = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $want[$name]) { throw "$name sha256 mismatch: $got != $($want[$name])" }
+            Write-Host ("{0}  {1} bytes  sha256 {2}" -f $name, $bytes.Length, $got)
+          }
+          Get-ChildItem $dst | Select-Object Name,Length
+
+      - name: Download the model and its mmproj (about 6 GB - a few minutes, not hung)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dst = Join-Path $env:RUNNER_TEMP 'models'
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          $base = 'https://huggingface.co/openbmb/MiniCPM-V-4_5-gguf/resolve/main'
+          $files = @('MiniCPM-V-4_5-Q4_K_M.gguf', 'mmproj-model-f16.gguf')
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          foreach ($f in $files) {
+            $out = Join-Path $dst $f
+            Write-Host "downloading $f - this takes a few minutes, it is not hung"
+            curl.exe -L --fail --retry 3 --retry-delay 10 --retry-all-errors -o $out "$base/$f"
+            if ($LASTEXITCODE -ne 0) { throw "download of $f failed (curl exit $LASTEXITCODE)" }
+            Write-Host ("  {0} done after {1:N0}s" -f $f, $sw.Elapsed.TotalSeconds)
+            $sw.Restart()
+          }
+          Get-ChildItem $dst | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            Write-Host ("{0}  {1} bytes  sha256 {2}" -f $_.Name, $_.Length, $h)
+          }
+
+      - name: Download llama.cpp (a build that has llama-mtmd-cli)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'b13171'
+          $name = "llama-$tag-bin-win-cpu-x64.zip"
+          Write-Host "llama.cpp release tag: $tag"
+          $zip = Join-Path $env:RUNNER_TEMP $name
+          curl.exe -L --fail --retry 3 -o $zip "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$name"
+          if ($LASTEXITCODE -ne 0) { throw "the llama.cpp download failed (curl exit $LASTEXITCODE)" }
+          Write-Host ("{0}  {1} bytes  sha256 {2}" -f $name, (Get-Item $zip).Length, (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())
+          $dir = Join-Path $env:RUNNER_TEMP 'llama'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $cli = Join-Path $dir 'llama-mtmd-cli.exe'
+          if (!(Test-Path $cli)) { throw "llama-mtmd-cli.exe is not in the $tag Windows build" }
+          & $cli --version 2>&1 | Select-Object -First 2
+          Get-ChildItem $dir -Filter '*.exe' | Select-Object Name,Length
+
+      - name: One control frame with the arguments quoted properly
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cli = Join-Path $env:RUNNER_TEMP 'llama\llama-mtmd-cli.exe'
+          $model = Join-Path $env:RUNNER_TEMP 'models\MiniCPM-V-4_5-Q4_K_M.gguf'
+          $mmproj = Join-Path $env:RUNNER_TEMP 'models\mmproj-model-f16.gguf'
+          $img = Join-Path $PWD 'build\vision-bench\frames\f0.png'
+          $prompt = 'Describe what you see in this image in one short sentence. No guessing.'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          & $cli -m $model --mmproj $mmproj --image $img -p $prompt -n 48 --temp 0 2>&1 | Select-Object -Last 15
+          $code = $LASTEXITCODE
+          Write-Host ("control frame: exit {0} in {1:N1}s" -f $code, $sw.Elapsed.TotalSeconds)
+          if ($code -ne 0) { throw "the control frame failed with exit $code" }
+
+      - name: Run build/vision-bench/bench.ps1 on the ten frames
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cli = Join-Path $env:RUNNER_TEMP 'llama\llama-mtmd-cli.exe'
+          $model = Join-Path $env:RUNNER_TEMP 'models\MiniCPM-V-4_5-Q4_K_M.gguf'
+          $mmproj = Join-Path $env:RUNNER_TEMP 'models\mmproj-model-f16.gguf'
+          $frames = Join-Path $PWD 'build\vision-bench\frames'
+          $out = Join-Path $PWD 'build\vision-bench\results.json'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          & .\build\vision-bench\bench.ps1 -Cli $cli -Model $model -Mmproj $mmproj -Frames $frames -Out $out
+          Write-Host ("bench.ps1 finished in {0:N0}s" -f $sw.Elapsed.TotalSeconds)
+          if (!(Test-Path $out)) { throw 'results.json was not written' }
+          $rows = Get-Content $out -Raw | ConvertFrom-Json
+          Write-Host ("rows in results.json: {0}" -f @($rows).Count)
+
+      - name: Print results.json (raw, then sha256 and base64)
+        shell: pwsh
+        run: |
+          $out = 'build\vision-bench\results.json'
+          Write-Host '===== results.json ====='
+          Get-Content $out -Raw
+          Write-Host '===== sha256 ====='
+          (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          Write-Host '===== base64 ====='
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $out).Path))
+
+      - name: Upload results.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-bench-results
+          path: build/vision-bench/results.json
