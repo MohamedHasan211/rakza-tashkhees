@@ -4,6 +4,13 @@ name: Vision bench (MiniCPM-V)
 
 on:
   workflow_dispatch:
+  # GitHub مابيعرضش Run workflow لوركفلو موجود على فرع مش main، ومفيش توكن هنا
+  # إني أعمل dispatch بالـAPI. فالزناد التاني محدود بالفرع ده وبمساره بس.
+  push:
+    branches: [vision-bench]
+    paths:
+      - 'build/vision-bench/**'
+      - '.github/workflows/vision-bench.yml'
 
 jobs:
   bench:
