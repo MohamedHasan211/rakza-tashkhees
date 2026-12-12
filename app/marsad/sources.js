@@ -98,6 +98,27 @@ function createSources(opts) {
     return visible.length < 120;
   }
 
+  /* الفيدات اللي الصفحة بتعلن عنها: <link rel="alternate" type="application/rss+xml" href="...">.
+     ده اللي بيخلّي القايمة تكبر من الصفحات اللي الجامع بيقراها، مش من قايمة إحنا مختارينها. */
+  function extractFeedUrls(html, baseUrl) {
+    const txt = String(html);
+    const out = [];
+    const re = /<link[^>]*>/gi;
+    let m;
+    while ((m = re.exec(txt))) {
+      const tag = m[0];
+      if (!/rel=["']?alternate/i.test(tag)) continue;
+      if (!/type=["']?application\/(rss|atom)\+xml/i.test(tag)) continue;
+      const h = tag.match(/href=["']([^"']+)["']/i);
+      if (!h || !h[1]) continue;
+      try {
+        const abs = new URL(h[1], baseUrl).toString();
+        if (out.indexOf(abs) < 0) out.push(abs);
+      } catch (e) {}
+    }
+    return out;
+  }
+
   function extractMediaUrl(html, baseUrl) {
     const txt = String(html);
     const pats = [
@@ -234,8 +255,10 @@ function createSources(opts) {
 
       /* صفحة: لو كلها سكربت أو مفيهاش حاجة نستعملها = مرفوضة */
       const media = extractMediaUrl(body, res.finalUrl);
+      const pageFeeds = extractFeedUrls(body, res.finalUrl);
       const text = extractPageText(body);
-      if (!media && looksScriptOnly(res)) {
+      /* صفحة بتعلن عن فيد بتاعها مش «صفحة سكربت» — ليها حاجة نستعملها */
+      if (!media && !pageFeeds.length && looksScriptOnly(res)) {
         const why = 'الصفحة كلها سكربت — مفيش نص ولا رابط ميديا يتقرا بدون متصفح';
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why });
         summary.refused.push({ url: src.url, why: why });
@@ -247,6 +270,9 @@ function createSources(opts) {
         add({ url: media, kind: 'media', addedBy: 'مرصد (من صفحة)', title: src.title || '' });
         summary.items++;
       }
+      pageFeeds.slice(0, 3).forEach(function (f) {
+        try { add({ url: f, kind: 'feed', addedBy: 'مرصد (من صفحة)' }); summary.items++; } catch (e) {}
+      });
     }
     const fresh = readAll();
     fresh.sources.forEach(function (rec) {
@@ -262,7 +288,7 @@ function createSources(opts) {
     return summary;
   }
 
-  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, _internals: { extractFeedItems: extractFeedItems, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
+  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, _internals: { extractFeedItems: extractFeedItems, extractFeedUrls: extractFeedUrls, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
 }
 
 module.exports = { createSources: createSources, MEDIA_EXT: MEDIA_EXT };
