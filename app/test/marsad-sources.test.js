@@ -133,3 +133,44 @@ function server() {
   srv4.srv.close();
   console.log('dup: ' + (twice === 1 && files.length === 1 ? 'ok' : 'fail'));
 })();
+
+/* فشل بعد نجاح: الحالة تفضل شغالة، وآخر خطأ يتسجل جنبها */
+(async function () {
+  const root5 = fs.mkdtempSync(path.join(os.tmpdir(), 'blip-'));
+  const srv5 = await server();
+  const s5 = createSources({ root: root5 });
+  s5.add({ url: srv5.base + '/page', kind: 'page' });
+  const ok1 = await s5.cycle({});
+  const before = s5.list().sources[0];
+  ok(before.state === 'ok', 'المصدر مابقاش شغال بعد أول قراءة: ' + before.state);
+  srv5.srv.close();
+  await new Promise(function (r) { setTimeout(r, 120); });
+  const ok2 = await s5.cycle({});
+  const after = s5.list().sources[0];
+  ok(after.state === 'ok', 'محاولة فاشلة قلبت مصدر شغال لـ«مرفوض»');
+  ok(!!after.lastError, 'الخطأ ماتسجلش جنب المصدر');
+  ok((ok2.refused || []).filter(function (x) { return x.url === srv5.base + '/page'; }).length === 0, 'الفشل العابر دخل قايمة المرفوضين للمصدر الشغال');
+  console.log('blip: ' + (after.state === 'ok' && !!after.lastError ? 'ok' : 'fail'));
+})();
+
+/* عبر التشغيلات: نفس المصدر ونفس الملف مابيتكرروش لما البرنامج يقفل ويفتح */
+(async function () {
+  const root6 = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'));
+  const srv6 = await server();
+  const run1 = createSources({ root: root6 });
+  run1.add({ url: srv6.base + '/feed.xml' });
+  run1.add({ url: srv6.base + '/clip.mp4', kind: 'media' });
+  await run1.cycle({});
+  const snap1 = run1.list();
+  const run2 = createSources({ root: root6 });          // تشغيل جديد
+  await run2.cycle({});
+  await run2.cycle({});
+  const snap2 = run2.list();
+  const urls1 = snap1.sources.map(function (x) { return x.url; }).sort().join(',');
+  const urls2 = snap2.sources.map(function (x) { return x.url; }).sort().join(',');
+  ok(urls1 === urls2, 'القايمة اتغيّرت بين تشغيلين من غير سبب:\n' + urls1 + '\n' + urls2);
+  const files = fs.readdirSync(path.join(root6, 'media'));
+  ok(files.length === 1, 'عدد الملفات عبر تشغيلين: ' + files.length);
+  srv6.srv.close();
+  console.log('runs: ' + (urls1 === urls2 && files.length === 1 ? 'ok' : 'fail'));
+})();
