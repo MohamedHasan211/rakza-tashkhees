@@ -178,6 +178,9 @@ jobs:
 
       - name: Prove tesseract reads Arabic on Windows
         shell: pwsh
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
         run: |
           # الحكم النهائي: المحرك اللي هيتشحن لازم يطلّع ara و eng، ويقرا عربي من صورة حقيقية.
           # لو أي حارس فشل، بنطبع مخرجات tesseract نفسها مش بس إن الحارس فشل.
