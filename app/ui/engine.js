@@ -433,6 +433,17 @@ window.RakzaEngine = (function () {
     return found;
   }
 
+  /* اسم نوع العميل بالعربي من غير مكتبة: احتياطي بس.
+     لو RakzaLib مش محمّلة، الفورم مايطلعش بـid لاتيني زي «owner» — الفورم ده بيتطبع وبيوصل لعميل.
+     اختبار `type-labels.test.js` بيتأكد إن كل اسم هنا مطابق لاسم المكتبة، فمفيش انحراف. */
+  var TYPE_LABEL_FALLBACK = { owner: 'صاحب مشروع قائم', freelance: 'فريلانسر', prelaunch: 'موظف هيبدأ مشروع', small: 'شركة صغيرة', large: 'شركة كبيرة' };
+  function typeLabel(id) {
+    var fromLib = window.RakzaLib && window.RakzaLib.TYPE_BY_ID && window.RakzaLib.TYPE_BY_ID[id]
+      ? String(window.RakzaLib.TYPE_BY_ID[id].name || '') : '';
+    if (fromLib) return fromLib;
+    return TYPE_LABEL_FALLBACK[id] || '';
+  }
+
   function designForm(transcript, opts) {
     opts = opts || {};
     /* حالة التعريف شرط قبل أي فورم: مفيش افتراض ومفيش قيمة افتراضية */
@@ -476,8 +487,8 @@ window.RakzaEngine = (function () {
     } else {
       sections.push({
         id: 'sec-type', title: '٢. نوع العميل',
-        hint: 'محدد: ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : typeId),
-        questions: [{ id: 'client_type', type: 'choice', q: 'نوع العميل', options: [window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : typeId], required: true, why: 'محدد من المصمم.', source: 'jordan2012', help: 'النوع محدد قبل ما الفورم يتبعت.' }]
+        hint: 'محدد: ' + (typeLabel(typeId) || 'نوع محدد مسبقًا'),
+        questions: [{ id: 'client_type', type: 'choice', q: 'نوع العميل', options: [typeLabel(typeId) || 'نوع محدد مسبقًا'], required: true, why: 'محدد من المصمم.', source: 'jordan2012', help: 'النوع محدد قبل ما الفورم يتبعت.' }]
       });
     }
 
@@ -493,7 +504,7 @@ window.RakzaEngine = (function () {
     if (typeId && TYPE_QUESTIONS[typeId]) {
       sections.push({
         id: 'sec-measures', title: '٤. القياسات الأساسية',
-        hint: 'القياسات اللي بتتقاس عند كل ' + (window.RakzaLib && RakzaLib.TYPE_BY_ID[typeId] ? RakzaLib.TYPE_BY_ID[typeId].name : 'عميل') + '.',
+        hint: 'القياسات اللي بتتقاس عند كل ' + (typeLabel(typeId) || 'عميل') + '.',
         questions: withoutMoneyQuestions(TYPE_QUESTIONS[typeId]).map(function (q) {
           var opts = numericOptions(q, typeId, spoken) || q.options || [];
           registerBands(q.id, opts);
