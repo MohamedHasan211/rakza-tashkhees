@@ -1,3 +1,23 @@
+
+  function followParseText(rec, text) {
+    var f = followOf(rec);
+    var old = {};
+    f.questions.forEach(function (q) { old[q.text] = q.answer; });
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
+      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
+    });
+    f.questions = out;
+    f.text = String(text || '');
+    rec.followAt = nowISO();
+    save();
+    return out.length;
+  }
+
+  var FOLLOW_STOP = ['من', 'في', 'على', 'عن', 'مع', 'اللي', 'ايه', 'إيه', 'هو', 'هي', 'كان', 'كانت', 'يكون',
+    'آخر', 'اخر', 'مرة', 'كام', 'قد', 'ده', 'دي', 'أنا', 'انا', 'انت', 'احنا', 'بعد', 'قبل', 'حاجة',
+    'عشان', 'مش', 'أيوه', 'ايوه', 'بالظبط', 'بالتحديد', 'مثال', 'حقيقي', 'كلامك', 'عايز', 'محتاج', 'مرات', 'حصل'];
   function followTokens(t) {
     return segNorm(t).split(' ').filter(function (w) { return w.length >= 3 && FOLLOW_STOP.indexOf(w) < 0; });
   }
@@ -328,17 +348,17 @@
     var tests = testsOf(rec);
     var last = tests.length ? tests[tests.length - 1] : null;
     var at3 = (last && last.at) || at2;
-    var R1 = RakzaRules.analyze(rec.answers || {}, { at: at1 || nowISO() });
+    var R1 = RakzaRules.analyze(rec.answers || {}, { at: at1 || nowISO(), bands: bandsOfRecord(rec) });
     var merged = {};
     Object.keys(rec.answers || {}).forEach(function (k) { merged[k] = rec.answers[k]; });
     Object.keys(ov.answers).forEach(function (k) { merged[k] = ov.answers[k]; });
-    var R2 = RakzaRules.analyze(merged, { at: at2 || nowISO() });
+    var R2 = RakzaRules.analyze(merged, { at: at2 || nowISO(), bands: bandsOfRecord(rec) });
     return {
       one: { n: 1, at: at1, R: R1, inputs: { form: true, follow: false, test: false }, follow: null, test: null },
       two: { n: 2, at: at2, R: R2, inputs: { form: true, follow: ov.applied.length > 0, test: false }, follow: ov, test: null },
-      /* #٢٦: تحليل ٣ هو تحليل ٢ بالحرف + نتيجة الاختبار محفوظة معاه. مفيش حكم تالت،
-         فالكارت بيقول كده بدل ما يدّعي إن الاختبار دخل ترتيب الجلسات. */
-      three: { n: 3, at: at3, R: R2, sameAs: last ? 2 : 0, inputs: { form: true, follow: ov.applied.length > 0, test: !!last }, follow: ov, test: last ? last.score : null }
+      /* #٢٦: مفيش تحليل تالت — نتيجة الاختبار بتتحفظ كقياس جنب التحليل التاني،
+         والكارت مابيعرضهاش كتحليل مستقل ولا بيدّعي إنها غيّرت حكم. */
+      three: { n: 3, at: at3, R: R2, inputs: { form: true, follow: ov.applied.length > 0, test: !!last }, follow: ov, test: last ? last.score : null }
     };
   }
 
@@ -385,7 +405,7 @@
     card.appendChild(el('h2', { text: 'التحليل ومدخلاته' }));
     card.appendChild(el('p', { class: 'hint', text: 'نفس المحرك في كل مرة، والفرق في المدخلات. التحليل ٣ هو التحليل ٢ بعد ما تتسجل نتيجة الاختبار — الأحكام زي ما هي، والاختبار بيتحفظ كقياس.' }));
     var list = el('ul', { class: 'why-list' });
-    [A.one, A.two, A.three].forEach(function (x) {
+    [A.one, A.two].forEach(function (x) {
       var parts = ['الفورم'];
       if (x.inputs.follow) parts.push('المتابعة');
       if (x.inputs.test) parts.push('الاختبار');
@@ -1610,7 +1630,7 @@
       (template().sections || []).forEach(function (sec) {
         (sec.questions || []).forEach(function (q) { qText[q.id] = q.q; });
       });
-      R = RakzaRules.analyze(rec.answers, { at: nowISO() });
+      R = RakzaRules.analyze(rec.answers, { at: nowISO(), bands: bandsOfRecord(rec) });
       var Ares = analysesOf(rec);
       if (Ares) s.appendChild(analysesCard(rec, Ares));
       s.appendChild(synthesisCard(R));
