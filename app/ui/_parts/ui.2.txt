@@ -1,29 +1,3 @@
-  function dimsInText(t) {
-    var low = segNorm(t);
-    var out = [];
-    Object.keys(DIM_WORDS).forEach(function (d) {
-      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
-      if (hit) out.push(d);
-    });
-    return out;
-  }
-
-  function optionHitsFor(q, text) {
-    var t = segNorm(text);
-    var hits = [];
-    ((q && q.options) || []).forEach(function (o) {
-      var on = segNorm(o);
-      if (on && t.indexOf(on) >= 0) hits.push(o);
-    });
-    return hits;
-  }
-  function negatedBefore(text, option) {
-    var t = segNorm(text), on = segNorm(option);
-    var i = t.indexOf(on);
-    if (i < 0) return false;
-    var before = t.slice(Math.max(0, i - 14), i);
-    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
-  }
   function rejectReason(text, tokens) {
     var t = String(text || '').trim();
     if (t.length < 8 || (tokens || []).length < 2) return 'مش مفهوم — الجملة قصيرة أو مافيهاش كلام كفاية';
@@ -622,7 +596,7 @@
         tg.lastError = { code: (res && res.code) || 'ERROR', error: (res && res.error) || '', at: nowISO() };
         saveNow();
         modalOpen({
-          title: 'مش قادر أعمل الاختبار على جوجل', text: (res && res.error) || 'حصل خطأ',
+          title: 'مش قادر أعمل الاختبار على جوجل', text: googleArError(res),
           bar: false, actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }]
         });
         render();
@@ -660,7 +634,7 @@
         tg.lastError = { code: (res && res.code) || 'ERROR', error: (res && res.error) || '', at: nowISO() };
         saveNow();
         modalOpen({
-          title: 'مش قادر أجيب إجابات الاختبار', text: (res && res.error) || 'حصل خطأ',
+          title: 'مش قادر أجيب إجابات الاختبار', text: googleArError(res),
           bar: false, actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }]
         });
         render();
@@ -808,7 +782,8 @@
       gcard.appendChild(el('h2', { text: 'الاختبار على جوجل' }));
       gcard.appendChild(el('p', { class: 'hint', text: 'بيعمل نفس الاختبار جوجل فورم في حسابك، تبعته للعميل، وإجاباته ترجع هنا وتتحفظ كخط أساس أو إعادة اختبار.' }));
       var gbar = el('div', { class: 'chips' });
-      gbar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { makeTestForm(rec, testDraft.test); } }, [document.createTextNode(tg.formId ? 'حدّث الاختبار على جوجل' : 'اعمل الاختبار جوجل فورم')]));
+      gbar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { exportFormFile(rec, testGoogleSpec(rec, testDraft.test)); } }, [document.createTextNode('نزّل الاختبار كملف')]));
+      gbar.appendChild(el('button', { class: 'btn btn-soft', type: 'button', onclick: function () { makeTestForm(rec, testDraft.test); } }, [document.createTextNode(tg.formId ? 'حدّث الاختبار على جوجل' : 'جرّب جوجل فورم مباشرة')]));
       if (tg.formId) {
         gbar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { pullTestForm(rec, testDraft.test); } }, [document.createTextNode('هات إجابات الاختبار من جوجل')]));
       }
