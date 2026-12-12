@@ -220,6 +220,7 @@ async function processJob(job) {
       store.heartbeat({ state: 'working', job: job.id, ocr: i + 1 + '/' + limit });
     }
     fs.writeFileSync(ocrPath, JSON.stringify(ocrByScene, null, 2));
+    fs.writeFileSync(path.join(textDir, 'ocr-errors.json'), JSON.stringify({ tried: limit, errors: ocrErrors }, null, 2));
     stageDone(job, 'ocr', { ocr: ocrPath, frames: frameDir });
     job = store.getJob(job.id);
     log({ event: 'stage', job: job.id, stage: 'ocr', frames: limit, errors: ocrErrors.length });
@@ -230,6 +231,8 @@ async function processJob(job) {
     }
   }
   const ocrByScene = wants('ocr') ? JSON.parse(fs.readFileSync(ocrPath, 'utf8')) : {};
+  let ocrMeta = { tried: 0, errors: [] };
+  try { ocrMeta = JSON.parse(fs.readFileSync(path.join(textDir, 'ocr-errors.json'), 'utf8')); } catch (e) { ocrMeta = { tried: Object.keys(ocrByScene).length, errors: [] }; }
 
   if (!job.done.timeline) {
     const tl = ing.buildTimeline(meta, sceneList, segs, motions, ocrByScene);
@@ -250,7 +253,8 @@ async function processJob(job) {
       const axesDoc = await analyze.analyse(src, {
         scenes: (tl.scenes || []).map(function (s) { return { id: s.id, start: s.start, end: s.end }; }),
         segments: segs, coverageGap: tl.coverageGap,
-        ocr: ocrByScene, tesseract: ing.config.TESSERACT
+        ocr: ocrByScene, tesseract: ing.config.TESSERACT,
+        ocrErrors: (ocrMeta.errors || []).length, ocrTried: ocrMeta.tried || Object.keys(ocrByScene).length
       });
       const axesPath = path.join(textDir, 'axes.json');
       fs.writeFileSync(axesPath, JSON.stringify(axesDoc, null, 2));
