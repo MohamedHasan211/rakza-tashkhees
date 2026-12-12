@@ -98,7 +98,7 @@ function resolve(opts) {
   const where = 'حطّه في: ' + (userDir ? path.join(userDir, 'marsad', 'bin') : 'مجلد bin بتاع مرصد');
   if (!ffmpeg.path) missing.push({ tool: 'ffmpeg', why: 'مفيش ffmpeg — من غيره مفيش صوت ولا مشاهد ولا حركة.', tried: ffmpeg.tried, fix: where });
   if (!ffprobe.path) missing.push({ tool: 'ffprobe', why: 'مفيش ffprobe — من غيره مفيش قياس للملف (المدة والأبعاد).', tried: ffprobe.tried, fix: where });
-  if (!tesseract.path) missing.push({ tool: 'tesseract', why: 'مفيش tesseract — من غيره مفيش قراءة النص اللي على الشاشة.', tried: tesseract.tried, fix: where });
+  if (!tesseract.path) missing.push({ tool: 'tesseract', why: 'مفيش tesseract — من غيره مفيش قراءة النص اللي على الشاشة.', tried: tesseract.tried, fix: 'لازم يتشحن جوّه البرنامج في vendor/tesseract (المحرك + tessdata)' });
   if (!whisper) missing.push({ tool: 'whisper', why: 'مفيش محرك تفريغ — من غيره مفيش كلام مكتوب من الصوت.', tried: wCands, fix: where });
   if (!model) missing.push({ tool: 'whisper-model', why: 'موديل التفريغ مش متنزّل — نزّله من إعدادات البرنامج الأول.', tried: [opts.whisperModel || ''], fix: 'إعدادات البرنامج → موديل التحويل → نزّل' });
 
@@ -115,8 +115,14 @@ function resolve(opts) {
       tried: ytdlp.tried
     });
   }
+  /* بيانات اللغة اللي بتتشحن جنب المحرك: vendor/tesseract/tessdata */
+  let tesseractData = '';
+  if (tesseract.path) {
+    const cand = path.join(path.dirname(tesseract.path), 'tessdata');
+    try { if (fs.statSync(cand).isDirectory()) tesseractData = cand; } catch (e) {}
+  }
   return {
-    ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, tesseract: tesseract.path,
+    ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, tesseract: tesseract.path, tesseractData: tesseractData,
     whisper: whisper, whisperModel: model,
     ytdlp: ytdlp.path,
     missing: missing,
@@ -132,6 +138,7 @@ function envFor(bins) {
   if (bins.ffmpeg) env.MARSAD_FFMPEG = bins.ffmpeg;
   if (bins.ffprobe) env.MARSAD_FFPROBE = bins.ffprobe;
   if (bins.tesseract) env.MARSAD_TESSERACT = bins.tesseract;
+  if (bins.tesseractData) env.TESSDATA_PREFIX = bins.tesseractData;
   if (bins.whisper) env.MARSAD_WHISPER_BIN = bins.whisper;
   if (bins.whisperModel) env.MARSAD_WHISPER_MODEL = bins.whisperModel;
   if (bins.ytdlp) env.MARSAD_YTDLP = bins.ytdlp;
