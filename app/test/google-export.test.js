@@ -20,7 +20,7 @@ const preload = fs.readFileSync(path.join(path.dirname(P.mainFile), 'preload.js'
 ok(main.indexOf("ipcMain.handle('form:export'") >= 0, 'مفيش تصدير فورم كملف في main');
 ok(preload.indexOf('exportForm:') >= 0, 'الواجهة مالهاش طريق للتصدير');
 
-const a = main.indexOf('var BARE_ID =');
+const a = main.indexOf('var KNOWN_IDS');
 const b = main.indexOf("ipcMain.handle('form:export'");
 ok(a > 0 && b > a, 'مفيش دالة بناء ملف التصدير');
 const build = new Function(main.slice(a, b).trim() + '\nreturn formExportFiles;')();
