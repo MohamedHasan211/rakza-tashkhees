@@ -117,7 +117,12 @@ async function grabFrame(file, at, outPng) {
 /* OCR بيرمي لو فشل. رجوع نص فاضي كان بيدّي إحساس إن «مفيش نص على الشاشة»
    وهو في الحقيقة «الأداة مش موجودة». الفشل بيتقال، مش بيتخبّى. */
 async function ocr(png) {
-  const r = await run(TESSERACT, [png, '-', '-l', 'ara+eng'], { timeout: 120000 });
+  /* بيانات اللغة: لو جنب المحرك فيه tessdata بنقول له عليها بالنص.
+     من غيرها tesseract بيدوّر في مكانه الافتراضي، ولو ملقاهاش بيقرا بالنجليزي بس. */
+  const args = [png, '-', '-l', 'ara+eng'];
+  const dataDir = process.env.TESSDATA_PREFIX || '';
+  if (dataDir) args.push('--tessdata-dir', dataDir);
+  const r = await run(TESSERACT, args, { timeout: 120000 });
   return r.stdout.replace(/\s+/g, ' ').trim();
 }
 
