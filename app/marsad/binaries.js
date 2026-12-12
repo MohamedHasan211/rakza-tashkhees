@@ -37,6 +37,18 @@ function find(name, opts) {
 }
 
 /* opts: { appDir, userDir, env, whisperModel } */
+/* ترتيب الموديلات: الأكبر الأول. الأسماء زي ggml-medium.bin و ggml-large-v3.bin */
+function modelRank(p) {
+  const n = String(p).toLowerCase();
+  if (/large-v3|large-v2|large/.test(n)) return 5;
+  if (/medium/.test(n)) return 4;
+  if (/small/.test(n)) return 3;
+  if (/base/.test(n)) return 2;
+  if (/tiny/.test(n)) return 1;
+  return 0;
+}
+function sizeOf(p) { try { return fs.statSync(p).size; } catch (e) { return 0; } }
+
 function resolve(opts) {
   opts = opts || {};
   const appDir = opts.appDir || process.cwd();
@@ -73,9 +85,12 @@ function resolve(opts) {
     if (!modelDirs[i]) continue;
     let names = [];
     try { names = fs.readdirSync(modelDirs[i]); } catch (e) { names = []; }
+    /* الأكبر هو الأحسن للعربي: بنختار بالموديل مش بالترتيب الأبجدي،
+       وبعدين بالحجم لو فيه أكتر من واحد من نفس الفئة. */
     const pick = names.filter(function (n) { return /^ggml-.*\.bin$/.test(n); })
       .map(function (n) { return path.join(modelDirs[i], n); })
-      .filter(function (p) { try { return fs.statSync(p).isFile() && fs.statSync(p).size > 0; } catch (e) { return false; } })[0];
+      .filter(function (p) { try { return fs.statSync(p).isFile() && fs.statSync(p).size > 0; } catch (e) { return false; } })
+      .sort(function (a, b) { return modelRank(b) - modelRank(a) || sizeOf(b) - sizeOf(a); })[0];
     if (pick) model = pick;
   }
 
