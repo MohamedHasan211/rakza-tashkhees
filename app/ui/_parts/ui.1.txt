@@ -242,6 +242,9 @@
       state.design = state.design || {};
       api.saveState(state).then(function (r) {
         if (r && r.ok === false) toast('مش قادر أحفظ: ' + (r.error || ''));
+      }).catch(function (e) {
+        /* الحفظ اللي بيفشل من غير معالج بيسكت — والمستخدم بيفتكر إن شغله اتحفظ */
+        toast('مش قادر أحفظ: ' + String((e && e.message) || e || 'خطأ غير معروف'));
       });
     }, 250);
   }
@@ -469,6 +472,20 @@
     } catch (e) {}
   }
   function render() {
+    try { return renderInner(); }
+    catch (e) {
+      /* #٣٩: استثناء في أي شاشة كان بيسيبها فاضية من غير رسالة */
+      try {
+        mainEl.innerHTML = '';
+        mainEl.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
+          el('h2', { text: 'حصلت مشكلة في رسم الشاشة' }),
+          el('p', { class: 'hint', text: String((e && e.message) || e) }),
+          el('p', { class: 'hint', text: 'الشغل المحفوظ زي ما هو. جرّب تخرج وتدخل تاني.' })
+        ]));
+      } catch (e2) {}
+    }
+  }
+  function renderInner() {
     var keepFocus = captureFocus();
     try { renderScreen(); } finally { restoreFocus(keepFocus); }
   }
@@ -799,7 +816,7 @@
     var bar = el('div', { class: 'stepbar' });
     bar.appendChild(el('button', {
       class: 'big-btn', type: 'button',
-      onclick: function () { runDesign(); }
+      onclick: function () { runDesign(); }   /* qlog بيتبعت جوّه runDesign */
     }, [document.createTextNode('التالي: صمّم الفورم')]));
     s.appendChild(bar);
 
@@ -826,7 +843,15 @@
         if (!mime && window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
       });
       recChunks = [];
-      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      try {
+        recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch (e) {
+        /* المايك بيفضل مفتوح لو التسجيل نفسه ماقدرش يبدأ */
+        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e2) {} });
+        toast('مش قادر أبدأ التسجيل: ' + String((e && e.message) || e));
+        render();
+        return;
+      }
       recT0 = Date.now();
       recorder.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
       recorder.onstop = function () {
@@ -1010,6 +1035,8 @@
 
   /* توقيت مقروء: ٠:٤٢ */
   function mmss(ms) {
+    /* #٣٢: مفيش وقت = بنقول مفيش وقت، مش ٠:٠٠ */
+    if (ms === null || ms === undefined || ms === '') return 'من غير توقيت';
     var sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
     return ar(Math.floor(sec / 60)) + ':' + ar(('0' + (sec % 60)).slice(-2));
   }
@@ -1037,13 +1064,18 @@
       });
     });
     if (!hits.length) return null;
-    hits.sort(function (x, y) { return (x.from || 0) - (y.from || 0); });
+    hits.sort(function (x, y) { return (Number(x.from) || 0) - (Number(y.from) || 0); });
     var first = hits[0];
-    return { from: Number(first.from) || 0, to: Number(first.to) || 0, text: String(first.text), more: hits.length - 1 };
+    /* #٣٢: المقطع اللي اتكتب بإيد بعد تعديل النص مالوش وقت حقيقي — مابنخترعش وقت */
+    var noTime = (first.from === null || first.from === undefined || first.from === '');
+    return { from: noTime ? null : (Number(first.from) || 0), to: noTime ? null : (Number(first.to) || 0),
+      untimed: noTime, text: String(first.text), more: hits.length - 1 };
   }
   /* سطر التوقيت: «اتقال في ٠:٤٢ — «…»» أو «من غير توقيت» */
   function citeLine(cite, cls) {
     if (!cite) return el('div', { class: 'hint ' + (cls || ''), 'data-no-i18n': '1', text: 'من غير توقيت — التحويل مارجّعش مقاطع موقوتة للنص ده.' });
+    if (cite.from === null || cite.from === undefined) return el('div', { class: 'hint ' + (cls || ''), 'data-no-i18n': '1',
+      text: 'من غير توقيت — الجملة دي جاية من نص عدّلته بإيدك، فمفيش وقت مسجّل ليها — «' + cite.text + '»' });
     return el('div', { class: 'hint ' + (cls || ''), 'data-no-i18n': '1',
       text: 'اتقال في ' + mmss(cite.from) + ' — «' + cite.text + '»' + (cite.more ? ' (وفي ' + ar(cite.more) + ' مقطع تاني فيه نفس الدليل)' : '') });
   }
@@ -1281,7 +1313,9 @@
     var typeId = d.type || Lib.classifyClient(text, null).type;
     var out = Engine.designForm(text, {
       clientType: typeId, learner: d.learner !== false, library: state.library, perDimension: 2,
-      definition: state.definition
+      definition: state.definition,
+      /* #١٧: سجل الأسئلة كان بيتسجل ومابيتقراش، فالسؤال اللي بيفشل ٣ مرات بيفضل في الفورم */
+      qlog: (state.qlog && typeof state.qlog === 'object') ? state.qlog : {}
     });
     if (out && out.refused) { toast(out.reason || 'الحالة مش معرّفة'); view = 'definition'; render(); return; }
     /* كل نص في الفورم بيمر على إعداد الجنس قبل ما يتخزن */
@@ -1555,9 +1589,12 @@
     ]));
 
     var st = window.RakzaDef ? window.RakzaDef.status(def) : { ok: false, missing: [], line: 'سجل التعريف مش محمّل' };
+    /* #٢٣ (تكميل): السطر ده كان بيتحسب وقت الرسم، فالكتابة بالإيد كانت بتخلي الزر شغال
+       والسطر بيقول «ناقص». بنحدّث السطرين مع كل حرف بدل ما نعيد رسم الشاشة (الرسم بيمسح المؤشر) */
+    var statusCardLine = el('p', { class: 'hint', 'data-no-i18n': '1', text: st.line });
     s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
       el('h2', { text: 'الحالة' }),
-      el('p', { class: 'hint', text: st.line })
+      statusCardLine
     ]));
 
     var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'التعريف' })]);
@@ -1570,7 +1607,7 @@
       ]));
       card.appendChild(el('input', {
         type: 'text', value: def[f.id] || '', placeholder: f.hint,
-        oninput: function (e) { def[f.id] = e.target.value; save(); }
+        oninput: function (e) { def[f.id] = e.target.value; save(); refreshDefLines(); }
       }));
     });
     s.appendChild(card);
@@ -1606,12 +1643,28 @@
       }
     }, [document.createTextNode('استخرج من الفويس نوت')]));
 
+    /* #٢٣: الزر مكانش بيتفتح بعد الكتابة بالإيد، لأن الحالة كانت بتتحسب وقت الرسم والكتابة
+       مابتستدعيش رسم. الحل: الحالة بتتحسب وقت الضغط من الحالة الحالية نفسها. */
     var st2 = window.RakzaDef ? window.RakzaDef.status(def) : { ok: false };
+    var statusBarLine = null;
+    var refreshDefLines = function () {
+      var now = window.RakzaDef ? window.RakzaDef.status(state.definition || {}) : { ok: false, missing: [] };
+      statusCardLine.textContent = now.line || '';
+      if (statusBarLine) statusBarLine.textContent = now.ok ? 'التعريف مكتمل.' : ('ناقص: ' + (now.missing || []).map(function (m) { return m.name; }).join('، '));
+    };
     bar.appendChild(el('button', {
-      class: 'btn btn-primary', type: 'button',
-      onclick: function () { if (!st2.ok) { toast('الحالة ناقصة: ' + (st2.missing || []).map(function (m) { return m.name; }).join('، ')); return; } view = 'design'; render(); },
-      disabled: st2.ok ? null : 'disabled'
-    }, [document.createTextNode(st2.ok ? 'التالي: الفورم' : 'الفورم مقفول لحد ما التعريف يكتمل')]));
+      class: 'btn btn-primary', type: 'button', 'data-gate': 'definition',
+      onclick: function () {
+        var now = window.RakzaDef ? window.RakzaDef.status(state.definition || {}) : { ok: false };
+        if (!now.ok) {
+          toast('الحالة ناقصة: ' + (now.missing || []).map(function (m) { return m.name; }).join('، '));
+          return;
+        }
+        view = 'design'; render();
+      }
+    }, [document.createTextNode('التالي: الفورم')]));
+    statusBarLine = el('p', { class: 'hint', 'data-no-i18n': '1', text: st2.ok ? 'التعريف مكتمل.' : ('ناقص: ' + (st2.missing || []).map(function (m) { return m.name; }).join('، ')) });
+    bar.appendChild(statusBarLine);
     s.appendChild(bar);
 
     mainEl.appendChild(s);
@@ -1658,7 +1711,21 @@
     Lib.TYPES.forEach(function (t) {
       pills.appendChild(el('button', {
         class: 'pill' + (d.type === t.id ? ' on' : ''), type: 'button',
-        onclick: function () { d.type = t.id; runDesign(); }
+        onclick: function () {
+        /* #٢٨: إعادة التصميم بترجّع نص الأسئلة لأصله، فبنقول قبل ما نمسح أي تعديل */
+        if (d.last && d.last.template && (d.last.template.sections || []).length) {
+          modalOpen({
+            title: 'هيتعمل فورم جديد',
+            text: 'تغيير نوع العميل بيعيد بناء الفورم من الأول، وأي تعديل عملته في نص سؤال هيرجع لأصله. تكمّل؟',
+            actions: [
+              { label: 'كمّل', primary: true, onClick: function () { modalClose(); d.type = t.id; runDesign(); } },
+              { label: 'إلغاء', onClick: modalClose }
+            ]
+          });
+          return;
+        }
+        d.type = t.id; runDesign();
+      }
       }, [document.createTextNode(t.name)]));
     });
     controls.appendChild(el('span', { class: 'field-label', text: 'نوع العميل' }));
@@ -1763,9 +1830,27 @@
     var d = state.design;
     if (!d.last || !d.last.template) { toast('مفيش فورم معتمد'); return; }
     state.template = clone(d.last.template);
+    var tpl = clone(d.last.template);
+    /* #٢٩: لو فيه عميل فاضي من نفس الاعتماد، بنستخدمه بدل ما نكدّس عميل جديد فاضي كل مرة */
+    var blank = (state.clients || []).filter(function (c) {
+      return c && !(c.name || '').trim() && !Object.keys(c.answers || {}).length && c.template;
+    })[0];
+    if (blank) {
+      blank.template = tpl;
+      blank.type = d.type || blank.type || '';
+      blank.updatedAt = nowISO();
+      currentId = blank.id;
+      saveNow();
+      view = 'answers';
+      render();
+      toast('الفورم اتحدّث على العميل الفاضي اللي موجود بدل ما يتعمل واحد جديد');
+      return;
+    }
     var rec = {
       id: uid('client'), name: '', phone: '', type: d.type || '',
-      answers: {}, createdAt: nowISO(), updatedAt: nowISO()
+      answers: {}, createdAt: nowISO(), updatedAt: nowISO(),
+      /* القالب بيتخزن مع العميل: عميل قديم بيفضل على فورمته مهما اتصمم بعدها */
+      template: tpl
     };
     state.clients.push(rec);
     currentId = rec.id;
@@ -1784,8 +1869,26 @@
     return rec.tests;
   }
 
+  /* #١ + #٢: التحليل بيقرا فورم العميل نفسه وحدود مداه المحفوظة معاه،
+     مش القالب العام ولا ذاكرة الجلسة. نفس السجل = نفس الحكم. */
+  function templateOf(rec) {
+    if (rec && rec.template && (rec.template.sections || []).length) return rec.template;
+    return template();
+  }
+  function bandsOfRecord(rec) {
+    try { return window.RakzaEngine && RakzaEngine.bandsFromRecord ? RakzaEngine.bandsFromRecord(rec) : {}; } catch (e) { return {}; }
+  }
+  var LAST_ANALYSIS_ERROR = '';
   function analysisOf(rec) {
-    try { return window.RakzaRules ? RakzaRules.analyze(rec.answers, { at: nowISO() }) : null; } catch (e) { return null; }
+    try {
+      if (!window.RakzaRules || !rec) return null;
+      return RakzaRules.analyze(rec.answers, { at: nowISO(), bands: bandsOfRecord(rec) });
+    } catch (e) {
+      /* #٣٨: أي خطأ في المحرك كان بيبان كـ«مفيش حكم» — بنسجّله ونعرضه */
+      LAST_ANALYSIS_ERROR = String((e && e.message) || e);
+      try { if (window.console) console.error('analysis failed: ' + LAST_ANALYSIS_ERROR); } catch (e2) {}
+      return null;
+    }
   }
 
   function dimName(id) {
@@ -1863,45 +1966,3 @@
   var FOLLOW_STOP = ['من', 'في', 'على', 'عن', 'مع', 'اللي', 'ايه', 'إيه', 'هو', 'هي', 'كان', 'كانت', 'يكون',
     'آخر', 'اخر', 'مرة', 'كام', 'قد', 'ده', 'دي', 'أنا', 'انا', 'انت', 'احنا', 'بعد', 'قبل', 'حاجة',
     'عشان', 'مش', 'أيوه', 'ايوه', 'بالظبط', 'بالتحديد', 'مثال', 'حقيقي', 'كلامك', 'عايز', 'محتاج', 'مرات', 'حصل'];
-  function followTokens(t) {
-    return segNorm(t).split(' ').filter(function (w) { return w.length >= 3 && FOLLOW_STOP.indexOf(w) < 0; });
-  }
-
-  /* توزيع كلام الفويس نوتس على الأسئلة: تطابق بكلمات السؤال.
-     أي جملة مش واضحة بتروح قايمة «محتاج تحديد» — ممنوع تخمين سؤال. */
-  /* اختيارين في نفس الجملة، أو نفي قبل الاختيار = مفيش تطبيق. الجملة تروح المراجعة بسبب مكتوب. */
-  /* كلمات الفويس بتربط الجملة بمحور — من غير ما نعتمد على نص سؤال المتابعة */
-  var DIM_WORDS = {
-    offer: ['سعر', 'أسعار', 'اسعار', 'أرخص', 'ارخص', 'أغلى', 'اغلى', 'غالي', 'رخيص', 'منافس', 'منافسين', 'سوق', 'قيمة', 'عرض', 'عروض', 'منتج', 'بضاعة'],
-    team: ['فريق', 'مندوب', 'مندوبين', 'موظف', 'موظفين', 'تدريب', 'مبتدئ', 'خبرة', 'تعيين'],
-    process: ['بيع', 'بيبيع', 'صفقة', 'صفقات', 'طريقة', 'خطوات', 'مكالمة', 'كول', 'واتساب', 'متابعة'],
-    problem: ['مشكلة', 'مشاكل', 'خسارة', 'بنخسر', 'شكوى', 'تأخير', 'غلط', 'تعطل'],
-    money: ['هامش', 'ربح', 'أرباح', 'ارباح', 'إيراد', 'ايراد', 'تكلفة', 'مصاريف', 'ميزانية', 'أرقام'],
-    buyer: ['عميل', 'عملاء', 'قرار', 'بيقارن', 'مقارنة', 'ثقة']
-  };
-  function dimsInText(t) {
-    var low = segNorm(t);
-    var out = [];
-    Object.keys(DIM_WORDS).forEach(function (d) {
-      var hit = DIM_WORDS[d].some(function (w) { return low.indexOf(segNorm(w)) >= 0; });
-      if (hit) out.push(d);
-    });
-    return out;
-  }
-
-  function optionHitsFor(q, text) {
-    var t = segNorm(text);
-    var hits = [];
-    ((q && q.options) || []).forEach(function (o) {
-      var on = segNorm(o);
-      if (on && t.indexOf(on) >= 0) hits.push(o);
-    });
-    return hits;
-  }
-  function negatedBefore(text, option) {
-    var t = segNorm(text), on = segNorm(option);
-    var i = t.indexOf(on);
-    if (i < 0) return false;
-    var before = t.slice(Math.max(0, i - 14), i);
-    return /(^|\s)(مش|ما|لا|مبت|غير|مب)\s*$/.test(before);
-  }
