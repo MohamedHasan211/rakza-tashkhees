@@ -37,6 +37,10 @@ function server() {
           + '<item><title>صفحة تانية</title><link>http://HOST/page2</link></item>'
           + '</channel></rss>'.replace(/HOST/g, req.headers.host));
       }
+      if (u === '/pagewithfeed') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end('<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"><title>صفحة فيها فيد</title></head><body><p>صفحة بتعلن عن فيد بتاعها، والجامع بيلاقيه ويضيفه لوحده من غير ما حد يقوله.</p></body></html>');
+      }
       if (u === '/page') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end('<html><head><meta property="og:video" content="/clip.mp4"><title>صفحة فيها فيديو</title></head><body><p>كلام كتير عن الفيديو ده ووصفه بالتفصيل عشان الصفحة تبقى فيها نص مفهوم يتقرا.</p></body></html>');
@@ -173,4 +177,21 @@ function server() {
   ok(files.length === 1, 'عدد الملفات عبر تشغيلين: ' + files.length);
   srv6.srv.close();
   console.log('runs: ' + (urls1 === urls2 && files.length === 1 ? 'ok' : 'fail'));
+})();
+
+/* الفيد اللي بيتلاقى في صفحة بيتضاف كفيد، ومرة واحدة، وبيفضل عبر التشغيلات */
+(async function () {
+  const root7 = fs.mkdtempSync(path.join(os.tmpdir(), 'feeddisc-'));
+  const srv7 = await server();
+  const s7 = createSources({ root: root7 });
+  s7.add({ url: srv7.base + '/pagewithfeed', kind: 'page' });
+  const r = await s7.cycle({});
+  const feeds = s7.list().sources.filter(function (x) { return x.kind === 'feed'; });
+  ok(feeds.length === 1, 'الفيد اللي في الصفحة ماتضافش: ' + JSON.stringify(s7.list().sources.map(function (x) { return x.kind + ' ' + x.url; })));
+  ok(feeds.length && /من صفحة/.test(feeds[0].addedBy), 'الفيد مش معلّم إنه من صفحة');
+  const s7b = createSources({ root: root7 });
+  await s7b.cycle({});
+  ok(s7b.list().sources.filter(function (x) { return x.kind === 'feed'; }).length === 1, 'الفيد اتضاف مرتين عبر التشغيلات');
+  srv7.srv.close();
+  console.log('feed-discovery: ' + (feeds.length === 1 ? 'ok' : 'fail'));
 })();
