@@ -127,6 +127,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ffprobe -version failed (exit $LASTEXITCODE)" }
           $fpVer | Select-Object -First 1
 
+          # ---- yt-dlp: إصدار مقفول بالتاريخ، ومفيش "latest" ولا تنزيل وقت التشغيل ----
+          New-Item -ItemType Directory -Force vendor/yt-dlp | Out-Null
+          Get-Pinned 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe' (Join-Path $env:RUNNER_TEMP 'yt-dlp.exe') 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5' 'yt-dlp.exe'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'yt-dlp.exe') vendor/yt-dlp/yt-dlp.exe -Force
+          $ytVer = & vendor/yt-dlp/yt-dlp.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "yt-dlp --version failed (exit $LASTEXITCODE)" }
+          $ytVer | Select-Object -First 1
+          Get-ChildItem vendor/yt-dlp | Select-Object Name,Length
+
           # ---- tesseract: متأجل (مؤقتاً) ----
           # مثبّت Inno مابيشتغلش صامت على العامل (بيعلّق قبل ما يكتب سطر لوج واحد)،
           # وقررنا نشحن البيلد ده من غير tesseract ونقولها في الإصدار. tessdata بينزل
@@ -165,6 +174,8 @@ jobs:
           Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
           Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
           Copy-Item vendor/ffmpeg/ffmpeg.exe,vendor/ffmpeg/ffprobe.exe Rakza/resources/app/vendor/ffmpeg/
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/yt-dlp | Out-Null
+          Copy-Item vendor/yt-dlp/yt-dlp.exe Rakza/resources/app/vendor/yt-dlp/
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
           Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
           Copy-Item build/README.txt Rakza/README.txt
@@ -193,7 +204,8 @@ jobs:
             'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
             'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
             'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata',
-            'Rakza/resources/app/vendor/whisper/whisper-cli.exe'
+            'Rakza/resources/app/vendor/whisper/whisper-cli.exe',
+            'Rakza/resources/app/vendor/yt-dlp/yt-dlp.exe'
           )) {
             if (!(Test-Path $f)) { throw "Missing from the package: $f" }
             if ((Get-Item $f).Length -eq 0) { throw "Empty file in the package: $f" }
