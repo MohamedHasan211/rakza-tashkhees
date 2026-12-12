@@ -4,10 +4,10 @@
   "rulesTotal": 67,
   "pairsTotal": 7,
   "confirmsTotal": 3,
-  "sha256": "62294530367d04282e2383074ebab184fd4ba12c94c1780c0bc4328db8a093db",
+  "sha256": "459b9f1c76770a8d674346353f69547e811079e81621554f3642a1c030d24608",
   "alg": "ed25519",
   "keyId": "rakza-pack-1",
-  "signature": "cgEkYlHK8LUn2bXS9PptZRT8KThSbZQNswz6ZuhyzgjKQMpOJaQsvTOt7FOwl2p1mXH2FGvGRs3nc6XtTTpuDw==",
+  "signature": "iWN9r7289JaRjm2eUmT9h/s3uiTlpK1Mvdh9lS4gL/OEK/iQhMowI6iAIP9VfC7iRuXMuKGrRcuvVWPZEsgqDQ==",
   "changelog": [
     {
       "version": "1.1.0",
