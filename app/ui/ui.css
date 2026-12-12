@@ -406,3 +406,7 @@ select.inp{padding:8px 10px;border:1px solid var(--line);border-radius:8px;backg
 /* الشريط السفلي ثابت، فلازم مساحة تحته تكفي إن آخر كارت (زي فورم سجل التقدم) يبان كامل */
 .screen:has(.stepbar){padding-bottom:190px}
 .screen:has(.stepbar) > .card:last-of-type{margin-bottom:24px}
+
+/* مرصد: مسافة تحت آخر كارت عشان الشريط الثابت مايغطيهوش، بأي ارتفاع نافذة */
+.marsad-tail{height:24px;flex:0 0 auto}
+.marsad-bar{position:static;bottom:auto}
