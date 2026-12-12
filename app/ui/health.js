@@ -4,14 +4,14 @@ window.RAKZA_HEALTH = {
   "live": 15,
   "total": 15
  },
- "at": "2026-12-12T13:59:09.395Z",
+ "at": "2026-12-12T14:42:49.523Z",
  "rules": {
-  "live": 37,
-  "total": 37
+  "live": 67,
+  "total": 67
  },
  "bank": {
-  "live": 31,
-  "total": 31
+  "live": 32,
+  "total": 32
  },
  "design": {
   "live": 60,
