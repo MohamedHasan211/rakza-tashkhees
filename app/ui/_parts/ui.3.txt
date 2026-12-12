@@ -86,12 +86,12 @@
       analyses: [
         { n: 1, at: Arep.one.at, inputs: Arep.one.inputs, verdicts: (Arep.one.R && Arep.one.R.verdicts || []).length },
         { n: 2, at: Arep.two.at, inputs: Arep.two.inputs, verdicts: (Arep.two.R && Arep.two.R.verdicts || []).length },
-        { n: 3, at: Arep.three.at, inputs: Arep.three.inputs, verdicts: (Arep.three.R && Arep.three.R.verdicts || []).length }
+        { n: 2, at: Arep.two.at, inputs: Arep.two.inputs, verdicts: (Arep.two.R && Arep.two.R.verdicts || []).length }
       ],
       diffs: analysisDiff(Arep),
       roast: window.RakzaRoast ? RakzaRoast.items({ analyses: Arep, analysis: R, synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null, diffs: analysisDiff(Arep), answers: mergedAnswers }) : [],
       synthesis: window.RakzaSynthesis ? RakzaSynthesis.build(R) : null,
-      analysisUsed: { n: 3, at: Arep.three.at, test: Arep.three.test || null,
+      analysisUsed: { n: 2, at: Arep.two.at, test: Arep.three.test || null,
         changed: (Arep.two.follow && Arep.two.follow.applied || []).length,
         conflicts: (Arep.two.follow && Arep.two.follow.conflicts || []).length }
     } : null;
