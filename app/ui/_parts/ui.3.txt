@@ -105,7 +105,8 @@
         cOpts.template = template();
         repObj = RakzaReports.buildClient(rec, R, plan, cOpts);
         var leak = RakzaReports.leakTest(repObj, { otherNames: otherNames });
-        text = RakzaReports.clientText(repObj);
+        /* #٢٧: تقرير فشل في الفحص مايتعرضش كامل — كان بيتعرض نص كامل والـPDF بس هو اللي بيتقفل */
+        text = leak.ok ? RakzaReports.clientText(repObj) : '';
         s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [
           el('p', { class: 'hint', text: leak.ok ? 'فحص التسريب: سليم.' : 'فحص التسريب: ' + ar(leak.hits.length) + ' ملاحظة — متبعتش التقرير ده قبل ما تصلحها.' })
         ]));
@@ -370,6 +371,12 @@
 
   /* ---------------- الجدول المرجعي: مدى لكل نوع عميل وحجم ---------------- */
   var benchDraft = { type: '', size: 'small' };
+  /* #٣٦: صفوف الجدول المرجعي بتتحفظ في المسودة، وإلا أي إعادة رسم بتمسح اللي مكتوب */
+  var benchRows = {};
+  function benchRow(dim) {
+    if (!benchRows[dim]) benchRows[dim] = { min: '', max: '', source: '', provisional: false };
+    return benchRows[dim];
+  }
 
   /* أرقام العميل اللي بتتقارن بالمدى. مفيش رقم افتراضي — الخانة فاضية لحد ما تتكتب. */
   function benchCompareCard(rec) {
@@ -466,12 +473,12 @@
     }))));
 
     Object.keys(B.DIMS).forEach(function (dim) {
-      var d = { min: '', max: '', source: '', provisional: false };
+      var d = benchRow(dim);
       var row = el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
         el('span', { class: 'tag', text: B.DIMS[dim] }),
-        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'من', 'data-fkey': 'bench:' + dim + ':min', oninput: function (e) { d.min = e.target.value; } }),
-        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'إلى', 'data-fkey': 'bench:' + dim + ':max', oninput: function (e) { d.max = e.target.value; } }),
-        el('input', { type: 'text', class: 'inp', placeholder: 'المصدر (لو مش مبدئي)', style: 'width:190px', 'data-fkey': 'bench:' + dim + ':src', oninput: function (e) { d.source = e.target.value; } }),
+        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'من', value: String(d.min === undefined || d.min === null ? '' : d.min), 'data-fkey': 'bench:' + dim + ':min', oninput: function (e) { d.min = e.target.value; } }),
+        el('input', { type: 'number', class: 'inp inp-num', placeholder: 'إلى', value: String(d.max === undefined || d.max === null ? '' : d.max), 'data-fkey': 'bench:' + dim + ':max', oninput: function (e) { d.max = e.target.value; } }),
+        el('input', { type: 'text', class: 'inp', placeholder: 'المصدر (لو مش مبدئي)', value: String(d.source || ''), style: 'width:190px', 'data-fkey': 'bench:' + dim + ':src', oninput: function (e) { d.source = e.target.value; } }),
         el('button', {
           class: 'pill' + (d.provisional ? ' on' : ''), type: 'button',
           onclick: function (ev) {
@@ -487,6 +494,7 @@
           });
           if (!r.ok) { toast(r.why[0]); return; }
           api.setSettings({ bench: tbl });
+          delete benchRows[dim];
           render();
           toast('اتحفظ مدى ' + B.DIMS[dim]);
         } }, [document.createTextNode('احفظ المدى')])
@@ -677,7 +685,21 @@
     card.appendChild(idInp);
     card.appendChild(el('div', { class: 'stepbar', style: 'margin-top:8px' }, [
       el('button', { class: 'btn', type: 'button', onclick: function () {
-        var res = Q.log(state, idInp.value, 'complaint', { at: nowISO() });
+        /* #٤٣: الخانة بتقول «نص السؤال أو رقمه»، وQ.log كان بياخد معرّف بس.
+           بنحوّل النص الحر لمعرّف بالبحث في أسئلة الفورم قبل ما نسجّل. */
+        var raw = String(idInp.value || '').trim();
+        var qid = raw;
+        if (raw && !/^(q|t|learn|c)_/.test(raw)) {
+          var hit = null;
+          (template().sections || []).forEach(function (sec) {
+            (sec.questions || []).forEach(function (q) {
+              if (!hit && q.q && String(q.q).trim() === raw) hit = q.id;
+            });
+          });
+          if (!hit) { toast('مفيش سؤال بالنص ده في الفورم. اكتب نص السؤال زي ما هو مكتوب، أو رقمه.'); return; }
+          qid = hit;
+        }
+        var res = Q.log(state, qid, 'complaint', { at: nowISO() });
         if (!res.ok) { toast('مش هينفع: ' + res.why.join(' · ')); return; }
         saveNow();
         render();
@@ -1074,7 +1096,13 @@
     }
     return used;
   }
-  function hvScreenPapers(payload) { hvScreenPapersAsync(payload); return null; }
+  function hvScreenPapers(payload) {
+    /* فشل في فحص أوراق المكتبة كان بيضيع في وعد من غير معالج */
+    hvScreenPapersAsync(payload).catch(function (e) {
+      toast('فحص الأوراق ماقدرش يكمل: ' + String((e && e.message) || e));
+    });
+    return null;
+  }
   async function hvScreenPapersAsync(payload) {
     if (!payload || !Array.isArray(payload.papers)) return null;
     var store = harvestStore();
