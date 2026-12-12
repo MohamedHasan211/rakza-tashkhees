@@ -379,7 +379,28 @@ window.RakzaEngine = (function () {
       .replace(/(\d)[\u066C\u060C](\d{3})/g, '$1$2')
       .replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
     var out = [];
-    var re = /(\d+(?:\.\d+)?)\s*(مليون|مليونين|ألف|الف|آلاف|الاف|k|K|m|M)?(?:\s*(ونص|ونصف))?/g;
+    /* #١٩: «مليونين» و«مليون ونص» و«نص مليون» و«ألفين» مالهمش رقم قبلهم، فماكانوش بيتقروا خالص */
+    var WORDS = [
+      [/نص\s*مليون/, 500000], [/مليون\s*(?:و\s*)?نص(?:ف)?/, 1500000], [/مليونين/, 2000000],
+      [/مليون/, 1000000], [/نص\s*الف/, 500], [/الف\s*(?:و\s*)?نص(?:ف)?/, 1500], [/ألفين|الفين/, 2000]
+    ];
+    var out = [];
+    var spans = [];
+    WORDS.forEach(function (w) {
+      var re2 = new RegExp(w[0].source, 'g');
+      var mm;
+      while ((mm = re2.exec(src))) {
+        var a = mm.index, b = mm.index + mm[0].length;
+        /* الرقم اللي قبل الكلمة بيتحسب في المسار العادي، فبنتخطاه هنا */
+        if (/\d\s*$/.test(src.slice(Math.max(0, a - 12), a))) continue;
+        /* «مليون» جوه «مليونين» أو «مليون ونص» مش رقم تاني */
+        var overlap = spans.some(function (sp) { return a < sp[1] && b > sp[0]; });
+        if (overlap) continue;
+        spans.push([a, b]);
+        if (out.indexOf(w[1]) < 0) out.push(w[1]);
+      }
+    });
+    var re = /(\d+(?:\.\d+)?)\s*(مليون|ألف|الف|آلاف|الاف|k|K|m|M)?(?:\s*(ونص|ونصف))?/g;
     var m;
     while ((m = re.exec(src))) {
       var n = parseFloat(m[1]);
