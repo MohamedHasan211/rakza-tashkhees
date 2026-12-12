@@ -1325,6 +1325,20 @@
       out.genderLine = gres.line;
       out.genderRejected = gres.rejected;
     }
+    /* #٢٨: التصميم بيتعمل من الأول، فبنرجّع نص أي سؤال عدّله محمد بإيده بدل ما يتلغي */
+    if (out && out.template && d.last && d.last.template) {
+      var editedText = {};
+      (d.last.template.sections || []).forEach(function (sec) {
+        (sec.questions || []).forEach(function (q) { if (q && q.edited && q.q) editedText[q.id] = q.q; });
+      });
+      if (Object.keys(editedText).length) {
+        (out.template.sections || []).forEach(function (sec) {
+          (sec.questions || []).forEach(function (q) {
+            if (editedText[q.id] !== undefined) { q.q = editedText[q.id]; q.edited = true; }
+          });
+        });
+      }
+    }
     d.last = out;
     d.type = typeId;
     save();
@@ -1752,7 +1766,8 @@
       el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(count) }), el('div', { class: 'l', text: 'سؤال' })]),
       el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(tpl.sections.length) }), el('div', { class: 'l', text: 'أقسام' })]),
       el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar(audit.score) + ' / ' + ar(100) }), el('div', { class: 'l', text: 'جودة الصياغة' })]),
-      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar((d.last.signals.keywords || []).length) }), el('div', { class: 'l', text: 'كلمات مفتاحية من كلامه' })])
+      /* N3: تصميم محفوظ من نسخة قديمة ممكن مالوش signals — الشاشة كانت بتقع عليه */
+      el('div', { class: 'stat' }, [el('div', { class: 'v', text: ar((((d.last || {}).signals || {}).keywords || []).length) }), el('div', { class: 'l', text: 'كلمات مفتاحية من كلامه' })])
     ]));
 
     if (d.last && d.last.signals && d.last.signals.speechLine) {
@@ -1795,7 +1810,7 @@
         var row = el('div', { class: 'qedit' }, [
           el('input', {
             type: 'text', value: q.q,
-            oninput: function (e) { q.q = e.target.value; save(); }
+            oninput: function (e) { q.q = e.target.value; q.edited = true; save(); }
           }),
           el('div', { class: 'why' }, [
             el('span', { class: 'tag', text: q.type === 'scale' ? 'مقياس' : q.type === 'multi' ? 'متعدد' : q.type === 'text' ? 'كتابة' : 'اختيار' }),
@@ -1833,7 +1848,9 @@
     var tpl = clone(d.last.template);
     /* #٢٩: لو فيه عميل فاضي من نفس الاعتماد، بنستخدمه بدل ما نكدّس عميل جديد فاضي كل مرة */
     var blank = (state.clients || []).filter(function (c) {
-      return c && !(c.name || '').trim() && !Object.keys(c.answers || {}).length && c.template;
+      /* #٢٩: التليفون جزء من العميل — عميل عنده تليفون مش «فاضي» ومايتكتبش فوقه */
+      return c && !(c.name || '').trim() && !String(c.phone || '').trim() &&
+        !Object.keys(c.answers || {}).length && c.template;
     })[0];
     if (blank) {
       blank.template = tpl;
@@ -1946,23 +1963,3 @@
     }
     return null;
   }
-
-  function followParseText(rec, text) {
-    var f = followOf(rec);
-    var old = {};
-    f.questions.forEach(function (q) { old[q.text] = q.answer; });
-    var out = [];
-    String(text || '').split(/\r?\n/).forEach(function (line) {
-      var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
-      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
-    });
-    f.questions = out;
-    f.text = String(text || '');
-    rec.followAt = nowISO();
-    save();
-    return out.length;
-  }
-
-  var FOLLOW_STOP = ['من', 'في', 'على', 'عن', 'مع', 'اللي', 'ايه', 'إيه', 'هو', 'هي', 'كان', 'كانت', 'يكون',
-    'آخر', 'اخر', 'مرة', 'كام', 'قد', 'ده', 'دي', 'أنا', 'انا', 'انت', 'احنا', 'بعد', 'قبل', 'حاجة',
-    'عشان', 'مش', 'أيوه', 'ايوه', 'بالظبط', 'بالتحديد', 'مثال', 'حقيقي', 'كلامك', 'عايز', 'محتاج', 'مرات', 'حصل'];
