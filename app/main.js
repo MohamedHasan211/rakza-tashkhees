@@ -529,7 +529,9 @@ ipcMain.handle('whisper:ensure-model', async function (evt, name) {
    بيرجع نسبة الحروف العربية من كل الحروف، وبيرفض لو النسبة قليلة أو النص قصير جدًا. */
 function scriptOf(text) {
   const t = String(text || '');
-  const arabic = (t.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  /* حروف عربي بس. البلوك 0600-06FF فيه كمان علامات الترقيم (؟ ، ؛) والأرقام العربية (٠-٩)،
+     وكانت بتتحسب «حروف عربية» — فنص فيه «؟ ؟» بس كان بيعدّي الفحص. */
+  const arabic = (t.match(/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
   const latin = (t.match(/[A-Za-z]/g) || []).length;
   const devanagari = (t.match(/[\u0900-\u097F]/g) || []).length;
   const cjk = (t.match(/[\u3000-\u9FFF]/g) || []).length;
@@ -541,7 +543,10 @@ function scriptOf(text) {
 function looksLike(text, lang) {
   const sc = scriptOf(text);
   const want = (lang === 'en') ? 'latin' : 'arabic';
-  const ok = sc.letters >= 4 && sc[want] / Math.max(1, sc.letters) >= 0.5;
+  /* الحد الأدنى كان ٤ حروف، فإجابة عربي قصيرة زي «أه» أو «مفيش» كانت بتترفض بنفس رسالة
+     «التسجيل مش واضح». اللي بيمنع الضجة هو نسبة الحروف مش طول النص: لو فيه حروف
+     و٥٠٪ منها بلغة التفريغ، ده كلام العميل. النص الفاضي والرموز بس بيترفضوا قبل كده. */
+  const ok = sc.letters >= 1 && sc[want] / Math.max(1, sc.letters) >= 0.5;
   return { ok: ok, script: sc, lang: lang };
 }
 
@@ -733,11 +738,13 @@ function whisperRun(evt, opts, key) {
       const ms = Date.now() - startedAt;
       const langCheck = looksLike(clean, lang);
       if (!langCheck.ok) {
-        log('transcribe rejected: lang=' + lang + ' ratio=' + langCheck.script.ratio.toFixed(2) + ' letters=' + langCheck.script.letters);
+        log('transcribe rejected: lang=' + lang + ' ratio=' + langCheck.script.ratio.toFixed(2) + ' letters=' + langCheck.script.letters + ' got=' + JSON.stringify(clean.slice(0, 120)));
         try { fs.unlinkSync(wav); fs.unlinkSync(txt); fs.unlinkSync(outBase + '.json'); fs.unlinkSync(outBase + '.srt'); } catch (e) {}
         return resolve({ ok: false, stopped: 'language', reasonAr: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني',
           error: 'النص اللي رجع مش ' + (lang === 'en' ? 'إنجليزي' : 'عربي') + ' — التسجيل مش واضح، جرّب تاني', rejected: 'language',
-          script: langCheck.script, lang: lang, ms: ms, audioSec: diag.audioSec, diag: diag });
+          script: langCheck.script, lang: lang, ms: ms, audioSec: diag.audioSec, diag: diag,
+          /* النص اللي رجع فعلًا: من غير السطر ده كل رفض بيبان كأن التسجيل مش واضح */
+          gotText: String(clean).slice(0, 200) });
       }
       let segs = parseJsonSegments(outBase + '.json');
       if (!segs.length) segs = parseSrtSegments(outBase + '.srt');
