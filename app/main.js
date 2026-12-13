@@ -365,13 +365,19 @@ ipcMain.handle('update:fetch', async function (evt, info) {
 
 ipcMain.handle('update:apply', function () {
   if (!pendingUpdate) return { ok: false, error: 'مفيش تحديث جاهز.' };
-  const r = updater.apply({ resourcesDir: appResourcesDir(), exePath: process.execPath, newAppDir: pendingUpdate.appDir });
+  const r = updater.apply({
+    resourcesDir: appResourcesDir(),
+    exePath: process.execPath,
+    newAppDir: pendingUpdate.appDir,
+    fromVersion: app.getVersion(),
+    toVersion: pendingUpdate.version
+  });
   if (r.ok) setTimeout(function () { app.quit(); }, 400);
   return r;
 });
 
 ipcMain.handle('update:status', function () {
-  return { status: updater.readStatus(appResourcesDir()), version: app.getVersion() };
+  return { status: updater.readStatus(appResourcesDir()), detail: updater.readStatusDetail(appResourcesDir()), version: app.getVersion() };
 });
 
 /* ---------------- تقطيع الفيديو (ffmpeg جوّه الباكدج، مفيش نت) ---------------- */
@@ -1583,6 +1589,11 @@ function createWindow() {
         '\n\nUnzip the download again, keeping the whole Rakza folder together.'
       );
     } catch (e) {}
+    /* الحارس: شاشة نص مرسومة مش بتوصل محمد لحاجة. بنقف هنا ونسيب
+       showFailurePage تقول الملف الناقص والإصلاح، بدل ما نحمّل index.html
+       (اللي حصل في تحديث 1.2.43: الرسالة اتقفلت والشاشة المكسورة فضلت). */
+    showFailurePage('Rakza could not open its interface', 'Interface files are missing or empty in ' + UI_DIR, path.join(UI_DIR, 'index.html'));
+    return;
   }
   log('window created, loading ui/index.html');
   win.loadFile(path.join(__dirname, 'ui', 'index.html')).then(function () {
