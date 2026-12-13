@@ -249,8 +249,15 @@ jobs:
           # لأن التحديث الذاتي (updater.js: verifyTree) بيرفض أي ملف نسخته مش هي نسخة الـrelease.
           $ver = "$env:INPUT_VERSION".Trim() -replace '^v',''
           if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$ver' is not X.Y.Z - the updater would never match it." }
-          node -e "const fs=require('fs');const p='Rakza/resources/app/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');" $ver
-          if ($LASTEXITCODE -ne 0) { throw "could not write the version into the app package.json" }
+          # بنستبدل نص النسخة بس، من غير أي إعادة كتابة للملف: أي إعادة تسلسل بتغيّر نهايات السطور
+          # (CRLF لـLF) فتبقى فرق مش مقصود في الملف.
+          $p = 'Rakza/resources/app/package.json'
+          $raw = [IO.File]::ReadAllText($p)
+          $rx = [regex]'"version"\s*:\s*"[^"]*"'
+          if (-not $rx.IsMatch($raw)) { throw "package.json has no version field" }
+          $new = $rx.Replace($raw, '"version": "' + $ver + '"', 1)
+          [IO.File]::WriteAllText($p, $new, (New-Object System.Text.UTF8Encoding($false)))
+          if (-not (Test-Path $p)) { throw "could not write the version into the app package.json" }
           $got = (Get-Content Rakza/resources/app/package.json -Raw | ConvertFrom-Json).version
           if ($got -ne $ver) { throw "app package.json version is $got, expected $ver" }
           Write-Host "app version set to $got"
