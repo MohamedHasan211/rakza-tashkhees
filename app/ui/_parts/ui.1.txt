@@ -1943,19 +1943,27 @@
     return f;
   }
 
-  /* أسئلة المتابعة: كل سؤال مبني على كلام العميل نفسه ومقتبس منه، وبيسأل عن حاجة واحدة.
-     التوليد في followq.js (مختبر)، وأقصى عدد ٣ أسئلة في المرة. */
+  /* كلام العميل نفسه: الفويس نوت الأول، وأي فويس نوت جاي ردً على سؤال متابعة.
+     الأسئلة بتتولد من الجمل دي، مش من محاور التحليل. */
+  function clientSentencesOf(rec) {
+    var out = [];
+    var v = (rec && rec.voice) || {};
+    if (v.note && v.note.text) out.push(v.note.text);
+    Object.keys(v.byQuestion || {}).forEach(function (k) {
+      var x = v.byQuestion[k];
+      if (x && x.text) out.push(x.text);
+    });
+    return out;
+  }
+
+  /* أسئلة المتابعة: كل سؤال من جملة قالها العميل، بيقتبسها، وبيسأل عن غموض واحد فيها،
+     وبيكون أقصر من الجملة نفسها. التوليد في followq.js (مختبر)، وأقصى عدد ٣ أسئلة في المرة. */
   function followQuestionsFrom(rec) {
-    var R = analysisOf(rec) || {};
     var FQ = window.RakzaFollowQ;
     if (!FQ) return [];
-    var byName = { 'المنتج والسعر': 'offer', 'الفريق': 'team', 'طريقة البيع': 'process', 'المشكلة': 'problem', 'الأرقام': 'money', 'العميل وقراره': 'buyer' };
-    var gaps = ((R.gaps && R.gaps.dimsWithoutEvidence) || []).map(function (d) {
-      var id = typeof d === 'string' ? (byName[d] || d) : (d && (d.dim || d.id));
-      return { dim: id, value: (d && (d.value || d.answer)) || '' };
-    });
-    var qs = FQ.build({ verdicts: R.verdicts || [], gaps: gaps, conflicts: R.conflicts || [] });
-    return qs.map(function (q) { return q.text; });
+    var f = followOf(rec);
+    var asked = (f.questions || []).map(function (q) { return q.text; });
+    return FQ.build({ texts: clientSentencesOf(rec), asked: asked });
   }
 
   function followBuildText(rec) {
