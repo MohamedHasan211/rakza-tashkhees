@@ -49,6 +49,26 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(function () { t.className = 'toast'; }, 2600);
   }
+  /* لينك الفورم اللي بيتبعت للعميل: صندوق ظاهر، والرابط في خانة قابلة للتحديد، وجنبه زرار نسخ.
+     قبل كده كان div بكلاس mono — نص رمادي باهت تحت الزراير، فمحمد ماشافهوش ولا قدر يبعته. */
+  function formLinkBox(url, label) {
+    var box = el('div', { class: 'formlink', 'data-no-i18n': '1' });
+    box.appendChild(el('div', { class: 'formlink-label', text: label || 'لينك الفورم اللي تبعته للعميل' }));
+    var inp = el('input', { class: 'formlink-url', type: 'text', readonly: true, dir: 'ltr', spellcheck: 'false', value: url || '' });
+    inp.addEventListener('focus', function () { inp.select(); });
+    var bar = el('div', { class: 'formlink-bar' });
+    bar.appendChild(inp);
+    bar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
+      var v = url || '';
+      if (!v) { toast('مفيش لينك لسه — اعمل الفورم على جوجل الأول'); return; }
+      function pick() { inp.select(); toast('اللينك محدد — دوس Ctrl+C'); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(v).then(function () { toast('اللينك اتنسخ — ابعته للعميل'); }, pick);
+      } else pick();
+    } }, [document.createTextNode('انسخ اللينك')]));
+    box.appendChild(bar);
+    return box;
+  }
   function isEmpty(v) {
     return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
   }
