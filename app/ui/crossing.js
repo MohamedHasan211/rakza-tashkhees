@@ -18,6 +18,17 @@ window.RakzaCrossing = (function () {
     { id: 'margin-note', why: 'فيه كلام داخلي عن التسعير', test: function (t) { return /معاينة داخلية|التسعير النهائي|قيمة مبدئية/.test(t); } }
   ];
 
+  /* ---------- سطر السعر: بيتشال من نسخة العميل بدل ما يوقف التقرير ----------
+     قرار محمد (١٣ ديسمبر ٢٠٢٦): سطر السعر يتشال من اللي بيشوفه العميل، وباقي التقرير
+     يمشي زي ما هو. القاعدة نفسها في RULES مابتتغيّرش، فالنص الداخلي بيتفحص بيها زي الأول. */
+  var PRICE_LINE = /(^|\n)[ \t]*السعر[ \t]*[:：][^\n]*/g;
+  function stripPriceLines(text) {
+    var t = String(text === undefined || text === null ? '' : text);
+    var n = 0;
+    var out = t.replace(PRICE_LINE, function (m, lead) { n++; return lead; });
+    return { text: out, count: n };
+  }
+
   function scan(text) {
     var t = String(text || '');
     var hits = [];
@@ -53,5 +64,5 @@ window.RakzaCrossing = (function () {
     return r;
   }
 
-  return { VERSION: VERSION, RULES: RULES, scan: scan, cross: cross, assert: assert };
+  return { VERSION: VERSION, RULES: RULES, scan: scan, cross: cross, assert: assert, stripPriceLines: stripPriceLines };
 })();
