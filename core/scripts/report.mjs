@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { MANAGER, SETTINGS, CASE } from '../src/case-manager.ts';
 import {
   scoreCapability, angoffTarget, gapOf, blockingScores, topoOrder, criticalChain, requiredSet,
-  planScenarios, effectiveHoursPerCycle, computePlan, round1,
+  planScenarios, effectiveHoursPerCycle, computePlan, measurementError, round1,
 } from '../src/core.ts';
 
 const S = SETTINGS;
@@ -26,11 +26,12 @@ const topo = topoOrder(gapRows);
 const crit = criticalChain(plan.rows);
 const req = requiredSet(gapRows);
 const scen = planScenarios(rows, { ceiling: S.ceiling, tau: S.tau, cycleHours: E, transferSessions: 1 });
-const sdOf = (xs) => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1)); };
-const SD = sdOf(rows.filter((r) => r.score !== null).map((r) => r.score));
-const sem = SD * Math.sqrt(1 - S.reliabilityR);
-const sdiff = Math.SQRT2 * sem;
-const rciLimit = 1.96 * sdiff;
+const ME = measurementError({ scores: rows.filter((r) => r.score !== null).map((r) => r.score), r: S.reliabilityR });
+const SD = ME.ok ? ME.sd : null;
+const sdiff = ME.ok ? ME.sdiff : null;
+const rciLimit = ME.ok ? ME.rciThreshold : null;
+const atTarget = plan.rows.find((r) => r.sessions === 0 && r.score !== null) || null;
+const hoursNeeded = plan.rows.filter((r) => r.sessions !== null && r.sessions > 0).reduce((a, r) => a + (r.hours || 0), 0);
 const units = plan.rows.filter((r) => r.sessions);
 const totalTrained = units.reduce((a, r) => a + r.sessions, 0);
 
@@ -203,11 +204,13 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
     <tr><td class="c">${n(units.length + 1)}</td><td><b>جلسة الانتقال</b><div class="sub">حملة كاملة</div></td><td>حملة جديدة من أولها لآخرها، انتي مش بتنفّذي فيها حاجة.</td><td>تعدّي بنفس الورقة على حملة ما اتدربتيش عليها.</td><td class="num strong">${n(S.transferSessions)}</td></tr>
   </table>
   <p class="total">المجموع <span class="big">${n(plan.total)} جلسة</span>، منها ${n(totalTrained)} للوحدات الأربعة وجلسة انتقال واحدة.</p>
-  <p class="small">الوحدة ٥ (التنفيذ باليد) مش في الطريق: درجتك عليها ${n(70)} من ${n(70)} المطلوبة، يعني واصلة. ومش هتتدرب عشان ده بالظبط اللي بقى مشكلة: كل ما تعملي شغلهم، الوحدة اللي بعدها بتتأجل.</p>
+  ${atTarget ? `<p class="small">الوحدة ${n(atTarget.order)} (${atTarget.name}) مش في الطريق: درجتك عليها ${n(atTarget.score, Number.isInteger(atTarget.score) ? 0 : 1)} من ${n(atTarget.target)} المطلوبة، يعني واصلة. ومش هتتدرب عشان ده بالظبط اللي بقى مشكلة: كل ما تعملي شغلهم، الوحدة اللي بعدها بتتأجل.</p>` : ''}
   <p class="small">الوحدة ٤ (قيمة الشغل بالرقم) مفيش عليها درجة، لأن مفيش رقم على مخرج الفريق ولا نقاش ميزانية اتسجل. بتتقاس في أول جلسة، ولو طلعت محتاجة شغل بتضيف ${n(scen.max - scen.min)} جلسات، والمجموع يبقى ${n(scen.max)}.</p>
   <div class="rule"></div>
   <h3>الترتيب مش اختياري</h3>
-  <p>القدرات مترتبة: كل قدرة عقدة في خريطة، والسهم معناه إن التانية ما تتعلمش قبل الأولى. الترتيب بيتحسب بخوارزمية كاهن، واللي بيقفل أكتر بيتقدم. على حالتك: <b>${blocker.name}</b> بيقفل ${n(blocker.blockedCount)} قدرات عليهم فجوة مجموعها ${n(blocker.blockedGap, 1)} نقطة، واللي لازم يتحل من الستة ${n(req.ids.length)}. وأطول سلسلة بالجلسات ${crit.chainNames.join('، ')}، مجموعها ${n(crit.sessions)} جلسة.</p>
+  <p>${blocker
+    ? `القدرات مترتبة: كل قدرة عقدة في خريطة، والسهم معناه إن التانية ما تتعلمش قبل الأولى. الترتيب بيتحسب بخوارزمية كاهن، واللي بيقفل أكتر بيتقدم. على حالتك: <b>${blocker.name}</b> بيقفل ${n(blocker.blockedCount)} قدرات عليهم فجوة مجموعها ${n(blocker.blockedGap, 1)} نقطة، واللي لازم يتحل من الستة ${n(req.ids.length)}. وأطول سلسلة بالجلسات ${crit.chainNames.join('، ')}، مجموعها ${n(crit.sessions)} جلسة.`
+    : 'مفيش قدرة واحدة بتقفل اللي بعدها: مفيش فجوة مفتوحة على أي قدرة، فمفيش ترتيب لازم يمشي عليه الشغل. الشغل وقف هنا، ومكانش فيه تدريب ولا فلوس.'}</p>
 
   ${pg()}
 </div>
@@ -216,7 +219,7 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
 <div class="page">
   <h2><span class="sec">٥</span>وقتك</h2>
   <p>الجلسة ${n(S.sessionMinutes)} دقيقة: من ${n(25)} لـ ${n(30)}٪ نظري، والباقي تنفيذ على شغلك. وبين الجلسات ${n(S.weeklyHours)} ساعات تطبيق في الأسبوع، والجلسة اللي بعدها بتفتح بمراجعة اللي عملتيه.</p>
-  <p>جلسة في الأسبوع: <b>${n(plan.total)} أسبوع</b>، يعني حوالي ${n(Math.round(plan.total / 4.3))} شهور.</p>
+  <p>الساعات الفعّالة المطلوبة: <b>${n(hoursNeeded, 1)} ساعة</b> على ${n(plan.total)} جلسة، والدورة الواحدة ${n(E, 1)} ساعة فعّالة.</p>
   <div class="two">
     <div>
       <h3>اللي بيقصّر الوقت</h3>
@@ -258,6 +261,7 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
 <!-- صفحة ٦: باقي المؤشرات + الترتيب + الحساب + التوقّع -->
 <div class="page">
   ${evidenceBlocks2}
+  ${plan.unreachable.length ? `<p><b>قدرة مستحيل توصل لهدفها بالسقف الحالي:</b> ${plan.unreachableNames.join('، ')}. هدفها عند ${n(S.ceiling)} أو فوقه، والسقف اللي المقياس بيقيسه ${n(S.ceiling)}. دي مش جلسات ناقصة، دي حاجة لازم تتغير في الهدف أو في السقف قبل ما تتحسب، ومحسوبة في التقدير على إنها لسه مفتوحة.</p>` : ''}
   <h3>من الفجوة لعدد الجلسات</h3>
   <p class="small">الساعات اللازمة = ثابت التعلّم × لوغاريتم (السقف ناقص درجتك) على (السقف ناقص الهدف). ثابت التعلّم ${n(S.tau)} ساعات، والسقف ${n(S.ceiling)}، والدورة الواحدة ${n(E, 1)} ساعة فعّالة: ${n(70)}٪ من الجلسة تنفيذ، زائد ${n(S.weeklyHours)} ساعات تطبيق × ${n(0.5)} جودة التطبيق.</p>
   <table>
@@ -267,16 +271,18 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
   <h3>التوقّع قبل أول جلسة</h3>
   <table>
     <tr><th>الوحدة</th><th>على نفس المقياس</th><th>على حملة ما اتدربتيش عليها</th></tr>
-    ${units.map((r) => `<tr><td>${r.name}</td><td class="num">${n(r.predicted, 1)}</td><td class="num">${n(r.target - sdiff, 1)} أو أكتر</td></tr>`).join('')}
+    ${units.map((r) => `<tr><td>${r.name}</td><td class="num">${n(r.predicted, 1)}</td><td class="num">${sdiff === null ? '—' : `${n(r.target - sdiff, 1)} أو أكتر`}</td></tr>`).join('')}
   </table>
-  <p><b>التحقق:</b> أقل فرق يستاهل إننا نعتبره نتيجة = ${n(rciLimit)} نقطة، محسوب من توزيع درجاتك (${n(SD, 1)}) وثبات المقياس (${n(S.reliabilityR, 2)}). كل فجوة مطلوبة فوق الـ${n(rciLimit)}، يعني لو حصلت مش هتبقى صدفة. وبعد آخر جلسة: نفس الورقة على حملة جديدة، والقياس التاني بيصحح ثابت التعلّم نفسه.</p>
+  <p>${rciLimit === null
+    ? 'التحقق: محتاج قياسين على نفس الشغل عشان يتحسب حد التغيّر، ومفيش قياسين متاحين للحالة دي.'
+    : `<b>التحقق:</b> أقل فرق يستاهل إننا نعتبره نتيجة = ${n(rciLimit)} نقطة، محسوب من توزيع درجاتك (${n(SD, 1)}) وثبات المقياس (${n(S.reliabilityR, 2)}). كل فجوة مطلوبة فوق الـ${n(rciLimit)}، يعني لو حصلت مش هتبقى صدفة. وبعد آخر جلسة: نفس الورقة على حملة جديدة، والقياس التاني بيصحح ثابت التعلّم نفسه.`}</p>
   ${pg()}
 </div>
 
 <!-- صفحة ٨: السعر + القرار -->
 <div class="page">
   <h2><span class="sec">٧</span>السعر</h2>
-  <p>الوحدة الأولى لوحدها: <b>${n(rowOf('c1').sessions)} جلسات</b>، بتقفل فجوة ${n(rowOf('c1').gap)} نقطة، وبتخرج بمعيار مكتوب لمخرج الفريق. تقدر تقف بعدها، وتشوف المعيار شغال ولا لأ، قبل ما تدفع الباقي.</p>
+  ${units.length ? `<p>الوحدة الأولى لوحدها: <b>${n(rowOf('c1').sessions)} جلسات</b>، بتقفل فجوة ${n(rowOf('c1').gap)} نقطة، وبتخرج بمعيار مكتوب لمخرج الفريق. تقدر تقف بعدها، وتشوف المعيار شغال ولا لأ، قبل ما تدفع الباقي.</p>` : '<p>مفيش وحدات في الطريق: كل القدرات واصلة لهدفها، فمفيش شغل ولا سعر.</p>'}
   <h3>سعر الجلسة من إيه</h3>
   <p>ساعات المدرب في الجلسة ${n(hoursPerSession, 1)} ساعة: ${n(S.sessionMinutes)} دقيقة جلسة، و${n((hoursPerSession * 60) - S.sessionMinutes)} دقيقة تحضير ومتابعة. بسعر ساعة ${n(PRICE.hourly)} جنيه، تبقى ${n(PRICE.hourly * hoursPerSession)} جنيه. عليها ${n(PRICE.retake * 100)}٪ احتمالية إعادة الجلسة (${n(PRICE.hourly * hoursPerSession * PRICE.retake)} جنيه)، و${n(PRICE.margin * 100)}٪ هامش (${n(PRICE.hourly * hoursPerSession * (1 + PRICE.retake) * PRICE.margin)} جنيه). سعر الجلسة <b>${n(PRICE.session)} جنيه</b>.</p>
   <table>
@@ -285,7 +291,7 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
     <tr><td>جلسة الانتقال</td><td class="num">${n(S.transferSessions)}</td><td class="num strong">${n(S.transferSessions * PRICE.session)} جنيه</td></tr>
     <tr><td><b>المجموع</b></td><td class="num"><b>${n(plan.total)}</b></td><td class="num strong">${n(plan.total * PRICE.session)} جنيه</td></tr>
   </table>
-  <p>الوحدة الأولى <b>${n(rowOf('c1').sessions * PRICE.session)} جنيه</b>. لو كمّلتي بعدها، الباقي ${n((plan.total - rowOf('c1').sessions) * PRICE.session)} جنيه على ${n(plan.total - rowOf('c1').sessions)} جلسة.</p>
+  ${units.length ? `<p>الوحدة الأولى <b>${n(rowOf('c1').sessions * PRICE.session)} جنيه</b>. لو كمّلتي بعدها، الباقي ${n((plan.total - rowOf('c1').sessions) * PRICE.session)} جنيه على ${n(plan.total - rowOf('c1').sessions)} جلسة.</p>` : ''}
   <div class="rule"></div>
   <h2><span class="sec">٨</span>قرارك بكرة</h2>
   <p>تلات حاجات تعمليهم بكرة، من غير ما تدفع حاجة:</p>
@@ -303,4 +309,4 @@ ul.inds li { display:grid; grid-template-columns:6mm 1fr 1.6fr; gap:2mm; font-si
 fs.mkdirSync('/downloads/rakza-report', { recursive: true });
 fs.writeFileSync('/downloads/rakza-report/hala.html', html, 'utf8');
 console.log('written', html.length, 'bytes');
-console.log('total', plan.total, '| range', scen.min, scen.max, '| rci', round1(rciLimit), '| sd', round1(SD));
+console.log('total', plan.total, '| range', scen.min, scen.max, '| rci', rciLimit === null ? '—' : round1(rciLimit), '| sd', SD === null ? '—' : round1(SD));
