@@ -1522,7 +1522,7 @@
     card.appendChild(el('h2', { text: 'جوجل فورم' }));
     card.appendChild(el('p', { class: 'hint', text: 'بيحوّل الفورم المعتمد لملف جاهز على جوجل، عشان العميل يملاه من اللينك. البرنامج بيكلّم جوجل في اللحظة دي بس.' }));
     if (rec.google && rec.google.responderUrl) {
-      card.appendChild(el('div', { class: 'mono', text: rec.google.responderUrl }));
+      card.appendChild(formLinkBox(rec.google.responderUrl, 'لينك الفورم اللي يملاه العميل'));
       card.appendChild(el('p', { class: 'hint', 'data-no-i18n': '1', text: 'لما العميل يملأ الفورم، اضغط «هات الإجابات من جوجل» وهيتملا لوحده. لو الفورم مش منشور، انشره من جوجل الأول.' }));
       card.appendChild(el('p', { class: 'hint', text: 'الفورم مقفول لحد ما تنشره من جوجل.' + (rec.google.createdAt ? ' اتعمل: ' + fmtDate(rec.google.createdAt) : '') }));
       if (rec.google.lastPull) {
