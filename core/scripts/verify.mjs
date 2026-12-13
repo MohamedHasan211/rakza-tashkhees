@@ -2,7 +2,7 @@ import { ALNOUR, SETTINGS } from '../src/case-alnour.ts';
 import {
   scoreCapability, angoffTarget, gapOf, blockingCapability,
   hoursToTarget, effectiveHoursPerCycle, sessionsFor, predictScore,
-  reliability, rci, recalibrateTau, computePlan, round1,
+  measurementError, rci, recalibrateTau, computePlan, round1,
 } from '../src/core.ts';
 
 const S = SETTINGS;
@@ -67,16 +67,13 @@ console.log('جلسات', pw.total, '| تفصيل', pw.rows.map((r) => r.name + 
 
 console.log('\n=== الثبات والفرق اللي يستاهل');
 const scored = rows.filter((r) => r.score !== null);
-const sd = (() => {
-  const xs = scored.map((r) => r.score);
-  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1));
-})();
-const sem = sd * Math.sqrt(1 - S.reliabilityR);
-const sdiff = Math.SQRT2 * sem;
-console.log('SD للدرجات المقاسة =', round1(sd), '| r =', S.reliabilityR, '| SEM =', round1(sem), '| S_diff =', round1(sdiff), '| حد التغيّر =', round1(1.96 * sdiff));
+const ME = measurementError({ scores: scored.map((r) => r.score), r: S.reliabilityR });
+const sdiff = ME.ok ? ME.sdiff : null;
+const dash = (x) => (x === null || x === undefined ? '—' : round1(x));
+console.log('SD للدرجات المقاسة =', dash(ME.ok ? ME.sd : null), '| r =', S.reliabilityR, '| SEM =', dash(ME.ok ? ME.sem : null), '| S_diff =', dash(sdiff), '| حد التغيّر =', dash(ME.ok ? ME.rciThreshold : null));
 for (const r of scored) {
-  console.log('  ', r.name, 'التغيّر المطلوب', round1(r.target - r.score), '| RCI', round1((r.target - r.score) / sdiff), r.target - r.score > 1.96 * sdiff ? '✓ يستاهل' : '✗ جوه الضجيج');
+  const rc = sdiff === null ? null : rci({ pre: r.score, post: r.target, sdiff });
+  console.log('  ', r.name, 'التغيّر المطلوب', round1(r.target - r.score), '| RCI', rc ? round1(rc.rc) : '—', rc && rc.changed ? '✓ يستاهل' : '✗ جوه الضجيج');
 }
 
 console.log('\n=== التوقّع على حالة انتقال');
