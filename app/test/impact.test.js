@@ -62,7 +62,7 @@ function pipeline(ctx) {
   out.internal = RP.buildInternal(rec, an, planR, {});
   out.posts = (ctx.RakzaPosts.build({ analyses: [{ rec: rec, analysis: an }] }) || []).length;
   out.test = (ctx.RakzaTest.build(an) || {}).items.length;
-  out.fq = (ctx.RakzaFollowQ.build({ verdicts: an.verdicts }) || []).map(function (x) { return x.text; });
+  out.fq = (ctx.RakzaFollowQ.build({ texts: [TXT] }) || []).map(function (x) { return x.text; });
   out.roast = (ctx.RakzaRoast.items({ analysis: an, synthesis: ctx.RakzaSynthesis.build(an), answers: answers }) || []).length;
   out.synth = (ctx.RakzaSynthesis.build(an) || {}).agreement;
   out.design = (ctx.RakzaDesign.gate() || {}).accepted.length;
