@@ -562,6 +562,26 @@
     return ar((Math.round(b / 104857.6) / 10).toFixed(1)) + ' ميجا';
   }
 
+  /* أسباب فشل التحديث بكلام عادي. الأكواد دي بتيجي من مساعد التحديث
+     (app/updater.js) وبتتكتب في rakza-update-status.json. */
+  var UPD_WHY = {
+    DISK_SPACE: 'مساحة القرص مش كفاية',
+    APP_STILL_RUNNING: 'البرنامج كان لسه شغال',
+    STAGED_VERIFY: 'ملفات النسخة الجديدة وصلت ناقصة',
+    VERIFY_FAILED: 'ملفات النسخة الجديدة مش سليمة',
+    MOVE_APP_FAILED: 'مش قادر أنقل النسخة القديمة',
+    MOVE_STAGED_FAILED: 'مش قادر أحط النسخة الجديدة مكانها',
+    ROLLBACK_FAILED: 'مش قادر أرجّع النسخة القديمة',
+    HELPER_ERROR: 'مساعد التحديث وقع في خطأ'
+  };
+  function updWhy(d) {
+    if (!d) return 'السبب مش معروف';
+    var code = d.code || (typeof d === 'string' ? d : '');
+    var why = UPD_WHY[code] || (code ? code : 'السبب مش معروف');
+    if (d.detail) why += ' (' + d.detail + ')';
+    return why;
+  }
+
   function updCheck(force) {
     if (updateState.checking) return;
     if (!force && updateState.at && (Date.now() - updateState.at) < 120000 && (updateState.info || updateState.err)) return;
@@ -615,6 +635,17 @@
     card.appendChild(el('h2', { text: 'التحديث' }));
     var ver = (appSettings && appSettings.appVersion) || (updateState.info && updateState.info.current) || '';
     if (ver) card.appendChild(el('p', { class: 'hint', text: 'الإصدار اللي شغال عندك: ' + ver }));
+    /* سطر آخر تحديث بيفضل ظاهر بعد ما التطبيق يتقفل ويتفتح — نجح ولا فشل وليه */
+    if (updateState.last) {
+      var last = updateState.last;
+      var when = last.at ? fmtDate(last.at) : '';
+      var line = last.status === 'ok'
+        ? ('آخر تحديث: نجح' + (last.to ? ' — نسخة ' + last.to : ''))
+        : last.status === 'rollback'
+          ? 'آخر تحديث: رجعنا النسخة اللي قبله'
+          : ('آخر تحديث: فشل — ' + updWhy(last));
+      card.appendChild(el('p', { class: 'hint', text: line + (when ? ' · ' + when : '') }));
+    }
 
     var u = updateState.info && updateState.info.update;
     if (updateState.checking) {
