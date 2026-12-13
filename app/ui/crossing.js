@@ -29,6 +29,18 @@ window.RakzaCrossing = (function () {
     return { text: out, count: n };
   }
 
+  /* ---------- مصطلح داخلي في عنوان حكم: السطر بيتشال من نسخة العميل، والتقرير بيكمّل ----------
+     نفس قرار سطر السعر. القاعدة في RULES مابتتغيّرش، فالنص الداخلي بيتفحص بيها زي الأول.
+     السطر اللي فيه مصطلح داخلي بيتشال بالكامل، مش بنحاول نلزق باقي الجملة: «الهامش مش معروف»
+     لو شيلنا منها الكلمة تبقى «مش معروف» — نص مكسور. ومفيش صياغة بديلة من عندنا.
+     لو السطر ده كان كل محتوى عنصر في قايمة، العنصر كله بيتشال، فمافيش نقطة فاضية. */
+  var INTERNAL_TERMS = /(الهامش|هامش|مكتبة القواعد|القواعد|قواعد|المصادر|مصدر\s*[:：])/;
+  function cleanClientTerms(text) {
+    var t = String(text === undefined || text === null ? '' : text);
+    if (!INTERNAL_TERMS.test(t)) return { text: t, removed: 0, keep: true };
+    return { text: '', removed: 1, keep: false };
+  }
+
   function scan(text) {
     var t = String(text || '');
     var hits = [];
@@ -64,5 +76,5 @@ window.RakzaCrossing = (function () {
     return r;
   }
 
-  return { VERSION: VERSION, RULES: RULES, scan: scan, cross: cross, assert: assert, stripPriceLines: stripPriceLines };
+  return { VERSION: VERSION, RULES: RULES, scan: scan, cross: cross, assert: assert, stripPriceLines: stripPriceLines, cleanClientTerms: cleanClientTerms };
 })();
