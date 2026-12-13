@@ -1,6 +1,11 @@
-/* followq.test.js — كل سؤال متابعة مبني على إجابة العميل ومقتبس منها، وبيسأل حاجة واحدة، و٣ بالكتير. */
+/* followq.test.js — أسئلة المتابعة بتتولّد من جملة العميل نفسه، مش من محور.
+   المواصفة اللي محمد اعتمدها: العميل كتب «المصاريف كانت ٨٠٪ من الدخل بسبب عدم تنظيمي للمرتب»،
+   والسؤال الصح «الـ٨٠٪ دي شاملة الإيجار؟». اللي كان بيطلع قبل كده «الرقم ده جبته منين بالظبط؟»
+   وده كان سؤال محفوظ لكل محور، مابيقراش الجملة.
+   كل تحقق هنا مربوط بشرط من المواصفة، ولو الكود رجع للسؤال المحفوظ الاختبار بيفشل. */
 const P = require('./_paths');
 const path = require('path');
+const fs = require('fs');
 'use strict';
 const assert = require('assert');
 global.window = {};
@@ -9,45 +14,67 @@ const Q = window.RakzaFollowQ;
 let n = 0;
 function ok(c, m) { assert.ok(c, m); n++; }
 
-const verdicts = [
-  { dim: 'process', evidence: [{ q: 'q_proc_channels', value: 'واتساب' }] },
-  { dim: 'offer', evidence: [{ q: 'q_offer_price_vs', value: 'أغلى' }] },
-  { dim: 'team', evidence: [{ q: 'q_team_who', value: 'أنا لوحدي' }] },
-  { dim: 'money', evidence: [{ q: 'q_money_deals', value: '٥ صفقات في الشهر' }] },
-  { dim: 'buyer', evidence: [{ q: 'q_buyer_who', value: 'صاحب الشركة' }] },
-  { dim: 'problem', evidence: [{ q: 'q_prob_shape', value: 'مفيش متابعة' }] }
-];
-const r = Q.build({ verdicts });
-ok(r.length === Q.MAX, 'عدد الأسئلة ' + r.length + ' مش ٣');
+/* الحالة الحقيقية: كلام العميل اللي محمد جرّب بيه */
+const CASE = 'دخلي كان أقل من تلات شهور. آخر رقم ده جبته من شغلي كمدرسة، بس المصاريف اللي كنت بصرفها كانت أكتر، يعني حوالي ٨٠٪ من الدخل بتاعي، بسبب عدم تنظيمي للمرتب.';
+const r = Q.build({ texts: [CASE] });
+
+/* ١) السؤال المعتمد نفسه */
+ok(r.length > 0, 'مفيش ولا سؤال من كلام العميل');
+ok(r[0].question === 'الـ٨٠٪ دي شاملة الإيجار؟', 'أول سؤال مش السؤال المعتمد: ' + r[0].question);
+
+/* ٢) السؤال المحفوظ القديم اتشال خالص: مفيش طلب رقم مجرّد، ومفيش قالب لكل محور */
+ok(!/جبته منين بالظبط/.test(r.map(x => x.question).join(' ')), 'لسه فيه سؤال «الرقم ده جبته منين»');
+ok(!Q.ASKS, 'لسه فيه جدول أسئلة محفوظة لكل محور (ASKS)');
+ok(r.every(x => x.question.indexOf('«') >= 0 || x.figure), 'فيه سؤال مش بيشاور على كلام العميل');
+
+/* ٣) كل سؤال: أقصر من الجملة اللي بيرد عليها، وبيسأل عن حاجة واحدة */
 r.forEach(q => {
-  ok(q.text.indexOf('«' + q.quoted + '»') >= 0, 'السؤال مش مقتبس من إجابة العميل: ' + q.text);
-  ok(q.text.indexOf('آخر ٣ مرات') < 0, 'لسه فيه القالب القديم');
+  ok(q.sentence && q.question.length < q.sentence.length,
+    'السؤال مش أقصر من جملة العميل: «' + q.question + '» (' + q.question.length + ') مقابل «' + q.sentence + '» (' + (q.sentence || '').length + ')');
+  ok((q.question.match(/[؟?]/g) || []).length === 1, 'السؤال فيه أكتر من علامة استفهام: ' + q.question);
+  ok(!!q.quote, 'السؤال من غير الاقتباس اللي جاي منه');
 });
-ok(r[0].dim === 'process' && r[0].text.indexOf('واتساب') >= 0, 'أول سؤال مش مبني على إجابة طريقة البيع');
-ok(new Set(r.map(q => q.dim)).size === 3, 'الأسئلة مش من محاور مختلفة');
 
-/* نص السؤال نفسه بيتعرض بدل مفتاح إنجليزي */
-const labeled = Q.build({ verdicts: [{ dim: 'process', evidence: [{ q: 'q_proc_channels', value: 'واتساب', label: 'بتوصل للعميل عن طريق إيه؟' }] }] });
-ok(labeled[0].text.indexOf('بتوصل للعميل عن طريق إيه؟') >= 0, 'نص السؤال مش ظاهر في السؤال الجديد');
-ok(labeled[0].text.indexOf('q_proc_channels') < 0, 'مفتاح إنجليزي ظهر في نص السؤال');
+/* ٤) المحور سياق مش مصدر: السؤال مابيبدأش باسم محور، ومابيتكررش نفس المحور كنص */
+['المنتج والسعر', 'الفريق', 'طريقة البيع', 'المشكلة', 'الأرقام', 'العميل وقراره'].forEach(function (name) {
+  ok(r.every(x => x.question.indexOf(name) < 0), 'اسم المحور «' + name + '» دخل في نص السؤال');
+});
+ok(r.every(x => x.dim === 'money'), 'المحور مظبوطش كسياق على كلامه عن الفلوس: ' + JSON.stringify(r.map(x => x.dim)));
 
-/* مفيش قالب واحد بيتلزق على كل الإجابات */
-const shapes = r.map(q => q.ask);
-ok(new Set(shapes).size === shapes.length, 'سؤالين بنفس الطلب');
+/* ٥) نفس الكلام = نفس الأسئلة (مفيش عشوائية) */
+ok(JSON.stringify(Q.build({ texts: [CASE] })) === JSON.stringify(r), 'نفس الكلام طلّع أسئلة مختلفة');
 
-/* الحالات الفاضية: مفيش كلام من العميل = مفيش سؤال متابعة (السؤال العام الافتراضي اتشال) */
-const empty = Q.build({});
-ok(empty.length === 0, 'الحالة الفاضية طلّعت سؤال من غير كلام العميل: ' + JSON.stringify(empty.map(q => q.text)));
+/* ٦) الحالات الفاضية */
+ok(Q.build({}).length === 0, 'build({}) طلّع سؤال');
 ok(Q.build(null).length === 0, 'build(null) طلّع سؤال');
-const noValue = Q.build({ verdicts: [{ dim: 'process', evidence: [] }, { dim: 'offer' }] });
-ok(noValue.length === 0, 'إشارة من غير إجابة العميل طلّعت سؤال من غير اقتباس');
+ok(Q.build({ texts: [''] }).length === 0, 'نص فاضي طلّع سؤال');
+ok(Q.build({ verdicts: [{ dim: 'money', evidence: [{ q: 't_pre_runway', value: 'أقل من ٣ شهور' }] }] }).length === 0,
+  'الأسئلة لسه بتتولد من التحليل مش من كلام العميل');
 
-/* التكرار: محور واحد مرتين = سؤال واحد */
-const dup = Q.build({ verdicts: [{ dim: 'money', evidence: [{ value: '١٠' }] }, { dim: 'money', evidence: [{ value: '٢٠' }] }] });
-ok(dup.length === 1 && dup[0].quoted === '١٠', 'التكرار مش متشال');
+/* ٧) أقصى عدد ٣، ونوع واحد لكل سؤال */
+const LONG = CASE + ' مفيش متابعة بعد عرض السعر. السعر أغلى من المنافس ومفيش فرق واضح. آخر رقم ده جبته من شغلي كمدرسة.';
+const many = Q.build({ texts: [LONG] });
+ok(many.length <= Q.MAX, 'أكتر من ' + Q.MAX + ' أسئلة');
+ok(new Set(many.map(x => x.type)).size === many.length, 'سؤالين من نفس النوع');
 
-/* الأرقام العربية والعربي في الإجابة بيفضلوا زي ما هم */
-const ar = Q.build({ verdicts: [{ dim: 'money', evidence: [{ value: '٥ صفقات' }] }] });
-ok(ar[0].text.indexOf('٥ صفقات') >= 0, 'الاقتباس اتغيّر');
+/* ٨) السؤال اللي اتسأل قبل كده مابيتكررش */
+const again = Q.build({ texts: [CASE], asked: [r[0].question] });
+ok(again.every(x => x.question !== r[0].question), 'السؤال اللي اتسأل رجع تاني');
+
+/* ٩) نفي الروتين: «مفيش متابعة» → سؤال بيفرّق بين «خالص» و«أحيانًا» */
+const neg = Q.build({ texts: ['المندوب بيسيب العميل بعد عرض السعر ومفيش متابعة.'] });
+ok(neg.length === 1 && /مفيش متابعة/.test(neg[0].question) && /مفيش خالص/.test(neg[0].question),
+  'سؤال النفي مش مبني على جمله: ' + JSON.stringify(neg.map(x => x.question)));
+
+/* ١٠) شرط القبول لأي سؤال جاي من بره (موديل مثلاً) */
+ok(Q.accepts('«المصاريف كانت أكتر» أكتر من إيه؟', 'بس المصاريف اللي كنت بصرفها كانت أكتر، يعني حوالي ٨٠٪ من الدخل بتاعي'), 'سؤال سليم اترفض');
+ok(!Q.accepts('إيه رأيك في الشغل؟', 'بس المصاريف اللي كنت بصرفها كانت أكتر'), 'سؤال من غير اقتباس اتحسب مقبول');
+ok(!Q.accepts('«المصاريف» — قول لي بالظبط إيه اللي حصل في الشغل في السنتين اللي فاتوا كلهم؟', 'المصاريف كانت أكتر'), 'سؤال أطول من الجملة اتحسب مقبول');
+
+/* ١١) الشاشة بتغذي المولّد بكلام العميل من الفويس نوت */
+const ui = fs.readFileSync(path.join(P.uiDir, 'ui.js'), 'utf8');
+ok(/function clientSentencesOf\(rec\)/.test(ui), 'مفيش دالة بتجمع كلام العميل');
+ok(/FQ\.build\(\{ texts: clientSentencesOf\(rec\)/.test(ui), 'المولّد مابياخدش كلام العميل');
+ok(/rec\.voice\.note\.text/.test(ui) || /v\.note && v\.note\.text/.test(ui), 'الفويس نوت مش داخل في كلام العميل');
 
 console.log('followq.test.js: ' + n + ' تحقق');
