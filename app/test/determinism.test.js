@@ -50,7 +50,7 @@ function run(ctx, reverseOrder) {
   out.client = RP.buildClient(rec, an, planR, { at: AT });
   out.internal = RP.buildInternal(rec, an, planR, {});
   out.test = ctx.RakzaTest.build(an, { id: 't-fixed', at: AT });
-  out.followq = (ctx.RakzaFollowQ.build({ verdicts: an.verdicts }) || []).map(function (x) { return x.text; });
+  out.followq = (ctx.RakzaFollowQ.build({ texts: [TXT] }) || []).map(function (x) { return x.text; });
   out.posts = ctx.RakzaPosts.build({ analyses: [{ rec: rec, analysis: an }] });
   out.roast = ctx.RakzaRoast.items({ analysis: an });
   out.synthesis = ctx.RakzaSynthesis.build(an);
