@@ -56,5 +56,13 @@ ok(RP.clientText(b2.cli).indexOf('السعر عالي') >= 0, 'جملة فيها
 /* الداخلي بيفضل فيه سطر السعر زي ما هو — التشييل على نسخة العميل بس */
 ok(b.int.goal === 'السعر: يتحدد بعد الجلسة', 'سطر السعر اتشال من كائن التقرير الداخلي كمان: ' + JSON.stringify(b.int.goal));
 
+/* مصطلح داخلي في عنوان حكم (هامش): السطر بيتشال من نسخة العميل، والتقرير بيكمّل */
+const b4 = build({ q_money_margin: 'مش عارف' });
+ok(RP.clientText(b4.cli) !== '', 'عنوان فيه «هامش» وقّف التقرير كله بدل ما السطر يتشال');
+ok(RP.clientText(b4.cli).indexOf('هامش') < 0, 'المصطلح الداخلي لسه في نص العميل');
+ok(RP.toHtml(b4.cli).indexOf('هامش') < 0, 'المصطلح الداخلي لسه في HTML العميل');
+ok(C.cross('client-report', RP.toHtml(b4.cli)).ok === true, 'HTML العميل لسه بيتوقف بعد شيل المصطلح');
+ok(RP.internalText(b4.int).indexOf('هامش') >= 0, 'المصطلح الداخلي اتشال من التقرير الداخلي كمان');
+
 if (fail) { console.log('fix-client-report-gate.test.js: ' + fail + ' فشل من ' + (pass + fail)); process.exit(1); }
 console.log('fix-client-report-gate.test.js: ' + pass + ' تحقق');
