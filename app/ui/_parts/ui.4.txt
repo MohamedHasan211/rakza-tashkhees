@@ -1980,8 +1980,10 @@
     try { packInfo = await api.pack.info(); } catch (e) { packInfo = null; }
     try {
       var ust = await api.update.status();
+      if (ust && ust.status) updateState.last = ust.detail || { result: ust.status };
       if (ust && ust.status === 'rollback') toast('التحديث الأخير مرجعش صح، فرجّعنا النسخة اللي قبله والبرنامج شغال زي ما كان.');
       else if (ust && ust.status === 'ok') toast('اتحدّث البرنامج لآخر نسخة.');
+      else if (ust && ust.status === 'fail') toast('التحديث ماحصلش والنسخة اللي عندك زي ما هي — ' + updWhy(ust.detail) + '.');
     } catch (e) {}
     hvPushConfig();
     render();
