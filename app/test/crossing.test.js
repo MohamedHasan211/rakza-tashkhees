@@ -24,6 +24,17 @@ eq(C.cross('training', 'تكلفة ٦٠٠ جنيه للساعة').ok, false, 'أ
 /* وعود */
 eq(C.cross('training', 'لو ما نفّذش بنرد الفلوس').ok, false, 'وعد استرداد بيرفض');
 
+/* الاسترداد والتعويض: وعد مقابل نفي مقابل ذكر فلوس عادي */
+eq(C.cross('client-report-text', 'الهدف اللي كتبته: عايز أظبط الفلوس').ok, true, 'ذكر الفلوس العادي بيعدي');
+eq(C.cross('client-report-text', 'الفلوس بتتأخر في التحصيل').ok, true, 'كلام عن تأخر الفلوس بيعدي');
+eq(C.cross('client-report-text', 'مفيش تعويض').ok, true, 'النفي مابيتحسبش وعد');
+eq(C.cross('client-report-text', 'بدون أي تعويض').ok, true, 'بدون + أي مابيتحسبش وعد');
+eq(C.cross('client-report-text', 'مش استرجاع ولا تعويض').ok, true, 'مش + ولا مابيتحسبوش وعد');
+eq(C.cross('client-report-text', 'فيه تعويض').ok, false, 'التعويض من غير نفي بيرفض');
+ok(C.cross('client-report-text', 'فيه تعويض').why.indexOf('فيه كلام عن استرداد أو تعويض') >= 0, 'سبب الرفض بقى اسمه صح');
+eq(C.cross('client-report-text', 'بندفع ٥٠٠ جنيه في الشهر').ok, false, 'المبلغ بيرفض بقاعدة الفلوس');
+eq(C.cross('client-report-text', 'لو ما نفّذش بنرد الفلوس').ok, false, 'رد الفلوس لسه بيرفض');
+
 /* كلام داخلي */
 eq(C.cross('report', 'المصدر: Rackham 1988').ok, false, 'اسم مصدر بيرفض');
 eq(C.cross('report', 'القواعد اللي اشتغلت: q_offer_diff').ok, false, 'أسماء قواعد داخلية بترفض');
