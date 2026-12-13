@@ -248,11 +248,6 @@ jobs:
           Rename-Item Rakza/electron.exe Rakza.exe
           Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
           Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
-
-          # قايمة ملفات التحديث بتتولد من الفولدر اللي هيتشحن نفسه، مش من app/ في الريبو:
-          # app/ فيه ملفات (الاختبارات و core) مش بتتشحن، والقايمة لازم تطابق الشحنة بالظبط.
-          node build/make-manifest.js --app Rakza/resources/app
-          node build/make-manifest.js --app Rakza/resources/app --check
       - name: Set the app version to the release tag
         shell: pwsh
         env:
@@ -274,6 +269,14 @@ jobs:
           $got = (Get-Content Rakza/resources/app/package.json -Raw | ConvertFrom-Json).version
           if ($got -ne $ver) { throw "app package.json version is $got, expected $ver" }
           Write-Host "app version set to $got"
+
+      - name: Write the update manifest after the version is set
+        # قايمة ملفات التحديث بتتولد من الفولدر اللي هيتشحن نفسه، وبعد ما الإصدار يتغيّر:
+        # لو اتولدت قبله بتسجّل الإصدار القديم وبصمة package.json القديمة، والـupdater
+        # بيرفض النسخة كلها بـ MANIFEST_VERSION.
+        run: |
+          node build/make-manifest.js --app Rakza/resources/app
+          node build/make-manifest.js --app Rakza/resources/app --check
 
       - name: Verify the package
         shell: pwsh
