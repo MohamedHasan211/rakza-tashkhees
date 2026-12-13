@@ -1,0 +1,13 @@
+{
+  "name": "rakza-core",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.24.0"
+  },
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "trace": "node scripts/manager.mjs",
+    "report": "node scripts/report.mjs"
+  }
+}
