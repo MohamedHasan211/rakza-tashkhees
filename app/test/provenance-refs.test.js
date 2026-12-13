@@ -74,11 +74,13 @@ CLIENTS.forEach(function (C) {
     }
   });
 
-  /* ٥) أسئلة المتابعة */
-  const gapRows = ((an.gaps && an.gaps.dimsWithoutEvidence) || []).map(function (d) { return { dim: d, value: '' }; });
-  (FQ.build({ verdicts: an.verdicts, gaps: gapRows, conflicts: an.conflicts }) || []).forEach(function (q) {
-    count(!!q.quoted, 'سؤال متابعة «' + String(q.text).slice(0, 40) + '» من غير اقتباس');
-    if (q.quoted) count(String(q.text).indexOf('«' + q.quoted + '»') >= 0, 'سؤال متابعة مش مقتبس في نصه');
+  /* ٥) أسئلة المتابعة: كل سؤال من جملة العميل، ومشاور عليها، وأقصر منها */
+  const CLIENT_TEXT = 'المصاريف كانت حوالي ٨٠٪ من الدخل، بسبب عدم تنظيمي للمرتب. مفيش متابعة بعد عرض السعر.';
+  (FQ.build({ texts: [CLIENT_TEXT] }) || []).forEach(function (q) {
+    count(!!q.quote, 'سؤال متابعة «' + String(q.text).slice(0, 40) + '» من غير اقتباس');
+    if (q.quote) count(String(q.text).indexOf('«' + q.quote + '»') >= 0 || (q.figure && String(q.text).indexOf(q.figure) >= 0),
+      'سؤال متابعة مش بيشاور على كلام العميل');
+    count(String(q.text).length < String(q.sentence).length, 'سؤال متابعة مش أقصر من جملة العميل');
   });
 
   /* ٦) بنود الاختبار */
