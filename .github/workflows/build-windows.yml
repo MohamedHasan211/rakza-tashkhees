@@ -240,6 +240,21 @@ jobs:
           Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
           Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
 
+      - name: Set the app version to the release tag
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # نسخة البرنامج جوه package.json لازم تساوي رقم النسخة المنشورة بالحرف،
+          # لأن التحديث الذاتي (updater.js: verifyTree) بيرفض أي ملف نسخته مش هي نسخة الـrelease.
+          $ver = "$env:INPUT_VERSION".Trim() -replace '^v',''
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$ver' is not X.Y.Z - the updater would never match it." }
+          node -e "const fs=require('fs');const p='Rakza/resources/app/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');" $ver
+          if ($LASTEXITCODE -ne 0) { throw "could not write the version into the app package.json" }
+          $got = (Get-Content Rakza/resources/app/package.json -Raw | ConvertFrom-Json).version
+          if ($got -ne $ver) { throw "app package.json version is $got, expected $ver" }
+          Write-Host "app version set to $got"
+
       - name: Verify the package
         shell: pwsh
         run: |
@@ -330,6 +345,33 @@ jobs:
           $hash = (Get-FileHash Rakza-Windows.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Rakza-Windows.zip" | Out-File -FilePath Rakza-Windows.zip.sha256 -Encoding ascii -NoNewline
           Get-Content Rakza-Windows.zip.sha256
+
+      - name: Build the updater archive
+        id: upd
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # التحديث الذاتي بيدوّر على أصل اسمه Rakza-App-<X.Y.Z>.zip (updater.js: ASSET_RE)،
+          # وجواه لازم فولدر app/ في الجذر فيه ui/ui.js وui/index.html وpackage.json،
+          # لأن التحديث بيستبدل فولدر app بس جوه resources. Rakza-Windows.zip بيفضل زي ما هو للتثبيت اليدوي.
+          $ver = "$env:INPUT_VERSION".Trim() -replace '^v',''
+          Compress-Archive -Path Rakza/resources/app -DestinationPath "Rakza-App-$ver.zip" -CompressionLevel Optimal
+          Get-Item "Rakza-App-$ver.zip" | Select-Object Name,Length
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "Rakza-App-$ver.zip").Path)
+          try {
+            $names = $z.Entries | ForEach-Object { $_.FullName }
+            foreach ($need in @('app/package.json','app/ui/ui.js','app/ui/index.html')) {
+              if (-not ($names -contains $need)) { throw "Rakza-App-$ver.zip is missing $need" }
+            }
+            $dup = ($names | Where-Object { $_ -eq 'app/package.json' }).Count
+            if ($dup -ne 1) { throw "Rakza-App-$ver.zip has $dup app/package.json entries" }
+            $uiBytes = ($z.Entries | Where-Object { $_.FullName -eq 'app/ui/ui.js' }).Length
+            if ($uiBytes -lt 50000) { throw "app/ui/ui.js inside the updater archive is only $uiBytes bytes" }
+            Write-Host "updater archive is valid: app/ at the root, ui.js $uiBytes bytes"
+          } finally { $z.Dispose() }
+          "name=Rakza-App-$ver.zip" >> $env:GITHUB_OUTPUT
 
       - name: Verify ffmpeg ships in the app and can cut a clip
         shell: pwsh
@@ -442,6 +484,7 @@ jobs:
             build/install.ps1
             build/test-checklist.md
             build/what-cannot-be-tested.md
+            ${{ steps.upd.outputs.name }}
 
       - name: Check the install-line URLs return 200
         shell: pwsh
@@ -451,13 +494,14 @@ jobs:
           # السطر اللي بنقوله لمحمد لازم يكون شغال. أي URL فيه مش 200 = البيلد يفشل بدل ما السطر يوصل مكسور.
           $v = "$env:INPUT_VERSION".Trim()
           $b = "https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/$v"
-          foreach ($n in @('Rakza-Windows.zip', 'Rakza-Windows.zip.sha256', 'install.ps1')) {
+          $upd = "${{ steps.upd.outputs.name }}"
+          foreach ($n in @('Rakza-Windows.zip', 'Rakza-Windows.zip.sha256', 'install.ps1', $upd)) {
             $code = 0
             try { $code = (Invoke-WebRequest -Uri "$b/$n" -Method Head -UseBasicParsing -MaximumRedirection 5).StatusCode } catch { $code = [int]$_.Exception.Response.StatusCode }
             Write-Host "$b/$n -> HTTP $code"
             if ($code -ne 200) { throw "The install line is broken: $b/$n returned HTTP $code" }
           }
-          Write-Host 'The install line is intact: all three URLs return 200.'
+          Write-Host 'The install line is intact, and the updater archive resolves too: every URL returned 200.'
 
       - name: Test the installer from the new release
         shell: pwsh
