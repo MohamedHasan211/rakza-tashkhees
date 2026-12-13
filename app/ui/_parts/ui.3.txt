@@ -85,7 +85,6 @@
     var analysisOpts = Arep ? {
       analyses: [
         { n: 1, at: Arep.one.at, inputs: Arep.one.inputs, verdicts: (Arep.one.R && Arep.one.R.verdicts || []).length },
-        { n: 2, at: Arep.two.at, inputs: Arep.two.inputs, verdicts: (Arep.two.R && Arep.two.R.verdicts || []).length },
         { n: 2, at: Arep.two.at, inputs: Arep.two.inputs, verdicts: (Arep.two.R && Arep.two.R.verdicts || []).length }
       ],
       diffs: analysisDiff(Arep),
