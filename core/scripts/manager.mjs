@@ -2,15 +2,11 @@ import { MANAGER, SETTINGS, CASE } from '../src/case-manager.ts';
 import {
   scoreCapability, angoffTarget, gapOf, blockingScores, topoOrder, criticalChain,
   requiredSet, planScenarios, hoursToTarget, effectiveHoursPerCycle, sessionsFor, computePlan,
-  predictScore, round1,
+  predictScore, measurementError, rci, round1,
 } from '../src/core.ts';
 
 const S = SETTINGS;
 const E = effectiveHoursPerCycle(S);
-const sd = (xs) => {
-  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1));
-};
 
 console.log('=== الحالة:', CASE.name, '|', CASE.role);
 console.log('E =', E, '| tau =', S.tau, '| ceiling =', S.ceiling, '| floor =', S.floor);
@@ -60,16 +56,16 @@ console.log('\n=== المدى (القدرة ٤ مش متقاسة)');
 for (const x of sc.scenarios) console.log('  ', x.emptyNames.join(' + ') || 'واصلة', '→', x.total);
 console.log('المدى:', sc.min, 'لـ', sc.max);
 
-const scored = rows.filter((r) => r.score !== null).map((r) => r.score);
-const SD = sd(scored);
-const sem = SD * Math.sqrt(1 - S.reliabilityR);
-const sdiff = Math.SQRT2 * sem;
+const ME = measurementError({ scores: rows.filter((r) => r.score !== null).map((r) => r.score), r: S.reliabilityR });
+const sdiff = ME.ok ? ME.sdiff : null;
+const dash = (x) => (x === null || x === undefined ? '—' : round1(x));
 console.log('\n=== الثبات');
-console.log('SD', round1(SD), '| SEM', round1(sem), '| S_diff', round1(sdiff), '| حد التغيّر', round1(1.96 * sdiff));
+console.log('SD', dash(ME.ok ? ME.sd : null), '| SEM', dash(ME.ok ? ME.sem : null), '| S_diff', dash(sdiff), '| حد التغيّر', dash(ME.ok ? ME.rciThreshold : null));
 for (const r of rows) {
   if (r.score === null) continue;
   const need = r.target - r.score;
-  console.log('  ', r.name, '| مطلوب', round1(need), '| RCI', round1(need / sdiff), need > 1.96 * sdiff ? '✓' : '✗');
+  const rc = sdiff === null ? null : rci({ pre: r.score, post: r.target, sdiff });
+  console.log('  ', r.name, '| مطلوب', round1(need), '| RCI', rc ? round1(rc.rc) : '—', rc && rc.changed ? '✓' : '✗');
 }
 console.log('\n=== التوقّع على حالة انتقال (هدف ناقص S_diff)');
 for (const r of plan.rows) {
