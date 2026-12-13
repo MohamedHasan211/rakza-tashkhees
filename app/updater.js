@@ -10,6 +10,10 @@ const os = require('os');
 const https = require('https');
 const http = require('http');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
+
+const MANIFEST_NAME = 'ui-manifest.json';
+const HASH_LIMIT = 8 * 1024 * 1024;
 
 const REPO = { owner: 'MohamedHasan211', repo: 'rakza-tashkhees' };
 const API_BASE = process.env.RAKZA_UPDATE_API || 'https://api.github.com';
@@ -163,101 +167,261 @@ function findAppDir(dir) {
   return null;
 }
 
-function verifyTree(appDir, expectVersion) {
-  if (!appDir) return { ok: false, error: 'الملف اللي نزل مفيهوش فولدر app.' };
+function sha256File(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function stripBom(txt) { return String(txt || '').replace(/^\uFEFF/, ''); }
+
+function treeBytes(dir) {
+  let total = 0;
+  fs.readdirSync(dir, { withFileTypes: true }).forEach(function (d) {
+    const f = path.join(dir, d.name);
+    if (d.isDirectory()) total += treeBytes(f);
+    else if (d.isFile()) { try { total += fs.statSync(f).size; } catch (e) {} }
+  });
+  return total;
+}
+
+function freeBytes(dir) {
+  try { const st = fs.statfsSync(dir); return Number(st.bavail) * Number(st.bsize); } catch (e) { return null; }
+}
+
+/* التحقق الكامل: package.json + ui-manifest.json + كل ملف في القايمة.
+   الحجم لكل ملف، والبصمة لكل ملف لحد ٨ ميجا. السبب في الحد: النسخ (cpSync)
+   والنقل (Move-Item) ما بيغيّروش بايتات ملف ١٧٣ ميجا من غير ما يغيّروا حجمه،
+   وبصمة ٥١٦ ميجا بتاخد وقت في كل تحديث. ١٣٩ ملف من ١٤٣ بيتحسبوا بالبصمة،
+   والأربعة الكبيرة (ffmpeg و ffprobe و tesseract و yt-dlp) بالحجم بالظبط. */
+function verifyTree(appDir, expectVersion, opts) {
+  opts = opts || {};
+  const hashLimit = typeof opts.hashLimit === 'number' ? opts.hashLimit : HASH_LIMIT;
+  if (!appDir) return { ok: false, code: 'NO_APP_DIR', error: 'الملف اللي نزل مفيهوش فولدر app.' };
   const pkgFile = path.join(appDir, 'package.json');
-  const uiFile = path.join(appDir, 'ui', 'ui.js');
-  const htmlFile = path.join(appDir, 'ui', 'index.html');
-  if (!fs.existsSync(uiFile) || fs.statSync(uiFile).size < 50000) return { ok: false, error: 'الملف مفيهوش ui/ui.js سليم.' };
-  if (!fs.existsSync(htmlFile)) return { ok: false, error: 'الملف مفيهوش ui/index.html.' };
-  if (!fs.existsSync(pkgFile)) return { ok: false, error: 'الملف مفيهوش package.json.' };
+  if (!fs.existsSync(pkgFile)) return { ok: false, code: 'NO_PACKAGE', error: 'الملف مفيهوش package.json.' };
   let pkg;
-  try { pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8')); } catch (e) { return { ok: false, error: 'package.json مش مقروء.' }; }
+  try { pkg = JSON.parse(stripBom(fs.readFileSync(pkgFile, 'utf8'))); } catch (e) { return { ok: false, code: 'BAD_PACKAGE', error: 'package.json مش مقروء.' }; }
   if (expectVersion && String(pkg.version) !== String(expectVersion)) {
-    return { ok: false, error: 'الإصدار جوه الملف (' + pkg.version + ') مش اللي متوقع (' + expectVersion + ').' };
+    return { ok: false, code: 'VERSION_MISMATCH', error: 'الإصدار جوه الملف (' + pkg.version + ') مش اللي متوقع (' + expectVersion + ').' };
   }
-  return { ok: true, version: pkg.version };
+  const manFile = path.join(appDir, MANIFEST_NAME);
+  if (!fs.existsSync(manFile)) {
+    return { ok: false, code: 'NO_MANIFEST', error: 'الملف مفيهوش ' + MANIFEST_NAME + '، ومش هنبدّل نسخة من غير قايمة ملفات.' };
+  }
+  let man;
+  try { man = JSON.parse(stripBom(fs.readFileSync(manFile, 'utf8'))); } catch (e) { return { ok: false, code: 'BAD_MANIFEST', error: MANIFEST_NAME + ' مش مقروء.' }; }
+  if (!man || !man.files || typeof man.files !== 'object' || Array.isArray(man.files)) {
+    return { ok: false, code: 'BAD_MANIFEST', error: MANIFEST_NAME + ' مفيهوش قايمة ملفات.' };
+  }
+  if (String(man.version) !== String(pkg.version)) {
+    return { ok: false, code: 'MANIFEST_VERSION', error: 'قايمة الملفات لإصدار ' + man.version + ' والمجلد ' + pkg.version + '.' };
+  }
+  const names = Object.keys(man.files).sort();
+  if (!names.length) return { ok: false, code: 'BAD_MANIFEST', error: MANIFEST_NAME + ' فاضي.' };
+  let hashed = 0;
+  for (let i = 0; i < names.length; i++) {
+    const rel = names[i];
+    const want = man.files[rel] || {};
+    const f = path.join(appDir, rel.split('/').join(path.sep));
+    if (!fs.existsSync(f)) return { ok: false, code: 'MISSING_FILE', file: rel, error: 'ناقص من النسخة: ' + rel };
+    const st = fs.statSync(f);
+    if (Number(want.size) !== st.size) {
+      return { ok: false, code: 'SIZE_MISMATCH', file: rel, error: 'حجم ' + rel + ' مش زي القايمة (' + st.size + ' ≠ ' + want.size + ').' };
+    }
+    if (st.size <= hashLimit && want.sha256) {
+      if (sha256File(f) !== String(want.sha256)) {
+        return { ok: false, code: 'HASH_MISMATCH', file: rel, error: 'بصمة ' + rel + ' مش زي القايمة.' };
+      }
+      hashed++;
+    }
+  }
+  return { ok: true, version: pkg.version, files: names.length, hashed: hashed };
 }
 
 /* ---------- ٤. التطبيق ---------- */
+/* ملف الحالة بقى JSON وبيقعد مكانه: آخر تحديث لازم يبان في الكارت بعد يوم أو
+   اتنين، مش يتقري مرة واحدة ويتشال. النسخة القديمة كانت بتمسحه أول قراية،
+   ولو الكارت مارسمش في اللحظة دي كان محمد مايعرفش إن التحديث فشل. */
 function statusFile(resourcesDir) {
+  return path.join(path.dirname(resourcesDir), 'rakza-update-status.json');
+}
+function legacyStatusFile(resourcesDir) {
   return path.join(path.dirname(resourcesDir), 'rakza-update-status.txt');
 }
-function readStatus(resourcesDir) {
+function readStatusDetail(resourcesDir) {
   try {
     const f = statusFile(resourcesDir);
-    if (!fs.existsSync(f)) return null;
-    const txt = fs.readFileSync(f, 'utf8').trim();
-    fs.unlinkSync(f);
-    return txt || null;
+    if (fs.existsSync(f)) {
+      const j = JSON.parse(stripBom(fs.readFileSync(f, 'utf8')));
+      const result = String(j.result || '').trim();
+      if (result !== 'ok' && result !== 'fail' && result !== 'rollback') return null;
+      return { result: result, code: String(j.code || ''), detail: String(j.detail || ''), at: String(j.at || ''), from: String(j.from || ''), to: String(j.to || '') };
+    }
+    const old = legacyStatusFile(resourcesDir);
+    if (fs.existsSync(old)) {
+      const txt = stripBom(fs.readFileSync(old, 'utf8')).trim();
+      if (txt === 'ok' || txt === 'fail' || txt === 'rollback') return { result: txt, code: '', detail: '', at: '', from: '', to: '' };
+    }
+    return null;
   } catch (e) { return null; }
 }
+function readStatus(resourcesDir) {
+  const d = readStatusDetail(resourcesDir);
+  return d ? d.result : null;
+}
 
+/* ---------- ٥. المساعد ---------- */
+/* المساعد بقى PowerShell مش batch. الـbatch ماكانش بيعرف يقيس مساحة، ولا
+   يتحقق من الملفات، ولا يرجّع app_prev لو التحقق فشل بعد التبديل، وكان بيسيب
+   app نص-منقول لو move فشل في النص. كل خطوة هنا بتتسجل في update.log جنب
+   الملفات، وأي فشل بيتكتب في ملف الحالة بكود واسم الملف اللي فشل. */
 function helperScript() {
-  return [
-    '@echo off',
-    'setlocal',
-    'set RES=%~1',
-    'set EXE=%~2',
-    'set STATUS=%RES%\\..\\rakza-update-status.txt',
-    'set LOG=%~dp0update.log',
-    'echo start %DATE% %TIME% >> "%LOG%"',
-    ':wait',
-    'tasklist /FI "IMAGENAME eq Rakza.exe" 2>nul | find /I "Rakza.exe" >nul',
-    'if not errorlevel 1 (',
-    '  timeout /t 1 /nobreak >nul',
-    '  goto wait',
-    ')',
-    'echo app exited >> "%LOG%"',
-    'cd /d "%RES%"',
-    'if errorlevel 1 goto fail',
-    'if exist app_prev rmdir /s /q app_prev',
-    'move app app_prev >> "%LOG%" 2>&1',
-    'if errorlevel 1 goto fail',
-    'move "%~dp0app" app >> "%LOG%" 2>&1',
-    'if errorlevel 1 goto rollback',
-    'echo ok > "%STATUS%"',
-    'start "" "%EXE%"',
-    'exit /b 0',
-    ':rollback',
-    'echo rollback > "%STATUS%"',
-    'if exist app rmdir /s /q app',
-    'move app_prev app >> "%LOG%" 2>&1',
-    'start "" "%EXE%"',
-    'exit /b 2',
-    ':fail',
-    'echo fail > "%STATUS%"',
-    'start "" "%EXE%"',
-    'exit /b 1',
+  const ps = [
+    'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log)',
+    "$ErrorActionPreference = 'Stop'",
+    '$parent = Split-Path -Parent $Res',
+    "$statusFile = Join-Path $parent 'rakza-update-status.json'",
+    "$stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')",
+    'function Log($m) { try { Add-Content -LiteralPath $Log -Value ($stamp + "  " + $m) -Encoding UTF8 } catch {} }',
+    'function WriteStatus($result, $code, $detail) {',
+    '  $o = [ordered]@{ result = $result; code = $code; detail = $detail; at = $stamp; from = $From; to = $To }',
+    '  try { ($o | ConvertTo-Json -Compress) | Set-Content -LiteralPath $statusFile -Encoding UTF8 } catch { Log ("status write failed: " + $_.Exception.Message) }',
+    '}',
+    'function StartApp() { try { Start-Process -FilePath $Exe -ErrorAction Stop; Log "app started" } catch { Log ("start failed: " + $_.Exception.Message) } }',
+    'function TreeBytes($p) { try { return [int64]((Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum) } catch { return [int64]0 } }',
+    'function Verify($dir) {',
+    "  $manPath = Join-Path $dir 'ui-manifest.json'",
+    "  if (-not (Test-Path -LiteralPath $manPath)) { return 'ui-manifest.json' }",
+    '  try { $man = (Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $manPath }',
+    '  if (-not $man.files) { return $manPath }',
+    '  foreach ($prop in $man.files.PSObject.Properties) {',
+    '    $rel = $prop.Name',
+    '    $want = $prop.Value',
+    '    $f = Join-Path $dir $rel',
+    '    if (-not (Test-Path -LiteralPath $f)) { return $rel }',
+    '    $len = [int64](Get-Item -LiteralPath $f).Length',
+    '    if ($len -ne [int64]$want.size) { return $rel }',
+    '    if ($len -le 8388608 -and $want.sha256) {',
+    '      $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()',
+    '      if ($h -ne ([string]$want.sha256).ToLower()) { return $rel }',
+    '    }',
+    '  }',
+    "  return ''",
+    '}',
+    "Log 'start'",
+    'try {',
+    '  $deadline = (Get-Date).AddSeconds(120)',
+    "  while ((Get-Process -Name 'Rakza' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 700 }",
+    "  if (Get-Process -Name 'Rakza' -ErrorAction SilentlyContinue) { Log 'app still running'; WriteStatus 'fail' 'APP_STILL_RUNNING' ''; StartApp; exit 1 }",
+    "  Log 'app exited'",
+    '  $need = (TreeBytes $Staged) + 67108864',
+    "  $drive = (Split-Path -Qualifier $parent).TrimEnd(':')",
+    '  $free = (Get-PSDrive -Name $drive).Free',
+    '  Log ("free=" + $free + " need=" + $need)',
+    "  if ($free -lt $need) { Log 'disk space'; WriteStatus 'fail' 'DISK_SPACE' ''; StartApp; exit 1 }",
+    '  $bad = Verify $Staged',
+    "  if ($bad) { Log ('staged verify failed: ' + $bad); WriteStatus 'fail' 'STAGED_VERIFY' $bad; StartApp; exit 1 }",
+    "  Log 'staged verified'",
+    '  Push-Location -LiteralPath $parent',
+    "  if (Test-Path -LiteralPath 'app_prev') { try { Remove-Item -LiteralPath 'app_prev' -Recurse -Force -ErrorAction Stop } catch { Log ('remove app_prev: ' + $_.Exception.Message) } }",
+    "  try { Move-Item -LiteralPath 'app' -Destination 'app_prev' -ErrorAction Stop }",
+    "  catch { Log ('move app to app_prev: ' + $_.Exception.Message); WriteStatus 'fail' 'MOVE_APP_FAILED' 'app'; StartApp; exit 1 }",
+    "  Log 'old app moved to app_prev'",
+    "  try { Move-Item -LiteralPath $Staged -Destination 'app' -ErrorAction Stop }",
+    '  catch {',
+    "    Log ('move staged to app: ' + $_.Exception.Message)",
+    "    if (Test-Path -LiteralPath 'app') { try { Remove-Item -LiteralPath 'app' -Recurse -Force -ErrorAction Stop } catch {} }",
+    "    try { Move-Item -LiteralPath 'app_prev' -Destination 'app' -ErrorAction Stop; WriteStatus 'rollback' 'MOVE_STAGED_FAILED' 'app' }",
+    "    catch { Log ('rollback failed: ' + $_.Exception.Message); WriteStatus 'fail' 'ROLLBACK_FAILED' 'app' }",
+    '    Pop-Location; StartApp; exit 1',
+    '  }',
+    "  Log 'new app in place'",
+    "  $bad2 = Verify (Join-Path $parent 'app')",
+    '  if ($bad2) {',
+    "    Log ('post-swap verify failed: ' + $bad2)",
+    "    try { Remove-Item -LiteralPath 'app' -Recurse -Force -ErrorAction Stop } catch {}",
+    "    try { Move-Item -LiteralPath 'app_prev' -Destination 'app' -ErrorAction Stop; WriteStatus 'rollback' 'VERIFY_FAILED' $bad2 }",
+    "    catch { Log ('rollback failed: ' + $_.Exception.Message); WriteStatus 'fail' 'ROLLBACK_FAILED' $bad2 }",
+    '    Pop-Location; StartApp; exit 1',
+    '  }',
+    "  Log 'post-swap verified'",
+    '  Pop-Location',
+    "  WriteStatus 'ok' '' ''",
+    '  StartApp',
+    '  exit 0',
+    '} catch {',
+    "  Log ('unexpected: ' + $_.Exception.Message)",
+    "  WriteStatus 'fail' 'HELPER_ERROR' $_.Exception.Message",
+    '  StartApp',
+    '  exit 1',
+    '}',
     ''
-  ].join('\r\n');
+  ];
+  return ps.join('\n');
 }
 
 function apply(opts) {
   const resourcesDir = opts.resourcesDir;
   const exePath = opts.exePath;
   const newAppDir = opts.newAppDir;
+  const fromVersion = opts.fromVersion || '';
+  const toVersion = opts.toVersion || '';
   if (!resourcesDir || path.basename(resourcesDir) !== 'resources') {
-    return { ok: false, error: 'البرنامج شغال من مكان مش مثبّت (مفيش فولدر resources)، فالتحديث الذاتي مش متاح.' };
+    return { ok: false, code: 'NOT_INSTALLED', error: 'البرنامج شغال من مكان مش مثبّت (مفيش فولدر resources)، فالتحديث الذاتي مش متاح.' };
   }
-  if (!fs.existsSync(path.join(resourcesDir, 'app', 'package.json'))) {
-    return { ok: false, error: 'مفيش فولدر app جوه resources.' };
+  const liveApp = path.join(resourcesDir, 'app');
+  if (!fs.existsSync(path.join(liveApp, 'package.json'))) {
+    return { ok: false, code: 'NO_LIVE_APP', error: 'مفيش فولدر app جوه resources.' };
   }
+  /* مش بننسخ ولا بنقفل البرنامج قبل ما نتأكد من النسخة اللي نزلت بالكامل */
+  const v = verifyTree(newAppDir, toVersion || undefined);
+  if (!v.ok) return v;
+
   const helperDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-swap-'));
+  const stagedApp = path.join(helperDir, 'app');
   try {
-    fs.cpSync(newAppDir, path.join(helperDir, 'app'), { recursive: true });
+    fs.cpSync(newAppDir, stagedApp, { recursive: true });
   } catch (e) {
-    return { ok: false, error: 'نقل الملفات الجديدة فشل: ' + e.message };
+    return { ok: false, code: 'COPY_FAILED', error: 'نقل الملفات الجديدة فشل: ' + e.message };
   }
-  const bat = path.join(helperDir, 'update.bat');
-  fs.writeFileSync(bat, helperScript(), 'utf8');
+  const again = verifyTree(stagedApp, toVersion || undefined);
+  if (!again.ok) {
+    return { ok: false, code: 'STAGED_VERIFY', file: again.file || '', error: 'النسخة اللي اتنسخت مش سليمة: ' + again.error };
+  }
+  const need = treeBytes(stagedApp) + 64 * 1024 * 1024;
+  const free = freeBytes(os.tmpdir());
+  if (free !== null && free < need) {
+    return { ok: false, code: 'DISK_SPACE', error: 'مساحة القرص مش كفاية: محتاج ' + Math.ceil(need / 1048576) + ' ميجا فاضي والمتاح ' + Math.floor(free / 1048576) + ' ميجا.' };
+  }
+  const ps1 = path.join(helperDir, 'update.ps1');
+  fs.writeFileSync(ps1, '\uFEFF' + helperScript(), 'utf8');
+  const logFile = path.join(helperDir, 'update.log');
   try {
-    const child = spawn('cmd.exe', ['/c', bat, resourcesDir, exePath], { detached: true, stdio: 'ignore', windowsHide: true, cwd: helperDir });
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
+      '-Res', resourcesDir, '-Exe', exePath, '-Staged', stagedApp, '-From', fromVersion, '-To', toVersion, '-Log', logFile],
+      { detached: true, stdio: 'ignore', windowsHide: true, cwd: helperDir });
     child.unref();
   } catch (e) {
-    return { ok: false, error: 'تشغيل المساعد فشل: ' + e.message };
+    return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل المساعد فشل: ' + e.message };
   }
-  return { ok: true, helperDir: helperDir };
+  return { ok: true, helperDir: helperDir, log: logFile, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
 }
 
-module.exports = { cmpVer: cmpVer, check: check, download: download, extract: extract, findAppDir: findAppDir, verifyTree: verifyTree, apply: apply, readStatus: readStatus, statusFile: statusFile, helperScript: helperScript, REPO: REPO };
+module.exports = {
+  cmpVer: cmpVer,
+  check: check,
+  download: download,
+  extract: extract,
+  findAppDir: findAppDir,
+  verifyTree: verifyTree,
+  apply: apply,
+  readStatus: readStatus,
+  readStatusDetail: readStatusDetail,
+  statusFile: statusFile,
+  helperScript: helperScript,
+  treeBytes: treeBytes,
+  freeBytes: freeBytes,
+  sha256File: sha256File,
+  MANIFEST_NAME: MANIFEST_NAME,
+  HASH_LIMIT: HASH_LIMIT,
+  REPO: REPO
+};
