@@ -87,6 +87,15 @@ jobs:
         run: |
           node build/assemble-ui.js
           node build/assemble-ui.js --check
+      - name: Write the update manifest
+        # قايمة كل ملف في التطبيق بحجمه وبصمته. التحديث الذاتي بيتحقق منها قبل
+        # التبديل وبعده، بدل ما يتحقق من ٣ ملفات بس ويسيب شاشة مكسورة.
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: |
+          node build/make-manifest.js
+          node build/make-manifest.js --check
       - name: Run the test suite
         env:
           RAKZA_ROOT: ${{ github.workspace }}
@@ -240,6 +249,10 @@ jobs:
           Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
           Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
 
+          # قايمة ملفات التحديث بتتولد من الفولدر اللي هيتشحن نفسه، مش من app/ في الريبو:
+          # app/ فيه ملفات (الاختبارات و core) مش بتتشحن، والقايمة لازم تطابق الشحنة بالظبط.
+          node build/make-manifest.js --app Rakza/resources/app
+          node build/make-manifest.js --app Rakza/resources/app --check
       - name: Set the app version to the release tag
         shell: pwsh
         env:
@@ -369,7 +382,7 @@ jobs:
           $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "Rakza-App-$ver.zip").Path)
           try {
             $names = $z.Entries | ForEach-Object { $_.FullName }
-            foreach ($need in @('app/package.json','app/ui/ui.js','app/ui/index.html')) {
+            foreach ($need in @('app/package.json','app/ui/ui.js','app/ui/index.html','app/ui-manifest.json')) {
               if (-not ($names -contains $need)) { throw "Rakza-App-$ver.zip is missing $need" }
             }
             $dup = ($names | Where-Object { $_ -eq 'app/package.json' }).Count
