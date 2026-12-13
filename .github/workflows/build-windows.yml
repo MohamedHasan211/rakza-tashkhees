@@ -395,6 +395,15 @@ jobs:
             throw "The packaged app crashed on all 3 attempts - this build is not deliverable"
           }
 
+      - name: Prepare ASCII-named docs for the release assets
+        shell: pwsh
+        run: |
+          # جيت هب بيحوّل الأسماء العربية في أصول النسخة لشرطات («-.-.md»)، فالملف بيوصل باسم مش مفهوم.
+          # بنرفع نسخة باسم إنجليزي؛ الملفات العربية نفسها بتفضل في الباكدج زي ما هي.
+          Copy-Item 'build/اختبر-كذا.md' 'build/test-checklist.md' -Force
+          Copy-Item 'build/اللي-مستحيل-أختبره.md' 'build/what-cannot-be-tested.md' -Force
+          Get-ChildItem build/test-checklist.md,build/what-cannot-be-tested.md | Select-Object Name,Length
+
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
@@ -431,8 +440,8 @@ jobs:
             Rakza-Windows.zip
             Rakza-Windows.zip.sha256
             build/install.ps1
-            build/اختبر-كذا.md
-            build/اللي-مستحيل-أختبره.md
+            build/test-checklist.md
+            build/what-cannot-be-tested.md
 
       - name: Check the install-line URLs return 200
         shell: pwsh
@@ -468,7 +477,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
           $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\Rakza.exe'
           if (!(Test-Path $exe)) { throw "The installer did not put Rakza.exe in $exe" }
-          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'راكزا.lnk'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rakza.lnk'
           if (!(Test-Path $lnk)) { Write-Host "WARNING: the installer did not create the desktop shortcut (the app itself installed fine)" }
           Start-Sleep -Seconds 20
           $proc = Get-Process Rakza -ErrorAction SilentlyContinue
