@@ -26,3 +26,5 @@ signing/pack-key.json
 
 # بيانات تجربة مرصد — مش بتتشحن جوه البرنامج
 /marsad/marsad-data/
+# قايمة ملفات التحديث — بتتولد في البيلد من الشجرة
+/app/ui-manifest.json
