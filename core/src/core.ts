@@ -256,8 +256,8 @@ export function blockingCapability(rows, edges = PREREQUISITES) {
    ⟹  h* = τ · ln( (M − S₀) / (M − T) ) */
 export function hoursToTarget({ score, target, ceiling = 95, tau = 6 }) {
   if (score === null || score === undefined) return null;
-  if (target >= ceiling) return Infinity;
   if (score >= target) return 0;
+  if (target >= ceiling) return Infinity; /* مستحيل بالسقف ده — بيتحوّل لحالة معلنة في computePlan */
   return round2(tau * Math.log((ceiling - score) / (ceiling - target)));
 }
 
@@ -282,26 +282,41 @@ export function predictScore({ score, ceiling = 95, tau = 6, sessions, cycleHour
 }
 
 /* ---------- ٦) ثبات المقياس والفرق اللي يستاهل ---------- */
-/* r: ارتباط درجات المقيّمين على نفس القدرات (أو ICC). SD: توزيع الدرجات.
-   SEM = SD·√(1−r)   و   S_diff = √2·SEM   و   حد التغيّر الحقيقي = 1.96·S_diff */
-export function reliability({ raterA, raterB }) {
-  const pairs = raterA.map((a, i) => [a, raterB[i]]).filter(([a, b]) => typeof a === 'number' && typeof b === 'number');
-  const n = pairs.length;
-  if (n < 4) return { ok: false, n };
-  const r = pearson(pairs);
-  const all = pairs.flat();
-  const sd = sdOf(all);
+/* خطأ القياس من توزيع درجات قياس واحد ومن معامل الثبات r:
+   SEM = SD·√(1−r)   و   S_diff = √2·SEM   و   حد التغيّر الحقيقي = 1.96·S_diff
+   SD هو توزيع الدرجات في القياس الواحد. توزيع مجمّع على مقيّمين بيضخّم التباين بتأثير المقيّم. */
+export function measurementError({ scores, r }) {
+  const xs = (scores || []).filter((x) => typeof x === 'number' && isFinite(x));
+  if (xs.length < 2) return { ok: false, reason: 'too_few_scores', n: xs.length };
+  const sd = sdOf(xs);
+  if (!isFinite(sd) || sd === 0) return { ok: false, reason: 'zero_variance', n: xs.length, sd: 0 };
+  if (typeof r !== 'number' || !isFinite(r)) return { ok: false, reason: 'no_reliability', n: xs.length, sd: round2(sd) };
   const sem = sd * Math.sqrt(Math.max(0, 1 - r));
   const sdiff = Math.SQRT2 * sem;
   return {
-    ok: true,
-    n,
-    r: round2(r),
-    band: r < 0.5 ? 'ضعيف' : r < 0.75 ? 'متوسط' : r < 0.9 ? 'كويس' : 'ممتاز',
-    sd: round2(sd),
-    sem: round2(sem),
-    sdiff: round2(sdiff),
+    ok: true, n: xs.length,
+    sd: round2(sd), r: round2(r), sem: round2(sem), sdiff: round2(sdiff),
     rciThreshold: round1(1.96 * sdiff),
+  };
+}
+
+export function reliabilityBand(r) {
+  if (typeof r !== 'number' || !isFinite(r)) return 'مش متحسب';
+  return r < 0.5 ? 'ضعيف' : r < 0.75 ? 'متوسط' : r < 0.9 ? 'كويس' : 'ممتاز';
+}
+
+/* r من مقيّمين على نفس القدرات. SD من القياس الأول، مش مجمّع على الاتنين. */
+export function reliability({ raterA, raterB }) {
+  const pairs = raterA.map((a, i) => [a, raterB[i]]).filter(([a, b]) => typeof a === 'number' && typeof b === 'number');
+  const n = pairs.length;
+  if (n < 4) return { ok: false, n, reason: 'too_few_pairs' };
+  const r = pearson(pairs);
+  if (!isFinite(r)) return { ok: false, n, reason: 'zero_variance' };
+  const me = measurementError({ scores: pairs.map((pair) => pair[0]), r });
+  if (!me.ok) return { ok: false, n, reason: me.reason };
+  return {
+    ok: true, n, r: round2(r), band: reliabilityBand(r),
+    sd: me.sd, sem: me.sem, sdiff: me.sdiff, rciThreshold: me.rciThreshold,
   };
 }
 
@@ -345,11 +360,17 @@ export function computePlan({ rows, ceiling = 95, tau = 6, cycleHours = 2.2, tra
   const out = ordered.map((r) => {
     const gap = gapOf(r.score, r.target);
     const hours = r.inScope && gap !== null ? hoursToTarget({ score: r.score, target: r.target, ceiling, tau }) : null;
-    const sessions = hours === null ? null : sessionsFor({ hours, cycleHours });
+    const unreachable = hours !== null && !isFinite(hours);
+    const sessions = hours === null || unreachable ? null : sessionsFor({ hours, cycleHours });
     const predicted = sessions === null ? null : predictScore({ score: r.score, ceiling, tau, sessions, cycleHours });
-    return { ...r, gap, hours, sessions, predicted };
+    return { ...r, gap, hours, sessions, predicted, unreachable };
   });
   const trained = out.filter((r) => r.sessions !== null && r.sessions > 0);
   const total = trained.reduce((a, r) => a + r.sessions, 0) + (trained.length ? transferSessions : 0);
-  return { rows: out, total, trainedCount: trained.length, transferSessions, gate: blockingCapability(out) };
+  const unreachable = out.filter((r) => r.unreachable);
+  return {
+    rows: out, total, trainedCount: trained.length, transferSessions,
+    gate: blockingCapability(out),
+    unreachable, unreachableNames: unreachable.map((r) => r.name),
+  };
 }
