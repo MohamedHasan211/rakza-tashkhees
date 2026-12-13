@@ -258,7 +258,7 @@ window.RakzaReports = (function () {
       else if (c.axis) coveredNames[c.axis] = true;
     });
     var uncovered = hasAll ? [] : axes.filter(function (a) { return !coveredNames[a.name]; }).map(function (a) { return a.name; });
-    return {
+    var rep = {
       kind: 'client',
       version: VERSION,
       brand: 'راكزا — التشخيص',
@@ -280,6 +280,26 @@ window.RakzaReports = (function () {
       homework: plan ? plan.sessions.slice(0, -1).map(function (s) { return { competency: s.competency, task: s.homework, from: s.fromBook ? s.source : '' }; }) : [],
       signature: opts.signature || ''
     };
+    /* سطر السعر بيتشال من نسخة العميل هنا، مرة واحدة قبل ما النص والـHTML يتولّدوا.
+       القاعدة نفسها في البوابة زي ما هي، والنص الداخلي مش من هنا. */
+    return stripPriceLinesDeep(rep);
+  }
+
+  /* بيمشي على نصوص التقرير وبيشيل منها سطور «السعر: …» بس، ومايلمسش أي حاجة تانية */
+  function stripPriceLinesDeep(obj) {
+    var C = window.RakzaCrossing;
+    if (!C || !C.stripPriceLines) return obj;
+    function walk(v) {
+      if (typeof v === 'string') return C.stripPriceLines(v).text;
+      if (Array.isArray(v)) return v.map(walk);
+      if (v && typeof v === 'object') {
+        var o = {};
+        Object.keys(v).forEach(function (k) { o[k] = walk(v[k]); });
+        return o;
+      }
+      return v;
+    }
+    return walk(obj);
   }
 
   /* ---------- فحص التسريب ---------- */
@@ -368,8 +388,7 @@ window.RakzaReports = (function () {
         rep.diffs.forEach(function (d) {
           var line = d.kind === 'changed' ? ('اتغيّر «' + dimAr(d.dim) + '»: ' + d.from + ' ← ' + d.to)
             : d.kind === 'new' ? ('ظهر حكم في «' + dimAr(d.dim) + '»: ' + d.to)
-            : d.kind === 'gone' ? ('اتشال حكم «' + dimAr(d.dim) + '»: ' + d.from)
-            : ('الاختبار غيّر «' + dimAr(d.dim) + '»: ' + d.from + ' ← ' + d.to);
+            : ('اتشال حكم «' + dimAr(d.dim) + '»: ' + d.from);
           out.push('   • ' + line + (d.why ? ' — ' + d.why : ''));
         });
       } else {
