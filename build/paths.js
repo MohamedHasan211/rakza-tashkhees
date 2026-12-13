@@ -29,7 +29,7 @@ const root = findRoot(__dirname);
 function has(p) { try { return fs.existsSync(p); } catch (e) { return false; } }
 
 /* مجلد الواجهة: بيتقرا من RAKZA_UI_DIR، ومفيش تخمين.
-   الوركفلو بيحدده صريح. لو مش موجود: ui/ وبعدها app/ui (النسخة اللي بتشتغل هنا). */
+   الوركفلو بيحدده صريح. لو مش موجود: app/ui بس (نسخة ui/ القديمة في الجذر اتشالت). */
 function uiFromEnv() {
   const v = process.env.RAKZA_UI_DIR;
   if (!v) return null;
@@ -42,21 +42,15 @@ const uiDirs = (function () {
     if (!has(env)) throw new Error('RAKZA_UI_DIR بيشاور على مجلد مش موجود: ' + env);
     return [env];
   }
-  const a = path.join(root, 'ui');
   const b = path.join(root, 'app', 'ui');
-  /* مجلدين واجهة ومفيش RAKZA_UI_DIR = غموض. مابنختارش واحد بالحظ:
-     الاختيار الغلط هو اللي خلّى البيلد يقيّم ملف متجمّع من أجزاء قديمة. */
-  if (has(a) && has(b)) {
-    throw new Error('فيه مجلدين واجهة (' + a + ' و' + b + ') ومفيش RAKZA_UI_DIR — حدّد واحد بالمتغيّر');
-  }
-  return [a, b].filter(has);
+  return [b].filter(has);
 })();
-const uiDir = uiDirs[0] || path.join(root, 'ui');
+const uiDir = uiDirs[0] || path.join(root, 'app', 'ui');
 
-/* الأجزاء (ui/_parts): المصدر. بتتدوّر في مجلد الواجهة الأول، وبعدها المكانين المعروفين
-   (الريبو فيه ui/_parts و app/ui/_parts). دي مدخلات بناء، مش اختيار لمجلد الواجهة. */
+/* الأجزاء (ui/_parts): المصدر. بتتدوّر في مجلد الواجهة الأول، وبعدها app/ui/_parts.
+   دي مدخلات بناء، مش اختيار لمجلد الواجهة. */
 const partsDir = (function () {
-  const cands = [path.join(uiDir, '_parts'), path.join(root, 'ui', '_parts'), path.join(root, 'app', 'ui', '_parts')];
+  const cands = [path.join(uiDir, '_parts'), path.join(root, 'app', 'ui', '_parts')];
   for (const c of cands) if (has(c)) return c;
   return path.join(uiDir, '_parts');
 })();
