@@ -555,8 +555,8 @@
 
 | البند | الحالة |
 | --- | --- |
-| `.gitattributes` | خمس سطور بالترتيب المتفق عليه: `*.js text eol=lf` · `app/ui/rules.js -text` · `app/ui/pack.json -text` · `ui/_parts/*.txt -text` · `app/ui/_parts/*.txt -text` |
-| الأجزاء | `partsDir` بيدوّر في مجلد الواجهة الأول، وبعدها `ui/_parts` وبعدها `app/ui/_parts` — دي مدخلات بناء، مش اختيار لمجلد الواجهة |
+| `.gitattributes` | أربع سطور بالترتيب المتفق عليه: `*.js text eol=lf` · `app/ui/rules.js -text` · `app/ui/pack.json -text` · `app/ui/_parts/*.txt -text` |
+| الأجزاء | `partsDir` بيدوّر في مجلد الواجهة الأول، وبعدها `app/ui/_parts` — دي مدخلات بناء، مش اختيار لمجلد الواجهة |
 | بصمة المجمّع | نسخة الريبو (`RAKZA_UI_DIR=app/ui`): `app/ui/ui.js` = 368150 بايت · sha256 `e1a1060d1967ecf361cf912214b0f49bb8beea00673f225441541478f7a70be9` — نفس بصمة `ui/ui.js` عندي بالحرف |
 | ملفات ui.js المتتبّعة | صفر: `git ls-tree -r HEAD --name-only` مفيهوش أي مسار بينتهي بـ`ui.js`. `/ui/ui.js` و`/app/ui/ui.js` في `.gitignore` |
 | الاختبارات | نسخة الريبو مع `RAKZA_UI_DIR=app/ui`: **٣٢/٣٢** · نسخة الشغل: **٣٢/٣٢** |
