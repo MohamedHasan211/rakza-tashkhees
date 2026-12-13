@@ -867,7 +867,7 @@
       }
       gcard.appendChild(gbar);
       if (tg.formId) {
-        gcard.appendChild(el('div', { class: 'mono', text: tg.responderUrl || '' }));
+        gcard.appendChild(formLinkBox(tg.responderUrl, 'لينك الفورم اللي تبعته للعميل'));
         gcard.appendChild(el('p', { class: 'hint', text: tg.pulledAt ? ('آخر مرة اتنزلت الردود: ' + String(tg.pulledAt).slice(0, 16).replace('T', ' · ')) : 'الردود لسه ما اتنزلتش.' }));
         gcard.appendChild(el('p', { class: 'hint', text: 'لما العميل يجاوب، اضغط الزرار وهيتملا هنا لوحده. لو الفورم مش منشور، انشره من جوجل الأول.' }));
       }
