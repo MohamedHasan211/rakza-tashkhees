@@ -198,7 +198,10 @@
       return api.transcribe({ wavPath: saved.path, model: model, prompt: prompt }).then(function (r) {
         if (!r || !r.ok) {
           modalClose();
-          modalOpen({ title: 'التحويل ماقدرش يكمل', text: (r && r.error) || 'حصلت مشكلة', bar: false, actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }] });
+          var why = (r && r.error) || 'حصلت مشكلة';
+          /* لو المحرك رجّع نص بلغة تانية بنوريه — «جرّب تاني» لوحدها مش بتقول إيه اللي حصل */
+          if (r && r.gotText) why += '\nاللي رجع من المحرك: ' + String(r.gotText).slice(0, 120);
+          modalOpen({ title: 'التحويل ماقدرش يكمل', text: why, bar: false, actions: [{ label: 'تمام', primary: true, onClick: function () { modalClose(); } }] });
           return null;
         }
         f.notes.push({
