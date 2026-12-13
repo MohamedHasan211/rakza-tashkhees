@@ -149,6 +149,14 @@ window.RakzaReports = (function () {
     };
   }
 
+  /* ---------- إجابة المبيعات: بتتسجل داخليًا، ومابتتكتبش في ورقة العميل ----------
+     سؤالين بس في البنك إجابتهم مدى فلوس للشغل نفسه: مبيعات الشهر (٥ مدايات) وإيراد آخر ٣ شهور
+     (٤ مدايات). التسعة دول هما اللي ممكن يطلعوا في تقرير العميل كإجابة على السؤال، فبيتحولوا
+     لجملة واحدة. دخل صاحب الشغل الشخصي (t_free_income) مش منهم: ده خط أساس وبيفضل زي ما هو. */
+  var SALES_QIDS = { q_money_revenue: true, t_owner_rev: true };
+  var SALES_KEPT = 'تم تسجيل إجابة المبيعات في التقرير الداخلي، ومش ظاهرة في النسخة دي.';
+  function isSalesQ(id) { return !!SALES_QIDS[String(id || '')]; }
+
   /* ---------- تقرير العميل: من القائمة المسموح بها بس ---------- */
   function buildClient(rec, R, plan, opts) {
     opts = opts || {};
@@ -165,7 +173,7 @@ window.RakzaReports = (function () {
       return {
         name: v.name || dimAr(v.dim),
         question: ev ? qText(ev.q) : '',
-        quote: ev ? answerText(ev.value) : '',
+        quote: ev ? (isSalesQ(ev.q) ? SALES_KEPT : answerText(ev.value)) : '',
         meaning: v.headline || '',
         evidenceCount: (v.evidence || []).length
       };
@@ -225,6 +233,8 @@ window.RakzaReports = (function () {
         return q0 ? ('مفيش إجابة على سؤالك: «' + q0 + '»') : 'مفيش إجابة كافية على المحور ده';
       }
       var q1 = answeredQs[0];
+      /* إجابة سؤال المبيعات مابتتكتبش هنا كمان: هي متسجلة عند صاحب الشغل، مش في ورقة العميل */
+      if (isSalesQ(q1)) return 'جاوبت على «' + qText(q1) + '» — والإجابة دي متسجلة في التقرير الداخلي، ومش مكتوبة في النسخة دي';
       return 'جاوبت على «' + qText(q1) + '» بـ«' + answeredVal(q1) + '» — والإجابة دي مش كفاية لحكم على المحور ده';
     }
 
@@ -235,7 +245,10 @@ window.RakzaReports = (function () {
     var measuredByDim = {};
     (R && R.verdicts || []).forEach(function (v) {
       var ev = (v.evidence || [])[0];
-      measuredByDim[v.dim] = { quote: ev ? answerText(ev.value) : '', question: ev ? qText(ev.q) : '' };
+      /* إجابة سؤال المبيعات بتتحول لجملة كاملة في نسخة العميل، والدليل الداخلي زي ما هو */
+      var quote = ev ? answerText(ev.value) : '';
+      if (ev && isSalesQ(ev.q)) quote = SALES_KEPT;
+      measuredByDim[v.dim] = { quote: quote, question: ev ? qText(ev.q) : '' };
     });
     var total = axes.length + notMeasured.length;
     /* الخطة ممكن تطلع أقصر من عدد المحاور المقاسة: بنقول أنهي محور مقاس ومش داخل جلسة،
@@ -285,13 +298,35 @@ window.RakzaReports = (function () {
     return stripPriceLinesDeep(rep);
   }
 
-  /* بيمشي على نصوص التقرير وبيشيل منها سطور «السعر: …» بس، ومايلمسش أي حاجة تانية */
+  /* بيمشي على نصوص التقرير وبيشيل منها سطور «السعر: …» والمصطلح الداخلي، ومايلمسش أي حاجة تانية.
+     لو اللي فضل من سطر بعد شيل المصطلح مقطوع، السطر بيرجع فاضي والرندر بيتخطاه. */
   function stripPriceLinesDeep(obj) {
     var C = window.RakzaCrossing;
     if (!C || !C.stripPriceLines) return obj;
+    function cleanOne(s) {
+      var t = C.stripPriceLines(s).text;
+      if (C.cleanClientTerms) {
+        var c = C.cleanClientTerms(t);
+        if (!c.keep) return '';
+        t = c.text;
+      }
+      return t;
+    }
     function walk(v) {
-      if (typeof v === 'string') return C.stripPriceLines(v).text;
-      if (Array.isArray(v)) return v.map(walk);
+      if (typeof v === 'string') return cleanOne(v);
+      if (Array.isArray(v)) {
+        var items = v.map(walk);
+        /* عنصر كل نصوصه اتشالت = مفيش نقطة فاضية في ورقة العميل */
+        return items.filter(function (x) {
+          if (x === null || x === undefined) return false;
+          if (typeof x === 'string') return x !== '';
+          if (typeof x === 'object') return Object.keys(x).some(function (k) {
+            var y = x[k];
+            return typeof y === 'string' ? y !== '' : true;
+          });
+          return true;
+        });
+      }
       if (v && typeof v === 'object') {
         var o = {};
         Object.keys(v).forEach(function (k) { o[k] = walk(v[k]); });
@@ -400,7 +435,7 @@ window.RakzaReports = (function () {
       }
       if (rep.analysisUsed.conflicts) out.push('  تناقض بين المتابعة والفورم: ' + arNum(rep.analysisUsed.conflicts) + ' نقطة.');
       if (rep.analysisUsed.test) out.push('  الاختبار: ' + arNum(rep.analysisUsed.test.pct) + '٪ (' + arNum(rep.analysisUsed.test.correct) + ' من ' + arNum(rep.analysisUsed.test.total) + ') — دخل ترتيب الجلسات.');
-      else out.push('  مفيش نتيجة اختبار، فتحليل ٣ زي تحليل ٢.');
+      else out.push('  مفيش نتيجة اختبار مسجلة.');
     }
     out.push('');
     out.push('الأحكام:');
@@ -653,6 +688,7 @@ window.RakzaReports = (function () {
 
   return {
     qText: qText,
+    isSalesQ: isSalesQ,
     VERSION: VERSION,
     CLIENT_ALLOW: CLIENT_ALLOW,
     FORBIDDEN_WORDS: FORBIDDEN_WORDS,
