@@ -1,12 +1,16 @@
 
   function followParseText(rec, text) {
     var f = followOf(rec);
-    var old = {};
-    f.questions.forEach(function (q) { old[q.text] = q.answer; });
+    var old = {}, oldMeta = {};
+    f.questions.forEach(function (q) { old[q.text] = q.answer; oldMeta[q.text] = { dim: q.dim || null, quote: q.quote || '', why: q.why || '' }; });
     var out = [];
     String(text || '').split(/\r?\n/).forEach(function (line) {
       var m = line.match(/^\s*[٠-٩0-9]+\s*[.)\-]\s*(.+?)\s*$/);
-      if (m && m[1]) out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: dimFromText(m[1]), answer: old[m[1]] || null });
+      if (m && m[1]) {
+        var meta = oldMeta[m[1]] || {};
+        out.push({ id: 'fq_' + (out.length + 1), text: m[1], dim: meta.dim || dimFromText(m[1]),
+          quote: meta.quote || '', why: meta.why || '', answer: old[m[1]] || null });
+      }
     });
     f.questions = out;
     f.text = String(text || '');
@@ -470,17 +474,22 @@
     /* ١) أسئلة المتابعة */
     var qcard = el('div', { class: 'card', 'data-no-i18n': '1' });
     qcard.appendChild(el('h2', { text: 'أسئلة المتابعة' }));
-    qcard.appendChild(el('p', { class: 'hint', text: 'بتتولّد من إجابات الفورم والتحليل. عدّلها زي ما تحب، وبعدها انسخها وابعتها للعميل.' }));
+    qcard.appendChild(el('p', { class: 'hint', text: 'بتتولّد من جمل العميل نفسه في الفويس نوت: كل سؤال بيقتبس جملة من كلامه، ويسأل عن الغموض الوحيد اللي فيها، وبيكون أقصر من الجملة. عدّلها زي ما تحب، وبعدها انسخها وابعتها للعميل.' }));
     var ta = el('textarea', { class: 'follow-text', rows: '12', spellcheck: 'false' });
     ta.value = f.text || followBuildText(rec);
     qcard.appendChild(ta);
     var qbar = el('div', { class: 'chips', style: 'margin-top:10px' });
     qbar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
-      f.questions = followQuestionsFrom(rec).map(function (t, i) { return { id: 'fq_' + (i + 1), text: t, answer: null }; });
+      var got = followQuestionsFrom(rec);
+      f.questions = got.map(function (it, i) {
+        return { id: 'fq_' + (i + 1), text: it.text, dim: it.dim || null, quote: it.quote || '', why: it.why || '', answer: null };
+      });
       f.text = followBuildText(rec);
       save(); render();
-      toast('اتولّدت ' + ar(f.questions.length) + ' أسئلة');
-    } }, [document.createTextNode('ولّد من نتايج الفورم والتحليل')]));
+      toast(got.length
+        ? ('اتولّدت ' + ar(got.length) + ' أسئلة من كلام العميل')
+        : 'مفيش جملة فيها غموض واضح في كلام العميل — الأسئلة بتتولّد من كلامه هو، مش من التحليل');
+    } }, [document.createTextNode('ولّد من كلام العميل')]));
     qbar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', onclick: function () {
       var n = followParseText(rec, ta.value);
       toast(n ? ('اتعتمدت ' + ar(n) + ' أسئلة') : 'مفيش أسئلة مرقّمة في النص');
@@ -493,6 +502,15 @@
       } else { toast('مش قادر أنسخ، حدد النص وانسخه بإيدك'); }
     } }, [document.createTextNode('انسخ النص')]));
     qcard.appendChild(qbar);
+    /* مصدر كل سؤال: الجملة اللي اتولّد منها، والغموض اللي بيسأل عنه — عشان محمد يحكم قبل ما يبعتها */
+    if (f.questions.some(function (q) { return q.quote; })) {
+      var src = el('div', { class: 'why-list', 'data-no-i18n': '1', style: 'margin-top:10px' });
+      f.questions.forEach(function (q, i) {
+        if (!q.quote) return;
+        src.appendChild(el('div', { class: 'hint', text: ar(i + 1) + '. من كلامه: «' + q.quote + '» — ' + (q.why || '') }));
+      });
+      qcard.appendChild(src);
+    }
     qcard.appendChild(el('p', { class: 'hint', text: 'الأسئلة المعتمدة: ' + ar(f.questions.length) + '.' }));
     s.appendChild(qcard);
 
