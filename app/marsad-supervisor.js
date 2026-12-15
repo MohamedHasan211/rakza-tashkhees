@@ -190,7 +190,7 @@ function createSupervisor(opts) {
         }), 'utf8');
         launched = launchbg.launchBackground(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', runPs1], { workDir: dataRoot, cwd: dataRoot });
       } else {
-        launched = launchbg.launchBackground([process.execPath, workerScript, role], { workDir: dataRoot, cwd: path.dirname(workerScript), env: env });
+        launched = launchbg.launchBackground([process.execPath, workerScript, role], { workDir: dataRoot, cwd: path.dirname(workerScript), env: env, logFile: logFile });
       }
       if (!launched || !launched.ok) {
         state = 'failed';
@@ -251,7 +251,14 @@ function createSupervisor(opts) {
     stopReadings('البرنامج قفل');
     /* العامل ممكن يكون مش ابننا (اتشغّل عند الدخول أو من نسخة سابقة). الإيقاف
        بإيد محمد لازم يوقفه هو كمان، وإلا «قفّل» مايقفّلش حاجة. */
-    const pid = child ? child.pid : attachedPid;
+    /* الـPID من القفل وقت الإيقاف كمان: «اقفل مرصد» من نافذة مافتتحتش العامل
+       (أو فتحت على عامل من جلسة سابقة) لازم يوقف العامل الشغال فعلاً. */
+    let lockPidNow = 0;
+    try {
+      const l = workerLock.readLock(dataRoot);
+      if (l && workerLock.alive(l.pid)) lockPidNow = l.pid;
+    } catch (e) { lockPidNow = 0; }
+    const pid = child ? child.pid : (attachedPid || lockPidNow);
     if (pid) {
       try { process.kill(pid, 'SIGTERM'); } catch (e) {}
       setTimeout(function () { try { process.kill(pid, 'SIGKILL'); } catch (e) {} }, 3000);

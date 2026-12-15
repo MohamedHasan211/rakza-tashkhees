@@ -98,7 +98,21 @@ function launchBackground(exeArgs, opts) {
     if (started && started.ok) return { ok: true, how: 'wmi', pid: Number(started.pid || 0) };
   }
   try {
-    const child = spawnFn(exeArgs[0], exeArgs.slice(1), spawnOptions({ cwd: o.cwd || o.workDir, env: o.env }));
+    /* السجل في ملف على المسار ده كمان، مش على ويندوز بس: من غير كده العامل
+       بيشتغل أعمى على أي جهاز تاني (مفيش pipes، والـstdout بيروح في الهوا). */
+    let stdio = 'ignore';
+    let fd = null;
+    if (o.logFile) {
+      try {
+        if (fs.existsSync(o.logFile) && fs.statSync(o.logFile).size > 2 * 1024 * 1024) {
+          try { fs.renameSync(o.logFile, o.logFile + '.1'); } catch (e) {}
+        }
+        fd = fs.openSync(o.logFile, 'a');
+        stdio = ['ignore', fd, fd];
+      } catch (e) { stdio = 'ignore'; fd = null; }
+    }
+    const child = spawnFn(exeArgs[0], exeArgs.slice(1), spawnOptions({ cwd: o.cwd || o.workDir, env: o.env, stdio: stdio }));
+    if (fd !== null) { try { fs.closeSync(fd); } catch (e) {} }   // الابن خد نسخته
     child.on('error', function () {});
     child.unref();
     return { ok: true, how: 'spawn', child: child, pid: child.pid || 0 };
