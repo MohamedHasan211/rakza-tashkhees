@@ -1,5 +1,36 @@
 /* مرصد — التخزين والطابور. كل حاجة على القرص، عشان لو العملية وقعت أو البرنامج اتقفل، الشغل يكمل من آخر مرحلة. */
 'use strict';
+/* القفل: التنازع عادي. لو الكتابة مالقيتش القفل بعد المحاولات، بنرمي خطأ بنوع معروف
+   (ELOCK) عشان اللي فوق يفوّت البند أو الشغلانة، مش يموت هو ومعاه اللي في الذاكرة. */
+function lockErr(e, file) {
+  const err = new Error('مش قادر أكتب ' + require('path').basename(String(file)) + ': ' + String(e && e.message || e));
+  err.code = 'ELOCK';
+  return err;
+}
+function safeWrite(file, obj) {
+  let last = null;
+  for (let i = 0; i < 2; i++) {
+    try { return atomic.writeJson(file, obj); } catch (e) {
+      if (e && e.code === 'ELOCK') { last = e; continue; }
+      last = e;
+      if (!/القفل مش فاضي/.test(String(e && e.message || ''))) throw e;
+      try { require('child_process'); } catch (e2) {}
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  throw lockErr(last, file);
+}
+function safeUpdate(file, dflt, mutate) {
+  let last = null;
+  for (let i = 0; i < 2; i++) {
+    try { return atomic.updateJson(file, dflt, mutate); } catch (e) {
+      last = e;
+      if (!/القفل مش فاضي/.test(String(e && e.message || ''))) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  throw lockErr(last, file);
+}
 const fs = require('fs');
 const path = require('path');
 const atomic = require('./atomic');
@@ -44,7 +75,7 @@ class Store {
   /* الكتابة كلها من atomic.js: قفل حصري + اسم مؤقت فريد. البرنامج والعامل بيكتبوا نفس الملفات،
      والاسم المؤقت الواحد كان بيخلي كتابة تمسح كتابة (شغلانة تختفي من الطابور من غير سبب). */
   writeJson(p, obj) {
-    atomic.writeJson(p, obj);
+    safeWrite(p, obj);
   }
 
   queue() { return this.readJson(this.queuePath, { jobs: [] }); }
@@ -72,7 +103,7 @@ class Store {
       updatedAt: nowIso()
     }, job, { id });
     /* الإضافة والكتابة في قفل واحد: قراءة قديمة + كتابة فوقها = شغلانة بتضيع */
-    atomic.updateJson(this.queuePath, { jobs: [] }, function (q) {
+    safeUpdate(this.queuePath, { jobs: [] }, function (q) {
       if (!q.jobs) q.jobs = [];
       q.jobs.push(rec);
     });
@@ -148,7 +179,7 @@ class Store {
       measured: this.sceneNumbers(job, item ? item.scene : null)
     };
     doc.decisions[itemId] = rec;
-    atomic.writeJson(this.reviewPath(), doc);
+    safeWrite(this.reviewPath(), doc);
     return rec;
   }
 
@@ -184,7 +215,7 @@ class Store {
 
   updateJob(id, patch) {
     const self = this;
-    return atomic.updateJson(this.queuePath, { jobs: [] }, function (q) {
+    return safeUpdate(this.queuePath, { jobs: [] }, function (q) {
       const i = (q.jobs || []).findIndex(function (j) { return j.id === id; });
       if (i < 0) return null;
       q.jobs[i] = Object.assign({}, q.jobs[i], patch, { updatedAt: nowIso() });
@@ -200,7 +231,7 @@ class Store {
   addItem(item) {
     const uniq = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     const rec = Object.assign({ id: 'item-' + uniq, state: 'review', createdAt: nowIso() }, item);
-    atomic.updateJson(this.libraryFile || this.itemsPath, { items: [] }, function (it) {
+    safeUpdate(this.libraryFile || this.itemsPath, { items: [] }, function (it) {
       if (!it.items) it.items = [];
       it.items.push(rec);
     });

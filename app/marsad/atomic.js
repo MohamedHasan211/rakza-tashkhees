@@ -10,7 +10,11 @@ const crypto = require('crypto');
 
 let counter = 0;
 const STALE_MS = 10000;          // قفل أقدم من ١٠ ثواني = صاحبه مات
-const DEFAULT_TIMEOUT = 20000;
+/* التنازع على القفل حالة عادية مش استثناء: البرنامج والعامل بيكتبوا نفس الملف.
+   فالمستني بيستنى صاحبه الحيّ (بمهل واسعة)، ومابيرميش غير لو صاحبه مات أو الملف عالق
+   بجد. الرمي على أول احتكاك كان بيقتل العملية ومعاها شغلها اللي في الذاكرة. */
+const DEFAULT_TIMEOUT = 120000;
+const HARD_TIMEOUT = 600000;
 
 /* قفل متداخل: نفس العملية اللي ماسكة القفل بتنادي write() وهي جوه updateJson — قبل كده
    كانت بتحاول تاخد القفل تاني، وبعد المهلة كانت بتشيل قفلها هي وتكتب في نص كتابة تانية.
@@ -72,7 +76,18 @@ function withLock(file, fn, opts) {
         stale = (Date.now() - st.mtimeMs > STALE_MS) && !alive;
       } catch (e2) { stale = false; }       // القفل اتشال بين اللحظتين: نعيد المحاولة
       if (stale) { try { retrySync(function () { fs.unlinkSync(lock); }); } catch (e3) {} continue; }
-      if (Date.now() - t0 > timeout) {
+      const waited = Date.now() - t0;
+      if (waited > timeout && waited <= HARD_TIMEOUT) {
+        /* صاحبه حيّ ولسه بيكتب: نستنى. مفيش حاجة اتكسرت ولا اتسرقت. */
+        let aliveNow = true;
+        try {
+          const raw3 = fs.readFileSync(lock, 'utf8');
+          const pid3 = parseInt(String(raw3).split(':')[0], 10);
+          if (isFinite(pid3) && pid3 > 0) { try { process.kill(pid3, 0); aliveNow = true; } catch (e7) { aliveNow = (e7.code === 'EPERM'); } }
+        } catch (e8) { continue; }
+        if (aliveNow) { sleepSync(20 + Math.floor(Math.random() * 40)); continue; }
+      }
+      if (waited > HARD_TIMEOUT) {
         /* قفل عالق: بنشيله بس لو صاحبه مات أو القفل قديم بجد. شيل قفل صاحبه حيّ هو نفسه
            العيب الأصلي (كتابة بتضيع) — وعلى ويندوز الأقفال إجبارية فالتنازع بيطول،
            وده اللي كان بيخلي الشغل يتسرق في السكات. */
