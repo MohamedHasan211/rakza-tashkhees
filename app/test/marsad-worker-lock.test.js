@@ -185,6 +185,15 @@ function deadPid() {
     sup2.stop();
   }
 
-  console.log('marsad-worker-lock.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
+  /* ٥) مفيش تكرار: القفل بيتشال مرة واحدة في نهاية الحلقة */
+{
+  const worker = fs.readFileSync(path.join(PATHS.marsadDir, 'worker.js'), 'utf8');
+  const dupes = worker.match(/dropLock\(\);\s*\n\s*dropLock\(\);/g) || [];
+  ok(dupes.length === 0, 'فيه dropLock متكرر ورا بعضه (' + dupes.length + ') — دمج يدوي، بيتشال');
+  const calls = (worker.match(/^\s*dropLock\(\);/gm) || []).length;
+  ok(calls >= 1, 'مفيش dropLock خالص في العامل');
+}
+
+console.log('marsad-worker-lock.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
   if (fail) process.exit(1);
 })();
