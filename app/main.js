@@ -1571,6 +1571,40 @@ function showFailurePage(title, detail, url) {
   }
 }
 
+/* نصّ التحديث اللي وقف في النص + زرار الرجوع. بيشتغل مرة واحدة عند الفتح. */
+function checkHalfUpdate() {
+  let rec = null;
+  try { rec = updater.startupRecovery(appResourcesDir()); } catch (e) { log('startup recovery check failed: ' + (e && e.message || e)); return; }
+  if (!rec || !rec.needs) return;
+  const step = rec.progress ? String(rec.progress.label || rec.progress.step || '') : '';
+  log('half update found: prev=' + rec.appPrev + ' step=' + step);
+  const detail = 'التحديث اللي فات ماخلصش' + (step ? ' (وقف عند: ' + step + ')' : '') + '.\n\n' +
+    'النسخة اللي كانت شغالة محفوظة في: ' + rec.appPrev + '\n\n' +
+    'لو دُست "رجّع النسخة القديمة"، البرنامج هيقفل، يرجّعها، ويفتح تاني. مفيش حاجة هتضيع من بياناتك — البيانات مش جوه مجلد البرنامج.';
+  let answer = 0;
+  try {
+    answer = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['رجّع النسخة القديمة', 'بعدين'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: 'التحديث ماخلصش',
+      message: 'التحديث اللي فات وقف في النص',
+      detail: detail
+    });
+  } catch (e) { log('recovery dialog failed: ' + (e && e.message || e)); return; }
+  if (answer !== 0) return;
+  const r = updater.restorePrevious(appResourcesDir(), process.execPath, { appPid: process.pid });
+  if (!r || !r.ok) {
+    log('restore failed to start: ' + (r && r.error));
+    try { dialog.showErrorBox('مش قادر أرجّع النسخة', (r && r.error) || 'الرجوع مابدأش. جرّب Rakza-Recover.bat جنب Rakza.exe.'); } catch (e) {}
+    return;
+  }
+  log('restore started: ' + r.script);
+  setTimeout(function () { app.quit(); }, 400);
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -1605,6 +1639,10 @@ function createWindow() {
     showFailurePage('Rakza could not open its interface', 'Interface files are missing or empty in ' + UI_DIR, path.join(UI_DIR, 'index.html'));
     return;
   }
+  /* مساعد التحديث مات في النص؟ app_prev فيه النسخة اللي كانت شغالة، والقفل أو
+     ملف التقدّم بيقولوا إن التحديث ما خلصش. بنسأله، ولو قال آه بيرجّعها له من هنا —
+     بدل ما البرنامج يبقى ميت لحد ما يلاقي Rakza-Recover.bat. */
+  setTimeout(function () { checkHalfUpdate(); }, 1200);
   log('window created, loading ui/index.html');
   win.loadFile(path.join(__dirname, 'ui', 'index.html')).then(function () {
     log('loadFile resolved');
