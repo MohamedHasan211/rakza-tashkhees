@@ -555,7 +555,79 @@
   }
 
   /* ---------------- التحديث الذاتي ---------------- */
-  var updateState = { at: 0, checking: false, info: null, err: null, status: null, busy: false };
+  var updateState = { at: 0, checking: false, info: null, err: null, status: null, busy: false, progress: null, progTimer: null };
+
+  var UPD_MANUAL_URL = 'https://github.com/MohamedHasan211/rakza-tashkhees/releases/latest';
+
+  /* الطريق اليدوي: هو نفسه اللي محمد عمله واشتغل. بيظهر في الشاشة لما التحديث
+     يقف، عشان مايبقاش قدامه نافذة سودا وهو مش عارف يعمل إيه. */
+  function updManualEl() {
+    return el('div', { 'data-no-i18n': '1', style: 'margin-top:10px;line-height:1.8' }, [
+      el('div', { class: 'hint', text: 'الطريق اللي بيشتغل دايمًا:' }),
+      el('div', { class: 'hint', text: '١. صفحة الإصدارات: ' + UPD_MANUAL_URL }),
+      el('div', { class: 'hint', text: '٢. نزّل Rakza-Windows.zip و Rakza-Windows.zip.sha256 و install.ps1 في فولدر واحد.' }),
+      el('div', { class: 'hint', text: '٣. شغّل: powershell -ExecutionPolicy Bypass -File install.ps1' })
+    ]);
+  }
+
+  /* سطر التقدّم: الخطوة اللي المساعد واقف فيها وبقالها قد إيه. الوقت بيتحسب من
+     نبضة المساعد في rakza-update-progress.json، فلو المساعد مات السطر بيقول كده. */
+  function updProgLine(p) {
+    if (!p || !p.step) return '';
+    var now = Date.now();
+    var at = Date.parse(p.at || '') || 0;
+    var stepAt = Date.parse(p.step_started_at || p.at || '') || 0;
+    var ageS = at ? Math.max(0, Math.round((now - at) / 1000)) : null;
+    var stepS = stepAt ? Math.max(0, Math.round((now - stepAt) / 1000)) : null;
+    var label = p.label || p.step;
+    var took = stepS === null ? '' : ' · بقاله ' + ar(stepS) + ' ثانية';
+    if (p.result === 'fail' || p.result === 'rollback') {
+      /* الخطوة اللي وقف عندها، مش خطوة الرجوع اللي بعدها */
+      var where = p.failed_label || p.failed_step || label;
+      return 'التحديث وقف عند خطوة: ' + where + (stepS === null ? '' : ' · بعد ' + ar(stepS) + ' ثانية');
+    }
+    if (ageS !== null && ageS > 20) {
+      return 'التحديث واقف عند خطوة: ' + label + took + ' · المساعد مابقاش يبعت نبضة';
+    }
+    return 'التحديث شغال دلوقتي — خطوة: ' + label + took;
+  }
+
+  function updProgStopped(p) {
+    if (!p || !p.step) return false;
+    if (p.result === 'fail' || p.result === 'rollback') return true;
+    if (p.result) return false;
+    var at = Date.parse(p.at || '') || 0;
+    return !!at && (Date.now() - at) > 20000;
+  }
+
+  function updProgressBlock() {
+    var p = updateState.progress;
+    if (!p || !p.step) return null;
+    var stopped = updProgStopped(p);
+    var wrap = el('div', { 'data-no-i18n': '1' });
+    wrap.appendChild(el('h2', { text: stopped ? 'التحديث وقف' : 'تحديث شغال' }));
+    wrap.appendChild(el('p', { class: 'hint', 'data-upd-prog': '1', text: updProgLine(p) }));
+    if (stopped) {
+      wrap.appendChild(el('p', { class: 'hint', text: 'النسخة اللي عندك شغالة زي ما هي. لو البرنامج مابقاش يفتح، فيه ملف اسمه Rakza-Recover.bat جنب Rakza.exe بيرجّع النسخة اللي قبله.' }));
+      wrap.appendChild(updManualEl());
+      if (p.log) wrap.appendChild(el('p', { class: 'hint', text: 'سجل المساعد: ' + p.log }));
+    } else {
+      wrap.appendChild(el('p', { class: 'hint', text: 'متعملش تحديث تاني ولا تقفل البرنامج غير لما يخلص. لو خلص، البرنامج هيفتح لوحده.' }));
+    }
+    return wrap;
+  }
+
+  /* الشاشة بتسأل عن التقدّم كل ثانيتين وهي مفتوحة، عشان العدّاد يمشي قدامه. */
+  function updProgPoll() {
+    if (updateState.progTimer) return;
+    updateState.progTimer = setInterval(function () {
+      api.update.status().then(function (r) {
+        updateState.progress = (r && r.progress) || null;
+        var node = document.querySelector('[data-upd-prog]');
+        if (node && updateState.progress) node.textContent = updProgLine(updateState.progress);
+      }).catch(function () {});
+    }, 2000);
+  }
 
   function mbTxt(bytes) {
     var b = Number(bytes || 0);
@@ -617,7 +689,7 @@
       }
       modalOpen({
         title: 'التحديث جاهز',
-        text: 'البرنامج هيقفل لوحده، يبدّل الملفات، ويفتح تاني على نسخة ' + u.version + '. لو أي حاجة رجعت غلط، بيرجع النسخة اللي عندك دلوقتي ويفتحها.',
+        text: 'البرنامج هيقفل لوحده، يبدّل الملفات، ويفتح تاني على نسخة ' + u.version + '. المدة القصوى ٤ دقايق. لو مافتحش لوحده، افتحه من الاختصار — هيقولك وقف عند أنهي خطوة وبقاله قد إيه، ومعه الطريق اليدوي. ولو أي حاجة رجعت غلط، بيرجع النسخة اللي عندك دلوقتي ويفتحها.',
         bar: false,
         actions: [
           { label: 'حدّث دلوقتي', primary: true, onClick: function () {
@@ -648,6 +720,9 @@
           : ('آخر تحديث: فشل — ' + updWhy(last));
       card.appendChild(el('p', { class: 'hint', text: line + (when ? ' · ' + when : '') }));
     }
+    /* خطوة التحديث اللي واقف فيها (أو اللي شغالة) — من ملف التقدّم مش من الذاكرة */
+    var pb = updProgressBlock();
+    if (pb) card.appendChild(pb);
 
     var u = updateState.info && updateState.info.update;
     if (updateState.checking) {
@@ -701,6 +776,9 @@
   function screenHome() {
     var s = el('div', { class: 'screen' });
     updCheck(false);
+    /* لو التحديث الأخير وقف أو لسه شغال، دي أول حاجة يشوفها في البيت */
+    var homePb = updProgressBlock();
+    if (homePb) s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1' }, [homePb]));
     if (updateState.info && updateState.info.update) {
       var ub = updateState.info.update;
       s.appendChild(el('div', { class: 'card', 'data-no-i18n': '1', style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' }, [
