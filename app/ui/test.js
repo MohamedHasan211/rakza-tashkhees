@@ -144,8 +144,11 @@ window.RakzaTest = (function () {
     return { total: total, correct: correct, pct: pct, byDim: byDim, at: new Date().toISOString() };
   }
 
-  /* المقارنة: خط الأساس مقابل إعادة الاختبار بعد ٣٠ يوم */
-  function compare(baseline, retest) {
+  /* المقارنة: خط الأساس مقابل إعادة الاختبار بعد ٣٠ يوم.
+     الفرق الخام رقم، مش حكم: جزء منه ضجيج القياس. الحكم على الفرق من النواة (RCI):
+     الفرق لازم يعدّي ١٫٩٦ × فرق القياس (sdiff). من غير sdiff مفيش حكم، والبرنامج بيقول كده
+     بدل ما يطبع فرق كأنه نتيجة تدريب. */
+  function compare(baseline, retest, opts) {
     if (!baseline || !retest) return null;
     var d0 = new Date(baseline.at).getTime();
     var d1 = new Date(retest.at).getTime();
@@ -156,13 +159,27 @@ window.RakzaTest = (function () {
       var r = (retest.byDim || []).filter(function (x) { return x.dim === b.dim; })[0];
       if (r) byDim.push({ dim: b.dim, before: b.pct, after: r.pct, delta: r.pct - b.pct });
     });
+    var sdiff = (opts && typeof opts.sdiff === 'number' && opts.sdiff > 0) ? opts.sdiff : null;
+    var judge = null;
+    if (window.RakzaCapability && sdiff !== null) {
+      var ch = window.RakzaCapability.change(baseline.pct || 0, retest.pct || 0, sdiff);
+      if (ch.ok) judge = ch;
+    }
+    var verdict = judge
+      ? (judge.changed
+        ? 'الفرق أكبر من حد التغيّر (' + arN(judge.threshold) + ' نقطة) — تغيير حقيقي مش ضجيج.'
+        : 'الفرق جوه حد التغيّر (' + arN(judge.threshold) + ' نقطة) — ضجيج قياس، مش تغيير.')
+      : 'مفيش حد تغيّر محسوب لسه (محتاج معامل ثبات)، فالفرق ده مش حكم على التدريب.';
     return {
       days: days,
       before: baseline.pct || 0,
       after: retest.pct || 0,
       delta: delta,
       byDim: byDim,
-      line: 'قبل: ' + arN(baseline.pct || 0) + '٪ · بعد ' + arN(days) + ' يوم: ' + arN(retest.pct || 0) + '٪ · الفرق ' + (delta >= 0 ? '+' : '−') + arN(Math.abs(delta)) + ' نقطة'
+      change: judge,
+      sdiff: sdiff,
+      verdict: verdict,
+      line: 'قبل: ' + arN(baseline.pct || 0) + '٪ · بعد ' + arN(days) + ' يوم: ' + arN(retest.pct || 0) + '٪ · الفرق ' + (delta >= 0 ? '+' : '−') + arN(Math.abs(delta)) + ' نقطة · ' + verdict
     };
   }
 
