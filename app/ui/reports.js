@@ -138,7 +138,9 @@ window.RakzaReports = (function () {
       confirms: (R && R.confirms || []).map(function (c) { return { id: c.id, text: c.text }; }),
       gaps: (R && R.gaps) || { answeredWithoutRule: [], dimsWithoutEvidence: [] },
       signals: (R && R.fired || []).map(function (f) { return { id: f.id, signal: f.signal, sev: f.sev }; }),
-      plan: plan ? { split: plan.split, sessions: plan.sessions, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs,
+      plan: plan ? { split: plan.split, sessions: plan.sessions, totalSessions: plan.totalSessions,
+        units: plan.units || [], price: plan.price || null, priceReason: plan.priceReason || null,
+        core: plan.core || null, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs,
         sources: plan.sources || null, measures: plan.measures || [], practiceShare: plan.split ? plan.split.practiceShare : null } : null,
       analyses: opts.analyses || null,
       diffs: opts.diffs || null,
@@ -282,7 +284,7 @@ window.RakzaReports = (function () {
       notMeasured: notMeasured,
       measured: { count: axes.length, total: total },
       plan: plan ? {
-        sessions: plan.sessions.length,
+        sessions: (plan.totalSessions === null || plan.totalSessions === undefined) ? plan.sessions.length : plan.totalSessions,
         minutes: plan.split.minutes,
         weeks: plan.weeksNeeded,
         practiceShare: plan.split.practiceShare,
@@ -464,10 +466,22 @@ window.RakzaReports = (function () {
       out.push('تأكيدات: ' + rep.confirms.map(function (c) { return c.id; }).join('، '));
     }
     out.push('');
+    if (rep.plan && (rep.plan.totalSessions === null || rep.plan.totalSessions === undefined) && rep.plan.core) {
+      out.push('');
+      out.push('الخطة مش محسوبة: ' + (window.RakzaCapability ? window.RakzaCapability.why(rep.plan.core.reason) : 'النواة الحسابية مش محمّلة.'));
+    }
     if (rep.plan && rep.plan.sessions) {
       out.push('');
-      out.push('الخطة: ' + arNum(rep.plan.sessions.length) + ' جلسة · ' + arNum(rep.plan.split.minutes) + ' دقيقة للجلسة' +
+      out.push('الخطة: ' + arNum(rep.plan.totalSessions === null || rep.plan.totalSessions === undefined ? rep.plan.sessions.length : rep.plan.totalSessions) + ' جلسة · ' + arNum(rep.plan.split.minutes) + ' دقيقة للجلسة' +
         (rep.plan.weeks ? ' · ' + arNum(rep.plan.weeks) + ' أسبوع بالوقت المتاح' : ''));
+      if (rep.plan.price) {
+        out.push('السعر: ' + arNum(rep.plan.price.sessions) + ' × ' + arNum(rep.plan.price.unit) + ' جنيه للجلسة = ' + arNum(rep.plan.price.total) + ' جنيه.');
+      } else if (rep.plan.priceReason) {
+        out.push('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(rep.plan.priceReason) : 'النواة الحسابية مش محمّلة.'));
+      }
+      if (rep.plan.core && rep.plan.core.reliability && rep.plan.core.reliability.ok) {
+        out.push('ثبات المقياس: SD ' + arNum(rep.plan.core.reliability.sd) + ' · SEM ' + arNum(rep.plan.core.reliability.sem) + ' · حد التغيّر ' + arNum(rep.plan.core.reliability.threshold) + ' نقطة.');
+      }
       if (rep.plan.practiceShare) out.push('التمرين على شغله الحقيقي: ' + arNum(rep.plan.practiceShare) + '٪ من وقت الجلسة.');
       rep.plan.sessions.forEach(function (x) {
         out.push('  جلسة ' + arNum(x.n) + ' — ' + x.competency);

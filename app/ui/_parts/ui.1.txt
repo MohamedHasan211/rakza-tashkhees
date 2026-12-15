@@ -210,6 +210,8 @@
             editUrl: c.testGoogle.editUrl || '', pulledAt: c.testGoogle.pulledAt || null,
             lastError: c.testGoogle.lastError || null
           } : null,
+          /* قياس القدرات: مدخلات النواة الحسابية. من غيره الخطة والسعر مش بيتحسبوا، فمينفعش يضيع مع الحفظ */
+          capability: (c.capability && typeof c.capability === 'object') ? c.capability : null,
           benchActual: (c.benchActual && typeof c.benchActual === 'object') ? c.benchActual : {},
           benchClient: (c.benchClient && typeof c.benchClient === 'object') ? { type: c.benchClient.type || '', size: c.benchClient.size || 'small' } : { type: '', size: 'small' },
           createdAt: c.createdAt || nowISO(), updatedAt: c.updatedAt || nowISO()

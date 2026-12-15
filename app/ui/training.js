@@ -239,7 +239,9 @@ window.RakzaTraining = (function () {
     };
   }
 
-  /* الخطة: جلسة لكل فجوة + جلسة إعادة اختبار، والوقت بيتحسب من مدخلاته */
+  /* الخطة: العدد والسعر من النواة الحسابية (app/ui/core.js) على مؤشرات القدرات اللي اتقاست.
+     البرنامج مابيعدّش جلسات بنفسه: بياخد اللي النواة طلعته، وبيكتبه بالتمرين والواجب من مكتبته.
+     لو مفيش قياس، مفيش عدد — الحالة بتتقال، ومابيتحطّش رقم بديل. */
   function buildPlan(analysis, answersOrCtx, opts) {
     opts = opts || {};
     var R = analysis || { verdicts: [], dims: [] };
@@ -247,23 +249,16 @@ window.RakzaTraining = (function () {
       ? answersOrCtx
       : readContext(answersOrCtx, opts);
 
-    var split = splitBlocks(ctx.sessionMinutes);
-    var dimIds = (R.verdicts || []).map(function (v) { return v.dim; });
-    var picked = [];
-    dimIds.forEach(function (id) { if (picked.length < 5 && COMP[id]) picked.push({ dim: id, evidence: true }); });
-    (R.dims || []).forEach(function (d) {
-      if (picked.length < 5 && !d.count && COMP[d.id]) picked.push({ dim: d.id, evidence: false });
-    });
-    /* نتيجة الاختبار بتحدد الترتيب: المحور اللي نتيجته أقل بياخد الجلسة الأول */
+    /* النواة: هي اللي بتحسب الدرجة والهدف والفجوة والساعات والعدد والسعر.
+       البرنامج بيبني مدخلاتها من القياس المحفوظ على العميل، وبيرجّع ناتجها زي ما هو. */
+    var CAP = (typeof window !== 'undefined' && window.RakzaCapability) ? window.RakzaCapability : null;
+
+    /* مدة الجلسة: من إجابته لو قالها، وإلا من إعدادات النواة المكتوبة. نفس الرقم بيروح
+       لتقسيم الجلسة وللحساب، عشان مايبقاش فيه رقمين مختلفين لنفس الحاجة على الشاشة. */
+    var sessionMinutes = (ctx.raw && ctx.raw.session) ? ctx.sessionMinutes
+      : (CAP ? CAP.DEFAULTS.sessionMinutes : DEFAULT_MINUTES);
+    var split = splitBlocks(sessionMinutes);
     var testPct = opts.testPct || null;
-    if (testPct && Object.keys(testPct).length) {
-      picked.sort(function (x, y) {
-        var pa = testPct[x.dim], pb = testPct[y.dim];
-        var va = (pa === undefined || pa === null) ? 50 : Number(pa);
-        var vb = (pb === undefined || pb === null) ? 50 : Number(pb);
-        return va - vb;
-      });
-    }
 
     /* القياس: خط الأساس (أول اختبار) وإعادة الاختبار (آخر اختبار)، لكل محور لوحده */
     var basePct = opts.baselinePct || null;
@@ -281,47 +276,72 @@ window.RakzaTraining = (function () {
       };
     }
 
-    var sessions = picked.map(function (p, i) {
-      var c = COMP[p.dim];
-      var v = (R.verdicts || []).filter(function (x) { return x.dim === p.dim; })[0];
-      var ex = exercisesFor(p.dim);
-      var fromBook = ex.length > 0;
-      var ruleIds = v ? (v.signals || []).map(function (sig) { return sig.id; }) : [];
-      var src = fromBook ? bookLabel(ex[0].chapter) : (p.evidence && v && v.source ? v.source : srcLabel(c.source));
-      return {
-        n: i + 1,
-        dim: p.dim,
-        competency: c.name,
-        evidence: p.evidence,
-        why: p.evidence && v ? v.headline + ' — ' + v.why : 'مفيش دليل على المحور ده لسه، فالجلسة دي بتجمع الدليل الأول.',
-        source: src,
-        basis: { rules: ruleIds, source: src || null, inference: !src },
-        measure: measureFor(p.dim),
-        drill: fromBook ? ex[0].task : c.drill,
-        homework: fromBook && ex[1] ? ex[1].task : c.homework,
-        fromBook: fromBook,
-        minutes: split.minutes
-      };
-    });
+    var capRec = opts.capability || ctx.capability || null;
+    var cap = null;
+    var capWhy = null;
+    if (!CAP) capWhy = 'no_core';
+    else if (!capRec) capWhy = 'no_measurement';
+    else {
+      /* مدة الجلسة وساعات الأسبوع بيدخلوا النواة لو هو قالهم (فورم أو متابعة).
+         لو ماقلهمش، النواة بتشيل إعداداتها المكتوبة — مفيش افتراضي من عندنا بيدخل الحساب. */
+      var fromForm = (ctx.raw && (ctx.raw.session || ctx.raw.hours)) || (ctx.followUsed && ctx.followUsed.hours) || null;
+      cap = CAP.compute(capRec, {
+        sessionMinutes: sessionMinutes,
+        weeklyHours: (fromForm && ctx.hoursWeek) ? ctx.hoursWeek : null
+      });
+      capWhy = cap.reason;
+    }
+    var totalSessions = (cap && cap.ok && cap.totalSessions !== null) ? cap.totalSessions : null;
 
-    sessions.push({
-      n: sessions.length + 1,
-      dim: 'retest',
-      competency: 'إعادة الاختبار بنفس المعايير',
-      evidence: true,
-      why: 'نفس الاختبار الأول، بنفس المعايير، عشان الفرق يبقى مقارنة مش رأي.',
-      source: 'الاختبار المخصص (نفس الأسئلة ونفس التصحيح)',
-      basis: { rules: [], source: 'الاختبار المخصص — نفس الأسئلة ونفس التصحيح', inference: false },
-      measure: { dim: 'retest', before: null, after: null, label: 'إعادة الاختبار هي القياس البعدي لكل المحاور' },
-      
-      drill: 'نفس سيناريوهات الاختبار الأول، على شغله الحقيقي.',
-      homework: 'قياس ٣ أرقام: نسبة الفوز، طول الصفقة، الهامش.',
-      minutes: split.minutes
-    });
+    var sessions = [];
+    if (totalSessions !== null) {
+      (cap.units || []).forEach(function (u) {
+        var c = COMP[u.dim] || null;
+        var ex = exercisesFor(u.dim);
+        var fromBook = ex.length > 0;
+        var src = fromBook ? bookLabel(ex[0].chapter) : (c ? srcLabel(c.source) : null);
+        for (var k = 1; k <= u.sessions; k++) {
+          sessions.push({
+            n: sessions.length + 1,
+            of: u.sessions,
+            dim: u.dim || u.id,
+            capability: u.id,
+            competency: u.name,
+            evidence: true,
+            why: 'فجوة ' + arN(u.gap) + ' نقطة (من ' + arN(u.score) + ' لـ ' + arN(u.target) + '): ' +
+              arN(u.hours) + ' ساعة على منحنى التعلّم ÷ ' + arN(cap.cycleHours) + ' ساعة في الدورة = ' + sessTxt(u.sessions) + '.',
+            source: src,
+            basis: { rules: [], source: src || null, inference: !src },
+            measure: measureFor(u.dim),
+            drill: fromBook ? ex[0].task : (c ? c.drill : ''),
+            homework: (fromBook && ex[1]) ? ex[1].task : (c ? c.homework : ''),
+            fromBook: fromBook,
+            minutes: split.minutes
+          });
+        }
+      });
+      /* جلسة الانتقال: حملة كاملة من أولها لآخرها، عشان الفرق يبان على شغل حقيقي */
+      for (var t = 0; t < (cap.settings.transferSessions || 0); t++) {
+        sessions.push({
+          n: sessions.length + 1,
+          dim: 'transfer',
+          capability: 'transfer',
+          competency: 'جلسة الانتقال',
+          evidence: true,
+          why: 'حملة كاملة من أولها لآخرها، وهو مش بينفّذ فيها حاجة — عشان الفرق يبان على شغل حقيقي مش على تمرين.',
+          source: 'النواة: جلسة انتقال واحدة بعد ما القدرات توصل لهدفها.',
+          basis: { rules: [], source: null, inference: false },
+          measure: { dim: 'transfer', before: null, after: null, label: 'إعادة الاختبار هي القياس البعدي لكل المحاور' },
+          drill: 'حملة جديدة كاملة، بنفس الورقة اللي اتدرب عليها.',
+          homework: 'قياس ٣ أرقام: نسبة الفوز، طول الصفقة، الهامش.',
+          minutes: split.minutes
+        });
+      }
+    }
 
-    var totalMinutes = sessions.length * split.minutes;
+    var totalMinutes = totalSessions === null ? null : totalSessions * split.minutes;
     var weeklyMinutes = ctx.hoursWeek ? Math.round(ctx.hoursWeek * 60) : null;
-    var weeksNeeded = weeklyMinutes ? Math.round((totalMinutes / weeklyMinutes) * 10) / 10 : null;
+    var weeksNeeded = (totalMinutes !== null && weeklyMinutes) ? Math.round((totalMinutes / weeklyMinutes) * 10) / 10 : null;
     var tradeoffs = [];
 
     /* تعارض الوقت مع الموعد */
@@ -333,40 +353,69 @@ window.RakzaTraining = (function () {
         tradeoffs.push({
           kind: 'deadline',
           text: 'بالوقت اللي قاله، الخطة بتاخد ' + weeksTxt(weeksNeeded) + '. وهو عايز النتيجة في ' + weeksTxt(ctx.deadlineWeeks) + '.',
-          arithmetic: sessTxt(sessions.length) + ' × ' + arN(split.minutes) + ' دقيقة = ' + arN(totalMinutes) + ' دقيقة ÷ ' + hoursTxt(ctx.hoursWeek) + ' في الأسبوع (' + arN(weeklyMinutes) + ' دقيقة) = ' + weeksTxt(weeksNeeded) + '.',
+          arithmetic: sessTxt(totalSessions) + ' × ' + arN(split.minutes) + ' دقيقة = ' + arN(totalMinutes) + ' دقيقة ÷ ' + hoursTxt(ctx.hoursWeek) + ' في الأسبوع (' + arN(weeklyMinutes) + ' دقيقة) = ' + weeksTxt(weeksNeeded) + '.',
           options: [
             'يزوّد الوقت لـ ' + hoursTxt(hoursNeeded) + ' في الأسبوع، ويخلص في ' + weeksTxt(ctx.deadlineWeeks) + '.',
             'نمد الموعد لـ ' + weeksTxt(weeksNeeded) + ' بنفس الوقت المتاح.',
-            'نقلل الجلسات لـ ' + sessTxt(fit) + ' (' + gapTxt(fit) + ')، والباقي خطة تانية.',
+            'العدد مش بيتقص من عندنا: العدد طالع من منحنى التعلّم على الفجوة. اللي يتغيّر هو الوقت اللي يتوفر.',
             'نقصّر الجلسة: التمرين مش بينزل عن نص المدة، فالشرح هو اللي بيتقص.'
           ]
         });
       }
     }
 
-    /* مفيش تعارض ميزانية: الفورم مابيسألش عن فلوس، فالخطة بتتحسب من الوقت والموعد والفجوة بس. */
+    /* سطور النواة: من إيه جت الأرقام، ولو مفيش رقم، ليه */
+    var coreNotes = [];
+    if (cap && cap.ok) {
+      coreNotes.push('الحساب من النواة: منحنى تعلّم S(h) = M − (M − S₀)·e^(−h/τ)، τ = ' + arN(cap.settings.tau) +
+        '، السقف ' + arN(cap.settings.ceiling) + '، والساعات الفعّالة في الدورة ' + arN(cap.cycleHours) +
+        ' (جلسة ' + arN(cap.settings.sessionMinutes) + ' دقيقة، تطبيق ' + arN(cap.settings.weeklyHours) + ' ساعة في الأسبوع).');
+      coreNotes.push('الهدف لكل قدرة بطريقة أنجوف: نسبة اللي واصلين لمستوى الهدف، وأرضية ' + arN(cap.settings.floor) + '.');
+      if (cap.reliability && cap.reliability.ok) {
+        coreNotes.push('ثبات المقياس: SD ' + arN(cap.reliability.sd) + ' · SEM ' + arN(cap.reliability.sem) +
+          ' · فرق لازم يتعدى ' + arN(cap.reliability.threshold) + ' نقطة عشان يبقى تغيير مش ضجيج.');
+      } else {
+        coreNotes.push('ثبات المقياس مش محسوب: ' + CAP.why(cap.reliability && cap.reliability.reason));
+      }
+      if (cap.unmeasured && cap.unmeasured.length) {
+        coreNotes.push('قدرات مش متقاسة (مش صفر): ' + cap.unmeasured.map(function (id) {
+          var row = cap.rows.filter(function (x) { return x.id === id; })[0];
+          return row ? row.name : id;
+        }).join('، ') + ' — محتاجة قياس عشان تدخل الخطة.');
+      }
+    } else {
+      coreNotes.push('الخطة مش محسوبة: ' + (CAP ? CAP.why(capWhy) : 'النواة الحسابية مش محمّلة.'));
+    }
 
     return {
       version: VERSION,
       sources: { form: true, follow: ctx.followUsed || {}, test: !!(testPct && Object.keys(testPct).length) },
       ctx: ctx,
       sessions: sessions,
-      measures: sessions.filter(function (x) { return x.dim !== 'retest'; }).map(function (x) { return x.measure; }),
+      totalSessions: totalSessions,
+      units: (cap && cap.ok) ? cap.units : [],
+      price: (cap && cap.ok) ? cap.price : null,
+      unitPrice: (cap && cap.ok) ? cap.unitPrice : null,
+      priceReason: (cap && cap.ok) ? cap.priceReason : 'no_measurement',
+      core: (cap && cap.ok) ? {
+        cycleHours: cap.cycleHours, settings: cap.settings, tau: cap.settings.tau, ceiling: cap.settings.ceiling,
+        reliability: cap.reliability, sdiff: cap.sdiff, threshold: cap.threshold, rows: cap.rows, reason: cap.reason
+      } : { reason: capWhy },
+      measures: sessions.filter(function (x) { return x.dim !== 'retest' && x.dim !== 'transfer'; }).map(function (x) { return x.measure; }),
       split: split,
       totalMinutes: totalMinutes,
       weeksNeeded: weeksNeeded,
-      sessionsPerWeek: (weeksNeeded && sessions.length) ? Math.round((sessions.length / weeksNeeded) * 10) / 10 : null,
+      sessionsPerWeek: (weeksNeeded && totalSessions) ? Math.round((totalSessions / weeksNeeded) * 10) / 10 : null,
       tradeoffs: tradeoffs,
       feasible: tradeoffs.filter(function (t) { return t.kind !== 'budget-unknown'; }).length === 0,
       notes: [
         BOOK ? 'التمارين اللي جاية من كتابه مكتوب جنبها رقم الفصل. الكتاب مصدر تمارين وترتيب ومصطلح، مش مصدر قياس ولا أرقام سوق.' : null,
         'التمرين على شغله الحقيقي ' + arN(split.practice) + ' دقيقة من ' + arN(split.minutes) + ' (' + arN(split.practiceShare) + '٪) — مش بينزل عن النص.',
-        'مدة الجلسة بتتظبط على وقته، ومفيش مدة ثابتة.',
-        'لو الفجوة أكبر من ٥ كفاءات، الـ ٥ الأول في الخطة دي، والباقي خطة تانية بعد ٣٠ يوم.',
-        'الترتيب: الكفاءة اللي بتأثر على الدخل الأول، وبعدها الأسهل في التنفيذ.',
+        'مدة الجلسة بتتظبط على وقته، ومفيش مدة ثابتة.'
+      ].concat(coreNotes).concat([
         onlineNote(ctx),
         'التدريب فردي: واحد بس هو اللي بيتدرب، والواجب واجبه هو لوحده. مفيش تدريب فريق.'
-      ].filter(Boolean)
+      ]).filter(Boolean)
     };
   }
 
@@ -389,8 +438,18 @@ window.RakzaTraining = (function () {
       (ctx.deadlineWeeks ? ' · الموعد ' + weeksTxt(ctx.deadlineWeeks) : ' · مفيش موعد محدد'));
     out.push('الجلسة: ' + blocksLine(plan.split));
     out.push('التمرين ' + arN(plan.split.practice) + ' دقيقة (' + arN(plan.split.practiceShare) + '٪ من الجلسة).');
-    out.push('الخطة: ' + sessTxt(plan.sessions.length) + ' × ' + arN(plan.split.minutes) + ' دقيقة = ' + arN(plan.totalMinutes) + ' دقيقة' +
-      (plan.weeksNeeded ? ' ≈ ' + weeksTxt(plan.weeksNeeded) : ''));
+    /* العدد والسعر من النواة: لو مفيش قياس، بيتقال إنها مش محسوبة — مفيش رقم بديل */
+    if (plan.totalSessions === null || plan.totalSessions === undefined) {
+      out.push('الخطة مش محسوبة: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.core && plan.core.reason) : 'النواة الحسابية مش محمّلة.'));
+    } else {
+      out.push('الخطة: ' + sessTxt(plan.totalSessions) + ' × ' + arN(plan.split.minutes) + ' دقيقة = ' + arN(plan.totalMinutes) + ' دقيقة' +
+        (plan.weeksNeeded ? ' ≈ ' + weeksTxt(plan.weeksNeeded) : ''));
+      if (plan.price) {
+        out.push('السعر: ' + sessTxt(plan.price.sessions) + ' × ' + arN(plan.price.unit) + ' جنيه للجلسة = ' + arN(plan.price.total) + ' جنيه.');
+      } else {
+        out.push('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.priceReason) : 'النواة الحسابية مش محمّلة.'));
+      }
+    }
     (plan.tradeoffs || []).forEach(function (t) {
       out.push('');
       out.push('تعارض: ' + t.text);
@@ -399,7 +458,7 @@ window.RakzaTraining = (function () {
     });
     (plan.sessions || []).forEach(function (s) {
       out.push('');
-      out.push('جلسة ' + s.n + ' — ' + s.competency);
+      out.push('جلسة ' + arN(s.n) + (s.of ? ' من ' + arN(s.of) : '') + ' — ' + s.competency);
       out.push('ليه: ' + s.why);
       if (s.basis && s.basis.rules && s.basis.rules.length) out.push('القواعد: ' + s.basis.rules.join('، '));
       if (s.source) out.push('المصدر: ' + s.source);

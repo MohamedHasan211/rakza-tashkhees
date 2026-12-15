@@ -1,0 +1,159 @@
+{
+  "case": "هالة",
+  "source": {
+    "core": [
+      {
+        "file": "src/core.ts",
+        "sha256": "8190d3a162f4ae57c0bef8d343a1a9acdeaa31d0be80b323dab8de7c2384e634"
+      },
+      {
+        "file": "src/price.ts",
+        "sha256": "32f2540203e8b00f6f3d5c608c2d91fe58202c4cca2e51999060424f6d978c64"
+      }
+    ],
+    "caseSha256": "9e1ff9f479f3fdda13b758c13557009227a7e1ba620db23dc348ac88418cedf8"
+  },
+  "settings": {
+    "ceiling": 95,
+    "tau": 6,
+    "tauRange": [
+      4,
+      8
+    ],
+    "sessionMinutes": 60,
+    "handsOnShare": 0.7,
+    "weeklyHours": 3,
+    "applicationFactor": 0.5,
+    "floor": 70,
+    "transferSessions": 1,
+    "reliabilityR": 0.8
+  },
+  "price": {
+    "hourly": 400,
+    "retake": 0.2,
+    "margin": 0.25,
+    "hoursPerSession": 1.5
+  },
+  "capabilities": [
+    {
+      "id": "c1",
+      "order": 1,
+      "name": "تحديد ما يقدمه",
+      "points": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "p": [
+        0.75,
+        1,
+        0.75,
+        1,
+        0.75
+      ],
+      "inScope": true
+    },
+    {
+      "id": "c2",
+      "order": 2,
+      "name": "قراءة اللي قدامه",
+      "points": [
+        null,
+        null,
+        0,
+        1,
+        0
+      ],
+      "p": [
+        0.75,
+        0.75,
+        1,
+        0.75,
+        0.75
+      ],
+      "inScope": true
+    },
+    {
+      "id": "c3",
+      "order": 3,
+      "name": "الوصول إليه",
+      "points": [
+        0,
+        1,
+        0,
+        0,
+        1
+      ],
+      "p": [
+        1,
+        1,
+        0.75,
+        0.75,
+        0.75
+      ],
+      "inScope": true
+    },
+    {
+      "id": "c4",
+      "order": 4,
+      "name": "التسعير: تحويل القيمة لرقم",
+      "points": [
+        null,
+        null,
+        null,
+        null,
+        0
+      ],
+      "p": [
+        0.75,
+        0.75,
+        0.75,
+        0.75,
+        0.75
+      ],
+      "inScope": true
+    },
+    {
+      "id": "c5",
+      "order": 5,
+      "name": "التنفيذ باليد",
+      "points": [
+        2,
+        1,
+        1,
+        2,
+        1
+      ],
+      "p": [
+        0.75,
+        0.75,
+        0.75,
+        0.75,
+        0.5
+      ],
+      "inScope": true
+    },
+    {
+      "id": "c6",
+      "order": 6,
+      "name": "القياس والتعديل",
+      "points": [
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "p": [
+        0.75,
+        0.75,
+        0.75,
+        0.75,
+        0.75
+      ],
+      "inScope": true
+    }
+  ]
+}
