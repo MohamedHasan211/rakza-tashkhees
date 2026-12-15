@@ -37,18 +37,21 @@ function raceOnce(rounds, jobs) {
   let codeA = null, codeB = null;
   a.on('exit', function (c) { codeA = c; });
   b.on('exit', function (c) { codeB = c; });
+  /* الانتظار على خروج العمليتين نفسه (حقيقة)، والمهلة حارس للتعليق بس — مش حكم على السرعة.
+     الحارس واسع وقابل للضبط: رَنر بطيء بياخد وقت أطول، مش بياخد حكم غلط. */
+  const WAIT_MS = Number(process.env.MARSAD_RACE_WAIT_MS || 180000);
   return new Promise(function (resolve) {
     const t0 = Date.now();
     (function wait() {
       if (codeA !== null && codeB !== null) return resolve({ root: root, codeA: codeA, codeB: codeB });
-      if (Date.now() - t0 > 30000) return resolve({ root: root, codeA: codeA, codeB: codeB, timeout: true });
+      if (Date.now() - t0 > WAIT_MS) return resolve({ root: root, codeA: codeA, codeB: codeB, timeout: true });
       setTimeout(wait, 20);
     })();
   });
 }
 
 /* ٠) ويندوز: rename/unlink بيفشلوا بـEPERM لو حد فاتح الملف في اللحظة دي (Defender أو قارئ).
-   الاختبار بيفشل لو الكتابة مارجعتش تحاول، لأن على جهاز محمد ده معناه شغلانة بتضيع. */
+   ده الاختبار الحتمي: بيفشل لو الكتابة مارجعتش تحاول، من غير أي توقيت. */
 {
   const atomic = require(path.join(MAR, 'atomic.js'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eperm-'));
@@ -59,18 +62,16 @@ function raceOnce(rounds, jobs) {
     if (failures > 0) { failures--; const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; throw e; }
     return realRename(a, b);
   };
-  try {
-    atomic.writeJson(file, { jobs: [{ id: 'a' }] });
-  } finally { fs.renameSync = realRename; }
+  try { atomic.writeJson(file, { jobs: [{ id: 'a' }] }); } finally { fs.renameSync = realRename; }
   ok(JSON.parse(fs.readFileSync(file, 'utf8')).jobs.length === 1, 'كتابة على ويندوز ضاعت لما الـrename رجّع EPERM');
   ok(fs.readdirSync(dir).filter(function (f) { return /\.tmp$/.test(f); }).length === 0, 'ملف مؤقت اتساب بعد إعادة المحاولة');
 }
 
 (async function () {
-  /* الحجم قابل للضبط من الـCI لو الرَنر بطيء (MARSAD_RACE_JOBS / MARSAD_RACE_ROUNDS).
-     الافتراضي زي ما هو: ٣ دورات × ٢٥٠. */
+  /* الحجم من البيئة، ومطبوع في أول سطر عشان أي حد يشوف إن القيمة اتقرت فعلاً */
   const JOBS = Number(process.env.MARSAD_RACE_JOBS || 250);
   const ROUNDS = Number(process.env.MARSAD_RACE_ROUNDS || 3);
+  console.log('marsad-write-race: ' + ROUNDS + ' دورة × ' + JOBS + ' شغلانة');
   for (let round = 1; round <= ROUNDS; round++) {
     const r = await raceOnce(round, JOBS);
     ok(!r.timeout, 'دورة ' + round + ': العملية علّقت (قفل عالق)');
@@ -107,8 +108,9 @@ function raceOnce(rounds, jobs) {
     "  }",
     "}"
   ].join('\n'));
-  const p1 = spawn(process.execPath, [script2, root, 'a', '60'], { stdio: 'ignore' });
-  const p2 = spawn(process.execPath, [script2, root, 'b', '60'], { stdio: 'ignore' });
+  const N2 = Number(process.env.MARSAD_RACE_BOOK_JOBS || 60);
+  const p1 = spawn(process.execPath, [script2, root, 'a', String(N2)], { stdio: 'ignore' });
+  const p2 = spawn(process.execPath, [script2, root, 'b', String(N2)], { stdio: 'ignore' });
   const codes = await new Promise(function (resolve) {
     let c1 = null, c2 = null;
     p1.on('exit', function (c) { c1 = c; });
