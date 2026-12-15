@@ -7,14 +7,26 @@ function lockErr(e, file) {
   err.code = 'ELOCK';
   return err;
 }
+/* فشل كتابة مش قفل: الملف اتقفل في وشنا (EPERM/EACCES/EBUSY) أو القرص اتملا.
+   النوع ده بيطلع بنوع معروف (EWRITE) وبكود الأصل محفوظ، عشان اللي فوق يقرر:
+   شغلانة تفشل، مش عملية تموت. من غير النوع ده، اللي فوق كان بيشوف EPERM خام
+   أو مايشوفش حاجة أصلاً — والعملية كانت بتموت ومعاها الطابور كله. */
+function writeErr(e, file) {
+  const code = String((e && e.code) || '');
+  const err = new Error('مش قادر أكتب ' + require('path').basename(String(file)) +
+    (code ? ' [' + code + ']' : '') + ': ' + String((e && e.message) || e));
+  err.code = 'EWRITE';
+  err.cause_code = code;
+  if (e && e.attempts) err.attempts = e.attempts;
+  if (e && e.file) err.file = e.file;
+  return err;
+}
 function safeWrite(file, obj) {
   let last = null;
   for (let i = 0; i < 2; i++) {
     try { return atomic.writeJson(file, obj); } catch (e) {
-      if (e && e.code === 'ELOCK') { last = e; continue; }
       last = e;
-      if (!/القفل مش فاضي/.test(String(e && e.message || ''))) throw e;
-      try { require('child_process'); } catch (e2) {}
+      if (!/القفل مش فاضي/.test(String((e && e.message) || ''))) throw writeErr(e, file);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
@@ -25,7 +37,7 @@ function safeUpdate(file, dflt, mutate) {
   for (let i = 0; i < 2; i++) {
     try { return atomic.updateJson(file, dflt, mutate); } catch (e) {
       last = e;
-      if (!/القفل مش فاضي/.test(String(e && e.message || ''))) throw e;
+      if (!/القفل مش فاضي/.test(String((e && e.message) || ''))) throw writeErr(e, file);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
