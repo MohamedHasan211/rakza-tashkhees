@@ -416,3 +416,19 @@ select.inp{padding:8px 10px;border:1px solid var(--line);border-radius:8px;backg
 /* مرصد: مسافة تحت آخر كارت عشان الشريط الثابت مايغطيهوش، بأي ارتفاع نافذة */
 .marsad-tail{height:24px;flex:0 0 auto}
 .marsad-bar{position:static;bottom:auto}
+
+/* قياس القدرات: صف لكل مؤشر، والاختيار وحكم أنجوف جنبه، والناتج تحت منهم */
+.cap-body .rule-verdict { margin-bottom: 10px; }
+.cap-row {
+  display: grid;
+  grid-template-columns: 1fr 120px 90px;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cap-text > div:first-child { font-size: 13px; line-height: 1.5; }
+.cap-text .hint { font-size: 11px; margin: 2px 0 0; }
+.cap-sel, .cap-p { font: inherit; padding: 4px 6px; }
+.cap-price { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.cap-sum { margin-top: 10px; }
