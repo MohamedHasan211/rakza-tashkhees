@@ -47,13 +47,36 @@ function raceOnce(rounds, jobs) {
   });
 }
 
+/* ٠) ويندوز: rename/unlink بيفشلوا بـEPERM لو حد فاتح الملف في اللحظة دي (Defender أو قارئ).
+   الاختبار بيفشل لو الكتابة مارجعتش تحاول، لأن على جهاز محمد ده معناه شغلانة بتضيع. */
+{
+  const atomic = require(path.join(MAR, 'atomic.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eperm-'));
+  const file = path.join(dir, 'queue.json');
+  const realRename = fs.renameSync;
+  let failures = 2;
+  fs.renameSync = function (a, b) {
+    if (failures > 0) { failures--; const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; throw e; }
+    return realRename(a, b);
+  };
+  try {
+    atomic.writeJson(file, { jobs: [{ id: 'a' }] });
+  } finally { fs.renameSync = realRename; }
+  ok(JSON.parse(fs.readFileSync(file, 'utf8')).jobs.length === 1, 'كتابة على ويندوز ضاعت لما الـrename رجّع EPERM');
+  ok(fs.readdirSync(dir).filter(function (f) { return /\.tmp$/.test(f); }).length === 0, 'ملف مؤقت اتساب بعد إعادة المحاولة');
+}
+
 (async function () {
-  for (let round = 1; round <= 3; round++) {
-    const r = await raceOnce(round, 250);
+  /* الحجم قابل للضبط من الـCI لو الرَنر بطيء (MARSAD_RACE_JOBS / MARSAD_RACE_ROUNDS).
+     الافتراضي زي ما هو: ٣ دورات × ٢٥٠. */
+  const JOBS = Number(process.env.MARSAD_RACE_JOBS || 250);
+  const ROUNDS = Number(process.env.MARSAD_RACE_ROUNDS || 3);
+  for (let round = 1; round <= ROUNDS; round++) {
+    const r = await raceOnce(round, JOBS);
     ok(!r.timeout, 'دورة ' + round + ': العملية علّقت (قفل عالق)');
     ok(r.codeA === 0 && r.codeB === 0, 'دورة ' + round + ': عملية وقعت (كود ' + r.codeA + '/' + r.codeB + ')');
     const q = JSON.parse(fs.readFileSync(path.join(r.root, 'queue.json'), 'utf8'));
-    ok(q.jobs.length === 250, 'دورة ' + round + ': الطابور فيه ' + q.jobs.length + ' من ٢٥٠ — شغلانة ضاعت');
+    ok(q.jobs.length === JOBS, 'دورة ' + round + ': الطابور فيه ' + q.jobs.length + ' من ' + JOBS + ' — شغلانة ضاعت');
     const leftovers = fs.readdirSync(r.root).filter(function (f) { return /\.tmp$/.test(f); });
     ok(leftovers.length === 0, 'دورة ' + round + ': ملفات مؤقتة مخلّفة: ' + leftovers.join(', '));
     const locks = fs.readdirSync(r.root).filter(function (f) { return /\.lock$/.test(f); });
