@@ -9,6 +9,8 @@ const { Store } = require('./store');
 const ing = require('./ingest');
 const res = require('./resources');
 const collector = require('./collector');
+const booksMod = require('./books');
+const channelMod = require('./channel');
 
 const ARG = process.argv[2] || path.join(process.cwd(), 'marsad-data');
 const ONCE = (process.argv[3] || '') === 'once';
@@ -95,6 +97,10 @@ function toolsMessage(list, job) {
 
 async function processJob(job) {
   currentId = job.id;
+  /* الكتب والقنوات مالهاش علاقة بأدوات الفيديو: مسار لوحده من الأول */
+  if (job.kind === 'book') return processBook(job);
+  if (job.kind === 'channel') return processChannel(job);
+  if (job.kind === 'catalogue') return processCatalogue(job);
   const miss = missingTools(job);
   if (miss.length) {
     store.updateJob(job.id, { state: 'failed', reason: toolsMessage(miss, job), stage: 'tools' });
@@ -351,6 +357,179 @@ async function processJob(job) {
   currentId = null;
 }
 
+/* ---------- الكتب والقنوات: مسارات منفصلة، بنفس الطابور وبنفس البوابة ---------- */
+
+/* تسجيل مصدر في سجل البوابة زي ما الفيديو بيعمل، عشان البند يبقى له مصدر معروف */
+function sourceRecord(url, text, extra) {
+  const sourcesPath = path.join(ROOT, 'sources.json');
+  let registry = [];
+  try { registry = JSON.parse(fs.readFileSync(sourcesPath, 'utf8')); } catch (e) { registry = []; }
+  registry.push(Object.assign({ url: url, author: '', text: text }, extra || {}));
+  fs.writeFileSync(sourcesPath, JSON.stringify(registry, null, 2));
+  return registry;
+}
+
+/* كتاب: تنزيل → قراءة → مقاطع بمصادرها → بوابة → مراجعة.
+   الكتاب اللي طبقة نصه بايظة بيتسجل «مش مقروء» بسببه، ومابيدخلش التحليل بنص ملخبط. */
+async function processBook(job) {
+  const bk = booksMod.createBooks({ root: ROOT, log: log });
+  const textDir = path.join(ROOT, 'text', job.id);
+  fs.mkdirSync(textDir, { recursive: true });
+  const bookUrl = job.sourceUrl || job.source || '';
+  store.updateJob(job.id, { state: 'running', stage: 'fetch', attempts: (job.attempts || 0) + 1 });
+  let got = job.collected;
+  try {
+    if (!got || !got.file || !fs.existsSync(got.file)) {
+      got = await bk.fetchBook(bookUrl, path.join(ROOT, 'media', 'books'));
+      store.updateJob(job.id, { collected: got, source: got.file });
+      job = store.getJob(job.id);
+      stageDone(job, 'fetch', { bookFile: got.file });
+      job = store.getJob(job.id);
+      log({ event: 'book-fetched', job: job.id, bytes: got.bytes, format: got.format });
+    }
+  } catch (e) {
+    store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: 'تنزيل الكتاب فشل: ' + String(e && e.message || e).slice(0, 240) });
+    try { bk.markBook(bookUrl, { state: 'failed', reason: String(e && e.message || e).slice(0, 200) }); } catch (e2) {}
+    currentId = null;
+    return;
+  }
+
+  let doc = null;
+  try {
+    store.updateJob(job.id, { stage: 'extract' });
+    doc = bk.readFile(got.file, got.format);
+    fs.writeFileSync(path.join(textDir, 'book.json'), JSON.stringify({ format: doc.format, title: doc.title, quality: doc.quality, locator: doc.locator }, null, 2));
+    stageDone(job, 'extract', { book: path.join(textDir, 'book.json') });
+    job = store.getJob(job.id);
+    log({ event: 'book-extracted', job: job.id, format: doc.format, segments: doc.segments.length, usable: doc.quality.usable });
+  } catch (e) {
+    store.updateJob(job.id, { state: 'failed', stage: 'extract', reason: 'قراءة الكتاب فشلت: ' + String(e && e.message || e).slice(0, 240) });
+    try { bk.markBook(bookUrl, { state: 'failed', reason: 'قراءة الملف فشلت' }); } catch (e2) {}
+    currentId = null;
+    return;
+  }
+
+  /* كتاب مش مقروء = حقيقة بتتقال. الطابور بيقول السبب، والمكتبة بتسجله، والتحليل مابيشوفش منه حاجة. */
+  if (!doc.quality.usable) {
+    const why = doc.quality.why || 'الطبقة النصية مش قابلة للقراءة';
+    store.updateJob(job.id, {
+      state: 'done', stage: 'unreadable', readable: false,
+      note: 'الكتاب مش مقروء: ' + why, reason: '',
+      bookQuality: doc.quality
+    });
+    try { bk.markBook(bookUrl, { state: 'unreadable', reason: why }); } catch (e) {}
+    log({ event: 'book-unreadable', job: job.id, why: why, glyphs: doc.quality.glyphs, unmapped: doc.quality.unmappedRatio });
+    currentId = null;
+    return;
+  }
+
+  const maxSeg = Number(process.env.MARSAD_BOOK_SEGMENTS || 300);
+  const segs = doc.segments.slice(0, maxSeg);
+  const timeline = {
+    schema: 'rakza-book/1', kind: doc.format, url: bookUrl, file: got.file,
+    title: doc.title || job.title || '', quality: doc.quality, locator: doc.locator,
+    segments: segs, totalSegments: doc.segments.length, capped: doc.segments.length > segs.length,
+    builtAt: new Date().toISOString()
+  };
+  const tlPath = path.join(textDir, 'timeline.json');
+  fs.writeFileSync(tlPath, JSON.stringify(timeline, null, 2));
+  stageDone(job, 'timeline', { timeline: tlPath });
+  job = store.getJob(job.id);
+
+  const gate = require('./gate');
+  const sourcesPath = path.join(ROOT, 'sources.json');
+  let registry = [];
+  try { registry = JSON.parse(fs.readFileSync(sourcesPath, 'utf8')); } catch (e) { registry = []; }
+  const decisionLog = [];
+  const seen = {};
+  segs.forEach(function (sg) {
+    const text = String(sg.text || '').trim();
+    if (!text || text.length < 20) return;
+    const id = job.id + '#' + sg.id;
+    if (seen[id]) return;
+    seen[id] = true;
+    const cand = { id: id, url: bookUrl, author: job.author || '', text: text };
+    const res = gate.gate(cand, registry, {});
+    const rec = { scene: sg.id, page: sg.page === undefined ? null : sg.page, chapter: sg.chapter === undefined ? null : sg.chapter,
+      paragraph: sg.paragraph === undefined ? null : sg.paragraph, chapterTitle: sg.chapterTitle || '',
+      text: text.slice(0, 400), state: res.state, reasons: res.reasons };
+    decisionLog.push(rec);
+    if (res.state !== 'rejected') registry.push({ id: cand.id, url: bookUrl, author: '', text: text, jobId: job.id, sceneId: sg.id, state: res.state, page: rec.page });
+  });
+  fs.writeFileSync(sourcesPath, JSON.stringify(registry, null, 2));
+  const gatePath = path.join(textDir, 'gate.json');
+  fs.writeFileSync(gatePath, JSON.stringify(decisionLog, null, 2));
+  store.updateJob(job.id, { artifacts: Object.assign({}, job.artifacts, { gate: gatePath }) });
+  job = store.getJob(job.id);
+  const counts = decisionLog.reduce(function (a, d) { a[d.state] = (a[d.state] || 0) + 1; return a; }, {});
+  const needsHim = (counts.escalate || 0) > 0;
+  store.updateJob(job.id, { state: needsHim ? 'awaiting_review' : 'done', stage: 'done', reason: '', gate: counts, readable: true });
+  try { bk.markBook(bookUrl, { state: 'done', reason: '', jobId: job.id }); } catch (e) {}
+  log({ event: 'book-finished', job: job.id, segments: segs.length, gate: counts });
+  currentId = null;
+}
+
+/* قناة: سحب قايمة الفيديوهات مرة واحدة، وبعدها الطابور هو اللي بيمشي واحد ورا التاني */
+async function processChannel(job) {
+  const ch = channelMod.createChannels({ root: ROOT, log: log });
+  store.updateJob(job.id, { state: 'running', stage: 'enumerate', attempts: (job.attempts || 0) + 1 });
+  try {
+    const got = await ch.enumerate(job.sourceUrl || job.source || '');
+    if (!got.videos.length) throw new Error('القناة رجّعت صفر فيديو (رابط غلط أو الأداة محتاجة تحديث)');
+    ch.register(got);
+    store.updateJob(job.id, { state: 'done', stage: 'done', reason: '', channelVideos: got.videos.length, note: 'اتلاقى ' + got.videos.length + ' فيديو في القناة، وبيدخلوا الطابور واحد ورا التاني' });
+    log({ event: 'channel-enumerated', job: job.id, videos: got.videos.length });
+  } catch (e) {
+    store.updateJob(job.id, { state: 'failed', stage: 'enumerate', reason: String(e && e.message || e).slice(0, 300) });
+    log({ event: 'channel-failed', job: job.id, error: String(e && e.message || e).slice(0, 200) });
+  }
+  currentId = null;
+}
+
+/* مكتبة كتب: اكتشاف محدود، وبعدها كل كتاب بيدخل الطابور لوحده */
+async function processCatalogue(job) {
+  const bk = booksMod.createBooks({ root: ROOT, log: log });
+  store.updateJob(job.id, { state: 'running', stage: 'discover', attempts: (job.attempts || 0) + 1 });
+  try {
+    const found = await bk.discover(job.sourceUrl || job.source || '');
+    bk.register(found);
+    if (!found.books.length) {
+      const why = found.blocked && found.blocked.length ? found.blocked[0].why : 'مفيش ملفات كتب (PDF أو EPUB) في الصفحة';
+      store.updateJob(job.id, { state: 'done', stage: 'done', note: 'مفيش كتب اتلاقت: ' + why, reason: '' });
+      log({ event: 'catalogue-empty', job: job.id, why: why });
+    } else {
+      store.updateJob(job.id, { state: 'done', stage: 'done', reason: '', catalogueBooks: found.books.length,
+        note: 'اتلاقى ' + found.books.length + ' كتاب في المكتبة، وبيدخلوا الطابور واحد ورا التاني' });
+      log({ event: 'catalogue-found', job: job.id, books: found.books.length, pages: found.visited.length });
+    }
+  } catch (e) {
+    store.updateJob(job.id, { state: 'failed', stage: 'discover', reason: String(e && e.message || e).slice(0, 300) });
+  }
+  currentId = null;
+}
+
+/* ضخّ الشغل: بعد كل شغلانة، القنوات والمكتبات بتاخد دورها بسقف صغير.
+   السقف ده هو اللي بيمنع قناة فيها مئات الفيديوهات إنها تملا القرص في مرة. */
+function pump() {
+  try {
+    const ch = channelMod.createChannels({ root: ROOT, log: log });
+    ch.syncFromJobs(store);
+    const r = ch.enqueueNext(store, {});
+    if (r.added) log({ event: 'pumped-channel', added: r.added });
+    if (r.reason) log({ event: 'pump-stopped', why: r.reason });
+  } catch (e) { log({ event: 'pump-channel-failed', error: String(e && e.message || e).slice(0, 160) }); }
+  try {
+    const bk = booksMod.createBooks({ root: ROOT, log: log });
+    const batch = Number(process.env.MARSAD_BOOKS_BATCH || 2);
+    const list = bk.waiting(batch);
+    list.forEach(function (w) {
+      const j = store.addJob({ kind: 'book', source: '', sourceUrl: w.book.url, format: w.book.format, title: w.book.title, catalogue: w.catalogue });
+      bk.markBook(w.book.url, { state: 'queued', jobId: j.id });
+      log({ event: 'pumped-book', job: j.id, url: w.book.url });
+    });
+  } catch (e) { log({ event: 'pump-books-failed', error: String(e && e.message || e).slice(0, 160) }); }
+}
+
 /* ---------- الجامع: مرصد بيجيب الفيديوهات والمصادر بنفسه ----------
    دورة كل COLLECT_EVERY_MS، وأي ملف اتجمع بيدخل الطابور كشغلانة ملف جاهزة.
    محمد مالوش دور هنا: مفيش إدخال، ومفيش زرار. */
@@ -378,6 +557,7 @@ async function collectOnce(force) {
 
 (async function main() {
   log({ event: 'worker-started', root: ROOT, once: ONCE });
+  pump();
   await collectOnce(true);
   for (;;) {
     if (stopping) break;
@@ -390,6 +570,7 @@ async function collectOnce(force) {
     }
     try {
       await processJob(job);
+      pump();
     } catch (e) {
       store.updateJob(job.id, { state: 'failed', reason: String(e && e.message || e).slice(0, 400) });
       log({ event: 'job-failed', job: job.id, reason: String(e && e.message || e).slice(0, 300) });
