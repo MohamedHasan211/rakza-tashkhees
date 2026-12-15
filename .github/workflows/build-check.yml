@@ -509,3 +509,10 @@ jobs:
           if (-not $proc) { throw 'The installed app is not running after the installer launched it' }
           Write-Host "Installer OK: the app installed from the local zip and is running (pid $($proc.Id))."
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Diagnose write-race on Windows
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          node app/test/marsad-write-race.test.js 2>&1 | Select-Object -Last 40
