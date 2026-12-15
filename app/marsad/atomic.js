@@ -47,6 +47,34 @@ function sleepSync(ms) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { /* بيئة مش بتدعم */ }
 }
 
+/* فتح القفل: على ويندوز، `open 'x.lock' wx` بيرجع EPERM/EACCES لما Defender
+   أو فاحص تاني يبقى فاتح الملف في نفس اللحظة — والقفل هو أصغر ملف وأكتر ملف
+   بيتعمل ويتشال في البرنامج، فهو بالظبط اللي الفاحص بيلمسه. الفشل ده مؤقت
+   بطبيعته، فبنعيد المحاولة بنفس ميزانية الـrename.
+
+   القيد اللي ممنوع يتكسر: كل محاولة لسه `wx` — إنشاء حصري. إعادة المحاولة
+   على الفتح مش على الحق، فاتنين مايقدروش يفتكروا إنهم ماسكين القفل. وEEXIST
+   مابيتعادش عليها: دي معناها حد تاني ماسك القفل فعلاً، واللي فوق بيعرف يستنى.
+
+   اللي فشل بعد الميزانية بيطلع بكوده واسم الملف وعدد المحاولات، زي الـrename. */
+function openLockSync(lock) {
+  let last = null;
+  for (let i = 0; i < RENAME_TRIES; i++) {
+    try { return fs.openSync(lock, 'wx'); }
+    catch (e) {
+      if (e && e.code === 'EEXIST') throw e;
+      if (!RETRY_CODES[e.code]) throw e;
+      last = e;
+      sleepSync(5 + Math.min(50, i * 2));
+    }
+  }
+  if (last) {
+    last.attempts = RENAME_TRIES;
+    if (!last.file) last.file = path.basename(String(lock));
+  }
+  throw last;
+}
+
 function withLock(file, fn, opts) {
   if (held.has(file)) return fn();
   const o = opts || {};
@@ -58,7 +86,7 @@ function withLock(file, fn, opts) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   for (;;) {
     try {
-      const fd = fs.openSync(lock, 'wx');
+      const fd = openLockSync(lock);
       /* القفل بيحمل هوية صاحبه، عشان محدش يشيل قفل مش بتاعه */
       try { fs.writeSync(fd, String(process.pid) + ':' + crypto.randomBytes(6).toString('hex')); } catch (e) {}
       fs.closeSync(fd);
@@ -192,4 +220,5 @@ function updateJson(file, dflt, mutate) {
 }
 
 module.exports = {
-  RENAME_TRIES: RENAME_TRIES, retrySync: retrySync, withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
+  RENAME_TRIES: RENAME_TRIES,
+  openLockSync: openLockSync, retrySync: retrySync, withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
