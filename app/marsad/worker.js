@@ -25,18 +25,40 @@ const LIBRARY = ROLE ? ROLE.libraryFile : path.join(ROOT, 'items.json');
 let stopping = false;
 let currentId = null;
 
+/* قفل العامل: عامل واحد بس على نفس مجلد البيانات. البرنامج بيسأل عنه قبل ما
+   يشغّل واحد جديد، والعامل نفسه بيتأكد — من الطرفين، لأن الشغل الضايع مابيرجعش. */
+const workerLock = require('./workerlock');
+let lockHeld = false;
+
 function log(obj) {
   process.stdout.write(JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n');
 }
+
+function dropLock() {
+  if (!lockHeld) return;
+  lockHeld = false;
+  try { workerLock.release(ROOT); } catch (e) {}
+}
+process.on('exit', dropLock);
 
 process.on('SIGTERM', function () {
   stopping = true;
   log({ event: 'stop-requested', job: currentId });
   ing.killAll();
-  store.heartbeat({ state: 'stopped', job: currentId });
+  try { store.heartbeat({ state: 'stopped', job: currentId }); } catch (e) {}
+  dropLock();
   process.exit(0);
 });
 process.on('SIGINT', function () { process.emit('SIGTERM'); });
+
+const lockTry = workerLock.take(ROOT, { role: ARG });
+if (!lockTry.ok) {
+  /* فيه عامل حي بالفعل: بنطلع بكود 2 وبنقول مين هو، ومابنلمسش الطابور ولا النبضة. */
+  log({ event: 'worker-already-running', code: lockTry.code, holder: lockTry.holder ? lockTry.holder.pid : 0 });
+  process.exit(2);
+}
+lockHeld = true;
+log({ event: 'worker-lock', pid: process.pid, file: lockTry.file });
 
 const beat = setInterval(function () {
   if (!stopping) store.heartbeat({ state: currentId ? 'working' : 'idle', job: currentId });
@@ -679,6 +701,7 @@ async function collectOnce(force) {
     if (ONCE) break;
   }
   clearInterval(beat);
-  store.heartbeat({ state: 'stopped', job: null });
+  try { store.heartbeat({ state: 'stopped', job: null }); } catch (e) {}
+  dropLock();
   log({ event: 'worker-exited' });
 })();

@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const binsMod = require('./marsad/binaries');
+const workerLock = require('./marsad/workerlock');
 
 function createSupervisor(opts) {
   const app = opts.app;
@@ -32,6 +33,7 @@ function createSupervisor(opts) {
   }
 
   let child = null;
+  let attachedPid = 0;      /* عامل شغال مش ابننا: البرنامج فتح على عامل موجود */
   let state = 'stopped';
   let restarts = 0;
   let startedAt = null;
@@ -143,11 +145,30 @@ function createSupervisor(opts) {
     } catch (e) { return { state: 'none', ageMs: null, fresh: false }; }
   }
 
+  /* العامل اللي شغال مش لازم يكون ابننا: في 1.2.53 العامل عملية مستقلة، فالنافذة
+     لما تفتح تاني بتلاقيه شغال وبتتصل بيه. ممنوع تشغّل واحد تاني — عاملين على
+     طابور واحد بيضيعوا شغل، وده اللي حصل فعلاً في التنازل على الملفات. */
+  function attached() {
+    let r = { running: false, holder: null };
+    try { r = workerLock.running(dataRoot); } catch (e) { r = { running: false, holder: null }; }
+    const hb = heartbeat();
+    return { running: !!(r && r.running), pid: (r && r.holder && r.holder.pid) || 0, heartbeat: hb, fresh: !!(hb && hb.fresh) };
+  }
+
   function start() {
     startReadings();
     if (!enabled()) { state = 'off'; log('marsad: مقفولة من الإعدادات'); record('disabled', 'مقفولة من الإعدادات'); return status(); }
     if (!fs.existsSync(workerScript)) { state = 'failed'; lastError = 'worker.js مش موجود'; log('marsad: ' + lastError); return status(); }
     if (child) return status();
+    const at = attached();
+    if (at.running) {
+      attachedPid = at.pid;
+      state = 'running';
+      lastError = '';
+      log('marsad: attached to the running worker pid ' + at.pid + ' (heartbeat fresh=' + at.fresh + ')');
+      record('attached', 'عامل شغال بالفعل');
+      return status();
+    }
     stopping = false;
     const role = ensureRole();
     try {
@@ -188,9 +209,15 @@ function createSupervisor(opts) {
   function stop() {
     stopping = true;
     stopReadings('البرنامج قفل');
-    if (!child) { state = 'stopped'; return status(); }
-    try { child.kill('SIGTERM'); } catch (e) {}
-    setTimeout(function () { try { if (child) child.kill('SIGKILL'); } catch (e) {} }, 3000);
+    /* العامل ممكن يكون مش ابننا (اتشغّل عند الدخول أو من نسخة سابقة). الإيقاف
+       بإيد محمد لازم يوقفه هو كمان، وإلا «قفّل» مايقفّلش حاجة. */
+    const pid = child ? child.pid : attachedPid;
+    if (pid) {
+      try { process.kill(pid, 'SIGTERM'); } catch (e) {}
+      setTimeout(function () { try { process.kill(pid, 'SIGKILL'); } catch (e) {} }, 3000);
+    }
+    child = null;
+    attachedPid = 0;
     state = 'stopped';
     return status();
   }
@@ -200,7 +227,8 @@ function createSupervisor(opts) {
     return {
       enabled: enabled(),
       state: state,
-      pid: child ? child.pid : null,
+      pid: child ? child.pid : (attachedPid || null),
+      attached: !child && !!attachedPid,
       restarts: restarts,
       startedAt: startedAt,
       lastError: lastError,
