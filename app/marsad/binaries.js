@@ -59,6 +59,10 @@ function resolve(opts) {
     path.join(appDir, 'vendor', 'marsad'),
     path.join(appDir, 'vendor', 'tesseract'),
     path.join(appDir, 'vendor', 'yt-dlp'),
+    /* poppler: pdftotext للكتب. كان ناقص من القايمة دي، والملف بيتشحن جوّه البرنامج —
+       فالبانل كان بيحط ✕ على أداة موجودة، والأسوأ: الملف ماكانش بيتقال للعامل
+       (MARSAD_PDFTOTEXT)، فقراءة كتب PDF كانت بتفشل في العامل رغم إن الأداة موجودة. */
+    path.join(appDir, 'vendor', 'poppler'),
     path.join(appDir, 'marsad', 'vendor'),
     userDir ? path.join(userDir, 'marsad', 'bin') : ''
   ];
