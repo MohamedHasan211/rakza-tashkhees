@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const httpMod = require('./http');
 const { arabicWhy } = require('./why');
+const atomic = require('./atomic');
 
 function nowIso() { return new Date().toISOString(); }
 function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
@@ -33,19 +34,14 @@ function createSources(opts) {
       return { sources: Array.isArray(d.sources) ? d.sources : [], requests: Array.isArray(d.requests) ? d.requests : [] };
     } catch (e) { return { sources: [], requests: [] }; }
   }
-  function writeAll(doc) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
-    fs.renameSync(tmp, file);
-    return doc;
-  }
+  function writeAll(doc) { atomic.writeJson(file, doc); return doc; }
   function list() { return readAll(); }
 
   function add(src) {
-    const doc = readAll();
     const url = String(src.url || '').trim();
     if (!/^https?:\/\//i.test(url)) throw new Error('المصدر لازم يبدأ بـ http أو https');
+    return atomic.updateJson(file, { sources: [], requests: [] }, function (doc) {
+    if (!doc.sources) doc.sources = [];
     if (doc.sources.some(function (s) { return s.url === url; })) return doc.sources.filter(function (s) { return s.url === url; })[0];
     const rec = {
       url: url, kind: src.kind || classify(url), addedBy: src.addedBy || 'مرصد',
@@ -53,9 +49,9 @@ function createSources(opts) {
       title: src.title || '', addedAt: now()
     };
     doc.sources.push(rec);
-    writeAll(doc);
     log({ event: 'source-added', url: url, kind: rec.kind });
     return rec;
+    });
   }
 
   /* نقطة البداية: قايمة صغيرة جوّه البرنامج (marsad/seeds.js)، كل رابط فيها
