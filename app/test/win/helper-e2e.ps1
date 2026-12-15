@@ -26,7 +26,7 @@ function Hash([string]$p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Has
 
 # تثبيت وهمي: resources\app فيه package.json وui\index.html وui-manifest.json
 # بالحجم والبصمة، بالظبط زي اللي المساعد بيتحقق منه.
-function New-Install([string]$root, [string]$version) {
+function New-Install([string]$root, [string]$version, [int]$fileCount = 0) {
   $res = Join-Path $root 'resources'
   $app = Join-Path $res 'app'
   New-File (Join-Path $app 'ui\index.html') ('<html>' + $version + '</html>' + "`n")
@@ -34,6 +34,18 @@ function New-Install([string]$root, [string]$version) {
   $files = [ordered]@{}
   $files['ui/index.html'] = [ordered]@{ size = (Get-Item -LiteralPath (Join-Path $app 'ui\index.html')).Length; sha256 = (Hash (Join-Path $app 'ui\index.html')) }
   $files['package.json'] = [ordered]@{ size = (Get-Item -LiteralPath (Join-Path $app 'package.json')).Length; sha256 = (Hash (Join-Path $app 'package.json')) }
+  # ملفات زيادة عشان التحقق ياخد وقت أطول من نبضة واحدة (سيناريو ج). من غيرها
+  # التحديث السليم بيخلص في أقل من ٣ ثواني، فمفيش غير نبضة واحدة تتعد.
+  if ($fileCount -gt 0) {
+    $many = Join-Path $app 'many'
+    New-Item -ItemType Directory -Force $many | Out-Null
+    for ($i = 0; $i -lt $fileCount; $i++) {
+      $rel = 'many\f' + $i + '.txt'
+      $p = Join-Path $app $rel
+      [IO.File]::WriteAllText($p, ('file ' + $i + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+      $files['many/f' + $i + '.txt'] = [ordered]@{ size = (Get-Item -LiteralPath $p).Length; sha256 = (Hash $p) }
+    }
+  }
   $man = [ordered]@{ version = $version; files = $files }
   New-File (Join-Path $app 'ui-manifest.json') (($man | ConvertTo-Json -Depth 6) + "`n")
   return @{ root = $root; res = $res; app = $app }
@@ -64,6 +76,9 @@ try {
   New-Item -ItemType Directory -Force $work | Out-Null
   $helper = Join-Path $work 'update.ps1'
   & node (Join-Path $RepoRoot 'app\test\win\gen-helper.js') $RepoRoot $helper
+  # مدة النبضة من الكود نفسه، مش رقم مكتوب هنا
+  $BeatSeconds = [int](& node -e ('process.stdout.write(String(require(' + [char]39 + (Join-Path $RepoRoot 'app/updater.js') + [char]39 + ').HELPER_BEAT_S))'))
+  Check ($BeatSeconds -gt 0) ('مدة النبضة من app/updater.js: ' + $BeatSeconds + ' ثانية')
   Check ((Test-Path $helper) -and ((Get-Item $helper).Length -gt 5000)) 'توليد update.ps1 من app/updater.js'
   $b = [IO.File]::ReadAllBytes($helper)
   Check ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) 'update.ps1 مكتوب UTF-8 مع BOM (ويندوز PowerShell 5.1 محتاجه للعربي)'
@@ -121,7 +136,7 @@ try {
   Write-Host "`n== ج) المساعد بيعيش بعد ما الأب يموت (job object بأمر الإغلاق)"
   $c = Join-Path $work 'C'
   $instC = New-Install $c '1.2.51'
-  $stagedC = New-Install (Join-Path $work 'C-staged') '1.2.52'
+  $stagedC = New-Install (Join-Path $work 'C-staged') '1.2.52' 1500
   Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $c 'Rakza.exe') -Force
   $logC = Join-Path $c 'update.log'
   $progC = Join-Path $c 'rakza-update-progress.json'
@@ -132,19 +147,47 @@ try {
     -Staged $stagedC.app -Log $logC -Progress $progC -Lock $lockC -From '1.2.51' -To '1.2.52' -AppPid 0
   Check ($LASTEXITCODE -eq 0) ('job-host خرج بكود 0 (طلع ' + $LASTEXITCODE + ') — يعني الأب شغّل المساعد وخرج')
 
+  # بنسجّل كل نبضة شفناها والمساعد لسه شغال (مفيش ملف حالة). ده اللي بيثبت إن
+  # النبضة بتتكتب — مش عدد النبضات، لأن التحديث السليم ممكن يخلص في أقل من نبضة.
   $beats = @{}
+  $steps = @{}
+  $sawWhileWorking = 0
+  $t0 = Get-Date
   $limit = (Get-Date).AddSeconds(150)
   while ((Get-Date) -lt $limit) {
     $p = Read-Json $progC
-    if ($p -and $p.at) { $beats[[string]$p.at] = 1 }
+    if (-not (Test-Path $statC)) {
+      if ($p -and $p.at -and $p.step) {
+        $beats[[string]$p.at] = 1
+        $steps[[string]$p.step] = 1
+        $sawWhileWorking++
+      }
+    }
     if (Test-Path $statC) { break }
     Start-Sleep -Milliseconds 400
   }
+  $elapsedC = ((Get-Date) - $t0).TotalSeconds
   $stC = Read-Json $statC
   Check ($stC -and $stC.result -eq 'ok') ('بعد موت الأب: المساعد كمّل وبدّل (النتيجة: ' + $(if ($stC) { $stC.result } else { 'مفيش حالة — يعني مات' }) + ')')
   Check ((Version-In $instC.app) -eq '1.2.52') ('app بقى 1.2.52 بعد موت الأب (طلع ' + (Version-In $instC.app) + ')')
   Check ((Version-In (Join-Path $instC.res 'app_prev')) -eq '1.2.51') 'app_prev فيه النسخة القديمة بعد موت الأب'
-  Check ($beats.Count -ge 3) ('النبضات كانت بتتكتب والمساعد شغال (عدد نبضات مختلفة: ' + $beats.Count + ')')
+  Check ($sawWhileWorking -ge 1) ('التقدّم كان بيتكتب والمساعد شغال بعد موت الأب (عدد المرات اللي شفناه: ' + $sawWhileWorking + '، الخطوات: ' + (($steps.Keys | Sort-Object) -join ',') + ')')
+  # الخطوة اللي شفناها وهو شغال لازم تكون خطوة شغل حقيقية، والحالة النهائية خطوة
+  # تانية (خلص) — يعني التقدّم اتغيّر من أول التشغيل لآخره، مش نبضة واحدة واقفة.
+  $workSteps = @('wait_exit', 'disk', 'verify_staged', 'backup', 'swap', 'verify_live')
+  $sawWorkStep = $false
+  foreach ($k in $steps.Keys) { if ($workSteps -contains [string]$k) { $sawWorkStep = $true } }
+  Check $sawWorkStep ('شفنا المساعد في خطوة شغل حقيقية وهو شغال (' + (($steps.Keys | Sort-Object) -join ',') + ')')
+  Check ($stC -and [string]$stC.step -eq 'done') ('والتقدّم اتغيّر لآخره: الخطوة النهائية done (طلع ' + $(if ($stC) { $stC.step } else { 'مفيش' }) + ')')
+  # نبضتين مختلفتين اختبار حقيقي، بس بيتطلب بس لما التشغيل ياخد أطول من نبضة
+  # واحدة. تشغيل سريع في أقل من ٣ ثواني مش ممكن يطلع نبضتين، والفشل هنا كان
+  # بيعاقب السرعة مش بيثبت عيب. النبضة نفسها (٣ ثواني) رقم بيشوفه المستخدم —
+  # ممنوع نطوّله عشان اختبار يعدّي.
+  if ($elapsedC -gt $BeatSeconds) {
+    Check ($beats.Count -ge 2) ('التشغيل خد ' + [math]::Round($elapsedC, 1) + ' ثانية (أكتر من نبضة واحدة)، فالمفروض نشوف نبضتين على الأقل — شفنا ' + $beats.Count)
+  } else {
+    Write-Host ('ok: التشغيل خد ' + [math]::Round($elapsedC, 1) + ' ثانية — أسرع من نبضة واحدة (' + $BeatSeconds + ' ثانية)، فشرط النبضتين ماينطبقش')
+  }
   $logCtext = ''
   if (Test-Path $logC) { $logCtext = (Get-Content -LiteralPath $logC -Raw) }
   Check ($logCtext.Contains('app started')) 'البرنامج اتشغّل تاني في الآخر (app started)'
