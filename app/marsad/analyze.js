@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { runLines } = require('./proc');
 
 const FFMPEG = process.env.MARSAD_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.MARSAD_FFPROBE || 'ffprobe';
@@ -58,12 +59,15 @@ async function probe(file) {
 
 /* ---------- ٤) الانتقالات: مواضع القطع وأطوال اللقطات ---------- */
 async function cuts(file, threshold) {
-  const r = await run(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-vf',
-    "select='gt(scene," + (threshold || 0.3) + ")',metadata=mode=print", '-an', '-f', 'null', '-']);
+  /* mode=print بيكتب على stderr، وسطر لكل إطار: بيتقرا وهو جاي مش بيتجمع. */
   const times = [];
-  String(r.stderr).split('\n').forEach(function (line) {
-    const m = line.match(/pts_time:([0-9.]+)/);
-    if (m) times.push(round(num(m[1]), 3));
+  await runLines(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-vf',
+    "select='gt(scene," + (threshold || 0.3) + ")',metadata=mode=print", '-an', '-f', 'null', '-'], {
+    stream: 'stderr',
+    onLine: function (line) {
+      const m = line.match(/pts_time:([0-9.]+)/);
+      if (m) times.push(round(num(m[1]), 3));
+    }
   });
   const uniq = times.filter(function (t, i) { return i === 0 || t !== times[i - 1]; });
   return uniq;
@@ -100,12 +104,14 @@ async function silences(file, noiseDb, minDur) {
 
 /* ---------- ٢) الصورة + ٥) اللون: إضاءة، تباين، حِدّة، لون متوسط ---------- */
 async function lumaStats(file, start, dur) {
-  const r = await run(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
-    '-vf', 'signalstats,metadata=mode=print', '-an', '-f', 'null', '-']);
   const vals = { YAVG: [], YMIN: [], YMAX: [] };
-  String(r.stderr).split('\n').forEach(function (l) {
-    const m = l.match(/signalstats\.(YAVG|YMIN|YMAX)=([0-9.]+)/);
-    if (m) vals[m[1]].push(num(m[2]));
+  await runLines(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
+    '-vf', 'signalstats,metadata=mode=print', '-an', '-f', 'null', '-'], {
+    stream: 'stderr',
+    onLine: function (l) {
+      const m = l.match(/signalstats\.(YAVG|YMIN|YMAX)=([0-9.]+)/);
+      if (m) vals[m[1]].push(num(m[2]));
+    }
   });
   return {
     brightness: round(median(vals.YAVG), 1),
@@ -115,12 +121,14 @@ async function lumaStats(file, start, dur) {
 }
 async function sharpness(file, start, dur) {
   /* حِدّة = متوسط طاقة الحدود بعد edgedetect (0-255). رقم نسبي للمقارنة بين مشاهد نفس الفيديو */
-  const r = await run(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
-    '-vf', 'edgedetect,signalstats,metadata=mode=print', '-an', '-f', 'null', '-']);
   const y = [];
-  String(r.stderr).split('\n').forEach(function (l) {
-    const m = l.match(/signalstats\.YAVG=([0-9.]+)/);
-    if (m) y.push(num(m[1]));
+  await runLines(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
+    '-vf', 'edgedetect,signalstats,metadata=mode=print', '-an', '-f', 'null', '-'], {
+    stream: 'stderr',
+    onLine: function (l) {
+      const m = l.match(/signalstats\.YAVG=([0-9.]+)/);
+      if (m) y.push(num(m[1]));
+    }
   });
   return { edgeEnergy: round(median(y), 2), frames: y.length };
 }
@@ -129,12 +137,14 @@ async function sharpness(file, start, dur) {
 /* الحركة = متوسط درجة الاختلاف بين كل إطار واللي قبله (scene_score من ffmpeg).
    رقم نسبي جوه نفس الفيديو: بيقارن المشاهد ببعضها، مش بمعيار خارجي. */
 async function motionScore(file, start, dur) {
-  const r = await run(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
-    '-vf', "select='gte(scene,0)',metadata=mode=print", '-an', '-f', 'null', '-']);
   const sc = [];
-  String(r.stderr).split('\n').forEach(function (l) {
-    const m = l.match(/scene_score=([0-9.]+)/);
-    if (m) sc.push(num(m[1]));
+  await runLines(FFMPEG, ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(dur), '-i', file,
+    '-vf', "select='gte(scene,0)',metadata=mode=print", '-an', '-f', 'null', '-'], {
+    stream: 'stderr',
+    onLine: function (l) {
+      const m = l.match(/scene_score=([0-9.]+)/);
+      if (m) sc.push(num(m[1]));
+    }
   });
   return { avg: round(sc.length ? sc.reduce(function (a, b) { return a + b; }, 0) / sc.length : null, 4), max: round(sc.length ? Math.max.apply(null, sc) : null, 4), frames: sc.length };
 }
