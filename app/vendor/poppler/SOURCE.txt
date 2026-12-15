@@ -1,0 +1,15 @@
+Corresponding source for the bundled poppler build
+==================================================
+
+Bundled binary: pdftotext.exe from poppler for Windows
+Build used: Release-24.08.0-0
+Upstream source: https://poppler.freedesktop.org/ (poppler 24.08.0)
+Windows build source and build scripts: https://github.com/oschwartz10612/poppler-windows (tag Release-24.08.0-0)
+
+Exact bytes: the build step writes vendor/poppler/BUILD.txt next to the binary with the
+sha256 of the archive it downloaded and the list of files it copied, so the shipped build can
+be identified later without trusting a version label.
+
+Written offer: the corresponding source of the exact version bundled is available on request,
+and at the links above, for as long as this binary is distributed. poppler is licensed under
+GPL-2.0-or-later; the full licence text ships next to this file as LICENSE-GPL-2.0.txt.
