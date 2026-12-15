@@ -1,0 +1,17 @@
+{
+  "upstream": "rakza-core",
+  "branch": "rakza-core",
+  "commit": "9fd6e6c2b79c5708e6c2a8cbcdaad01b8794c000",
+  "note": "core/src/core.ts مطابق بالبصمة للنواة اللي اتراجعت (الخمس إصلاحات). core/src/price.ts منقول من core/scripts/report.mjs سطر ٤٢–٤٤ بنفس الأرقام.",
+  "files": [
+    {
+      "file": "src/core.ts",
+      "sha256": "8190d3a162f4ae57c0bef8d343a1a9acdeaa31d0be80b323dab8de7c2384e634"
+    },
+    {
+      "file": "src/price.ts",
+      "sha256": "32f2540203e8b00f6f3d5c608c2d91fe58202c4cca2e51999060424f6d978c64"
+    }
+  ],
+  "at": "2026-12-15T12:00:42.498Z"
+}
