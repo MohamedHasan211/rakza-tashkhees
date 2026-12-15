@@ -33,8 +33,19 @@ let currentId = null;
 const workerLock = require('./workerlock');
 let lockHeld = false;
 
+/* العامل بيكتب سجله بنفسه، مش بيسيب اللي شغّله يجمع الـstdout: على ويندوز التشغيل
+   بيمشي بـPowerShell (`*>> $log`) وده بيخزّن مخرجات الابن لحد ما يخلص، فالسجل
+   بيبان فاضي بالظبط وقت الحاجة له. الملف ده هو اللي بيتقال لمحمد يقراه. */
+const LOG_FILE = path.join(ROOT, 'worker.log');
 function log(obj) {
-  process.stdout.write(JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n');
+  const line = JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n';
+  try { process.stdout.write(line); } catch (e) {}
+  try {
+    try {
+      if (fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+    } catch (e) {}
+    fs.appendFileSync(LOG_FILE, line);
+  } catch (e) {}
 }
 
 function dropLock() {

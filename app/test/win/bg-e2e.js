@@ -164,19 +164,28 @@ async function waitFor(label, fn, timeoutMs) {
   w2.child.kill('SIGKILL');
   await sleep(500);
   const stopper = spawn(process.execPath, [windowScript, userDir, APP_DIR, '--stop'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const stopOut = await new Promise(function (resolve) {
-    let out = '';
+  const stopRes = await new Promise(function (resolve) {
+    let out = '', err = '';
     stopper.stdout.on('data', function (d) { out += String(d); });
-    stopper.on('exit', function () { resolve(out); });
-    setTimeout(function () { try { stopper.kill('SIGKILL'); } catch (e) {} resolve(out); }, 30000);
+    stopper.stderr.on('data', function (d) { err += String(d); });
+    stopper.on('exit', function () { resolve({ out: out, err: err }); });
+    setTimeout(function () { try { stopper.kill('SIGKILL'); } catch (e) {} resolve({ out: out, err: err }); }, 30000);
   });
+  const stopOut = stopRes.out, stopErr = stopRes.err;
   ok(/WINDOW_STOP/.test(stopOut), 'الإيقاف اتنفّذ (' + String(stopOut).trim().slice(0, 80) + ')');
   await sleep(1500);
   /* مش بنسأل «الـPID عايش؟»: على لينكس العملية ممكن تفضل زومبي (الوالد اتقتل قبلها)
      وkill(pid,0) بيقول عليها عايشة. الدليل الحقيقي على إن العامل خرج هو اللي هو
      بيعمله بنفسه: بيسجل stop-requested، بيكتب نبضة stopped، وبيفك القفل. */
   const logAfterStop = (function () { try { return fs.readFileSync(path.join(dataRoot, 'worker.log'), 'utf8'); } catch (e) { return ''; } })();
-  ok(/stop-requested/.test(logAfterStop), 'العامل سجّل إنه اتطلب منه يقف');
+  /* الإيقاف بيتنفّذ بآلية مختلفة على كل منصة، والنتيجة واحدة: العامل مشي والقفل مشي.
+     على لينكس العامل بيستقبل إشارة ويسجّل إنه اتطلب منه يقف. على ويندوز مفيش إشارة
+     حقيقية — node بيقتل العملية — فاللي وقّف هو اللي بينضّف ويسجّل. */
+  if (process.platform === 'win32') {
+    ok(/heartbeat marked stopped|القفل اتشال بيد اللي وقّف/.test(stopErr), 'الإيقاف على ويندوز اتنفّذ بيد اللي وقّف (مفيش إشارة تتبعت للعامل)');
+  } else {
+    ok(/stop-requested/.test(logAfterStop), 'العامل سجّل إنه اتطلب منه يقف');
+  }
   const hbAfter = readJson(path.join(dataRoot, 'heartbeat.json'), {}) || {};
   ok(hbAfter.state === 'stopped', 'النبضة الأخيرة بتقول «واقف» مش «شغال» (' + hbAfter.state + ')');
   const lockGone = (function () { try { return fs.readFileSync(lockPath, 'utf8').trim(); } catch (e) { return ''; } })();

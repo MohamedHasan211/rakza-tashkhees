@@ -178,7 +178,9 @@ function createSupervisor(opts) {
       const binEnv = binsMod.envFor(bins);
       binEnv.MARSAD_BIN_DIR = path.join(userDir, 'marsad', 'bin');
       const env = workerEnv(binEnv);
-      const logFile = path.join(dataRoot, 'worker.log');
+      /* العامل بيكتب worker.log بنفسه (وقت حقيقي). الملف ده لستّ الـstdout اللي
+         بيلتقطه المشغّل — منفصل عشان السطور ماتتكررش في نفس الملف. */
+      const logFile = path.join(dataRoot, 'worker.stdout.log');
       /* ويندوز: العملية بتتولد من WMI (بره شجرة عمليات البرنامج) عن طريق سكربت
          تشغيل بيكتب البيئة وبيحوّل المخرجات لملف سجل. على غير ويندوز (تطوير
          واختبارات): spawn detached مباشرة. مفيش pipes في الحالتين، لأن الـpipe
@@ -202,7 +204,7 @@ function createSupervisor(opts) {
       startedAt = new Date().toISOString();
       state = 'running';
       child = null;
-      log('marsad: worker launched how=' + launched.how + ' pid=' + (launched.pid || 0) + ' log=' + logFile);
+      log('marsad: worker launched how=' + launched.how + ' pid=' + (launched.pid || 0) + ' log=' + path.join(dataRoot, 'worker.log'));
       /* على ويندوز، «how=spawn» معناه إن WMI رفض فالعامل اتولد ابن للبرنامج —
          يعني هيموت معاه. لازم تتقال في السجل صريح، لأن العَرَض اللي محمد هيشوفه
          هو «مرصد مش موجود لما فتحت تاني»، والسبب لازم يبقى مكتوب قبل كده. */
@@ -253,6 +255,15 @@ function createSupervisor(opts) {
     if (watchTimer.unref) watchTimer.unref();
   }
 
+  /* العامل الميت مايقدرش يكتب آخر نبضة (ويندوز بيقتله من غير معالج). اللي وقّفه
+     بيكتبها بدله — نبضة بتقول «واقف» أصدق من نبضة بتقول «شغال» من عملية مش موجودة. */
+  function markStopped(pid) {
+    try {
+      fs.writeFileSync(heartbeatPath, JSON.stringify({ pid: pid || 0, state: 'stopped', job: null, ts: new Date().toISOString() }, null, 1));
+      log('marsad: heartbeat marked stopped after killing pid ' + (pid || 0));
+    } catch (e) { log('marsad: فشل تسجيل النبضة النهائية ' + String(e && e.message || e)); }
+  }
+
   function stop() {
     stopping = true;
     stopReadings('البرنامج قفل');
@@ -277,7 +288,7 @@ function createSupervisor(opts) {
         try { if (!workerLock.alive(pid)) return workerLock.release(dataRoot, pid); } catch (e) {}
         return false;
       })();
-      if (releasedNow) log('marsad: stop pid=' + pid + ' · القفل اتشال بيد اللي وقّف');
+      if (releasedNow) { log('marsad: stop pid=' + pid + ' · القفل اتشال بيد اللي وقّف'); markStopped(pid); }
       else {
         stopCleanup = (async function () {
           const t0 = Date.now();
@@ -294,6 +305,7 @@ function createSupervisor(opts) {
           const left = (function () { try { return workerLock.readLock(dataRoot); } catch (e) { return null; } })();
           log('marsad: stop pid=' + pid + (forced ? ' (forced)' : '') + ' · ' +
             (removed ? 'القفل اتشال بيد اللي وقّف' : (left ? 'القفل لسه موجود — هيتشال في أول تشغيل جديد' : 'القفل كان متشال خلاص')));
+          if (!workerLock.alive(pid)) markStopped(pid);
         })();
       }
     }
