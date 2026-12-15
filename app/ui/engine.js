@@ -851,7 +851,45 @@ window.RakzaEngine = (function () {
   /* ---------------- تحليل ---------------- */
   function isEmpty(v) { return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length); }
 
-  function analyzeClient(rec, template) {
+  /* ---------------- مادة مرصد في التحليل ----------------
+     كل جملة التحليل بتاخد مصادرها من مرصد لو فيه بند بيقولها، والمصدر بيتطبع زي ما هو:
+     رابط + دقيقة (فيديو) أو صفحة (كتاب). اللي مالوش مصدر بيفضل من غير مصدر — مفيش اختراع مرجع. */
+  function attachMarsad(analysis, entries) {
+    if (!analysis || !entries || !entries.length) return analysis;
+    var evTokens = entries.map(function (e) {
+      var set = {};
+      tokens(e.text || '').forEach(function (t) { set[t] = 1; });
+      return { entry: e, set: set };
+    });
+    var used = {};
+    (analysis.flags || []).forEach(function (f) {
+      var mine = Array.from(new Set(tokens((f.text || '') + ' ' + ((f.from && f.from.value) || ''))));
+      var hits = [];
+      if (mine.length) {
+        evTokens.forEach(function (x) {
+          var shared = 0;
+          mine.forEach(function (t) { if (x.set[t]) shared++; });
+          var score = shared / Math.min(mine.length, Object.keys(x.set).length || 1);
+          if (shared >= 2 && score >= 0.3) hits.push({ score: score, shared: shared, entry: x.entry });
+        });
+      }
+      hits.sort(function (a, b) { return b.score - a.score; });
+      f.sources = hits.slice(0, 3).map(function (h) {
+        return { id: h.entry.id, score: Math.round(h.score * 100) / 100, ref: h.entry.ref || '', source: h.entry.source || null, text: h.entry.text || '' };
+      });
+      f.fromMarsad = f.sources.length > 0;
+      f.sources.forEach(function (s) { used[s.id] = 1; });
+    });
+    analysis.marsad = {
+      available: entries.length,
+      used: Object.keys(used).length,
+      statements: (analysis.flags || []).filter(function (f) { return f.fromMarsad; }).length,
+      unsourced: (analysis.flags || []).filter(function (f) { return !f.fromMarsad; }).map(function (f) { return f.code; })
+    };
+    return analysis;
+  }
+
+  function analyzeClient(rec, template, marsadEvidence) {
     var answers = rec.answers || {};
     var flags = [];
     var req = 0, done = 0, empty = [];
@@ -910,11 +948,14 @@ window.RakzaEngine = (function () {
       dims[d.id] = { name: d.name, total: total, answered: answered, score: total ? Math.round(answered / total * 100) : null };
     });
 
-    return {
+    var out = {
       completion: req ? Math.round(done / req * 100) : 0,
       requiredDone: done, requiredTotal: req,
       flags: flags, dimensions: dims, emptyQuestions: empty
     };
+    /* مادة مرصد بتتعلق بالجمل اللي بتقولها. من غيرها التحليل شغال زي الأول — الربط مش شرط للتحليل. */
+    if (marsadEvidence && marsadEvidence.length) attachMarsad(out, marsadEvidence);
+    return out;
   }
 
   function analyzeAll(clients, template) {
@@ -1042,6 +1083,7 @@ window.RakzaEngine = (function () {
     withoutMoneyQuestions: withoutMoneyQuestions,
     analyzeClient: analyzeClient,
     analyzeAll: analyzeAll,
+    attachMarsad: attachMarsad,
     designStage2: designStage2,
     topKeywords: topKeywords,
     tokens: tokens,
