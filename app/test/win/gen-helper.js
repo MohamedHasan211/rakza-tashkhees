@@ -14,4 +14,17 @@ if (!repo || !out) {
 }
 const U = require(path.join(repo, 'app', 'updater.js'));
 fs.writeFileSync(out, '\uFEFF' + U.helperScript(), 'utf8');
-process.stdout.write('wrote ' + out + ' (' + fs.statSync(out).size + ' bytes)\n');
+
+/* الأرقام اللي الاختبار محتاجها من الكود نفسه — بتتكتب في ملف JSON بدل ما تتقرا
+   من سطر أوامر. السبب: بناء سطر JS فيه مسار ويندوز بشرطة مائلة عكسية بيكسر
+   الاقتباس، واللي حصل فعلاً على الرانر إن node رجّع «Bad character escape
+   sequence» والاختبار مات قبل ما يوصل لأي تحقق. ملف JSON مافيهوش اقتباس أصلاً. */
+const meta = {
+  beat_s: U.HELPER_BEAT_S,
+  stale_ms: U.PROGRESS_STALE_MS,
+  deadline_s: U.SWAP_DEADLINE_S,
+  exit_wait_s: U.APP_EXIT_WAIT_S
+};
+const metaFile = path.join(path.dirname(out), 'helper-meta.json');
+fs.writeFileSync(metaFile, JSON.stringify(meta) + '\n', 'utf8');
+process.stdout.write('wrote ' + out + ' (' + fs.statSync(out).size + ' bytes) and ' + metaFile + '\n');

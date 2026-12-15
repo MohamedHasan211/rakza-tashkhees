@@ -76,9 +76,14 @@ try {
   New-Item -ItemType Directory -Force $work | Out-Null
   $helper = Join-Path $work 'update.ps1'
   & node (Join-Path $RepoRoot 'app\test\win\gen-helper.js') $RepoRoot $helper
-  # مدة النبضة من الكود نفسه، مش رقم مكتوب هنا
-  $BeatSeconds = [int](& node -e ('process.stdout.write(String(require(' + [char]39 + (Join-Path $RepoRoot 'app/updater.js') + [char]39 + ').HELPER_BEAT_S))'))
+  # مدة النبضة من الكود نفسه، مش رقم مكتوب هنا. بتتقرا من ملف JSON كتبه
+  # gen-helper.js، مش من سطر أوامر: مسار ويندوز بشرطة مائلة عكسية جوه سطر JS
+  # بيكسر الاقتباس، والاختبار كان بيموت بخطأ صياغة قبل أي تحقق.
+  $meta = Read-Json (Join-Path $work 'helper-meta.json')
+  $BeatSeconds = 0
+  if ($meta) { $BeatSeconds = [int]$meta.beat_s }
   Check ($BeatSeconds -gt 0) ('مدة النبضة من app/updater.js: ' + $BeatSeconds + ' ثانية')
+  Check ($meta -and [int]$meta.stale_ms -ge 60000) ('عتبة «ساكت» من الكود: ' + $(if ($meta) { $meta.stale_ms } else { 'مفيش' }) + ' مللي')
   Check ((Test-Path $helper) -and ((Get-Item $helper).Length -gt 5000)) 'توليد update.ps1 من app/updater.js'
   $b = [IO.File]::ReadAllBytes($helper)
   Check ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) 'update.ps1 مكتوب UTF-8 مع BOM (ويندوز PowerShell 5.1 محتاجه للعربي)'
