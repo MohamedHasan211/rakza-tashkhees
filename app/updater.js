@@ -269,31 +269,153 @@ function readStatus(resourcesDir) {
   return d ? d.result : null;
 }
 
+/* ---------- ٤.٥ ملف التقدّم: المساعد بيكتب الخطوة اللي هو فيها والوقت اللي عدّى ---------- */
+/* السبب: في 1.2.43–1.2.46 المساعد (update.bat) كان بيستنى Rakza.exe بالاسم من غير أي
+   سقف زمني. أي Rakza.exe بيفضل شغال — أو محمد بيفتح البرنامج تاني عشان يجرب —
+   كان بيخلي الحلقة تلف للأبد: نافذة سودا مفتوحة، مفيش ملف حالة، والشاشة زي ما هي.
+   ده اللي حصل ليلة 13–14 ديسمبر: أربع محاولات، 12 ساعة، ولا حاجة اتركبت.
+
+   اللي بقى هنا: سقف زمني واحد لكل المساعد (SWAP_DEADLINE_S)، استنى العملية نفسها
+   بالـPID مش بالاسم، ونبضة في ملف تقدّم الشاشة بتقراه وبتقول الخطوة والوقت. */
+const SWAP_DEADLINE_S = 240;       /* أقصى مدة للمساعد كله من أول ما يبدأ لحد آخر ملف حالة */
+const APP_EXIT_WAIT_S = 60;        /* جزء من المدة دي: قد إيه نستنى البرنامج يقفل */
+const PROGRESS_STALE_MS = 20000;   /* النبضة وقفت أكتر من كده والبرنامج شغال = المساعد مش شغال */
+
+const STEPS = [
+  { id: 'prepare', label: 'بجهّز مساعد التحديث' },
+  { id: 'wait_exit', label: 'بستنى البرنامج يقفل' },
+  { id: 'disk', label: 'بتأكد من مساحة القرص' },
+  { id: 'verify_staged', label: 'بتأكد من ملفات النسخة الجديدة' },
+  { id: 'backup', label: 'بنقل النسخة القديمة لـ app_prev' },
+  { id: 'swap', label: 'بحط النسخة الجديدة مكانها' },
+  { id: 'verify_live', label: 'بتأكد من النسخة الجديدة بعد التبديل' },
+  { id: 'rollback', label: 'برجّع النسخة القديمة' },
+  { id: 'done', label: 'خلص' }
+];
+function stepLabel(id) {
+  const s = STEPS.filter(function (x) { return x.id === id; })[0];
+  return s ? s.label : String(id || '');
+}
+
+function progressFile(resourcesDir) {
+  return path.join(path.dirname(resourcesDir), 'rakza-update-progress.json');
+}
+
+/* الكتابة بملف مؤقت وبعدين نقل: الشاشة بتقرا الملف ده كل ثانيتين، ومايصحّش
+   تقرا نص JSON. */
+function writeProgress(resourcesDir, rec) {
+  const file = progressFile(resourcesDir);
+  const tmp = file + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(rec) + '\n', 'utf8');
+    fs.renameSync(tmp, file);
+    return true;
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (e2) {}
+    return false;
+  }
+}
+
+function readProgress(resourcesDir) {
+  try {
+    const f = progressFile(resourcesDir);
+    if (!fs.existsSync(f)) return null;
+    const j = JSON.parse(stripBom(fs.readFileSync(f, 'utf8')));
+    if (!j || !j.step) return null;
+    j.label = String(j.label || stepLabel(j.step));
+    if (j.failed_step) j.failed_label = String(j.failed_label || stepLabel(j.failed_step));
+    return j;
+  } catch (e) { return null; }
+}
+
+/* الشاشة بتحسب منها: الخطوة، بقالها قد إيه، والمساعد لسه بيشتغل ولا وقف.
+   running = المساعد لسه ماكتبش نتيجة. stalled = النبضة وقفت. */
+function progressView(p, nowMs) {
+  if (!p || !p.step) return null;
+  const now = Number(nowMs || Date.now());
+  const at = Date.parse(String(p.at || ''));
+  const stepAt = Date.parse(String(p.step_started_at || p.at || ''));
+  const ageS = isFinite(at) ? Math.max(0, Math.round((now - at) / 1000)) : null;
+  const stepS = isFinite(stepAt) ? Math.max(0, Math.round((now - stepAt) / 1000)) : null;
+  const result = String(p.result || '');
+  return {
+    step: String(p.step),
+    label: String(p.label || stepLabel(p.step)),
+    failedStep: String(p.failed_step || ''),
+    failedLabel: String(p.failed_label || (p.failed_step ? stepLabel(p.failed_step) : '')),
+    result: result,
+    running: result === '',
+    ageS: ageS,
+    stepS: stepS,
+    stalled: result === '' && (ageS === null || (now - at) > PROGRESS_STALE_MS),
+    overtime: result === '' && stepS !== null && stepS > Number(p.deadline_s || SWAP_DEADLINE_S)
+  };
+}
+
+/* قرار الرجوع: لو app_prev موجود، يبقى النسخة القديمة اتشالت من مكانها، والرجوع
+   معناها نشيل اللي في app ونرجّع app_prev. لو مفيش app_prev، مفيش حاجة تترجّع
+   ومفيش حاجة تتلمس. الدالة دي هي نفس القاعدة اللي في المساعد، ومكتوبة هنا عشان
+   تتختبر من غير ويندوز. */
+function rollbackPlan(state) {
+  const s = state || {};
+  if (!s.appPrevExists) return { restores: false, actions: [] };
+  const actions = [];
+  if (s.appExists) actions.push('remove_app');
+  actions.push('restore_app_prev');
+  return { restores: true, actions: actions };
+}
+
 /* ---------- ٥. المساعد ---------- */
-/* المساعد بقى PowerShell مش batch. الـbatch ماكانش بيعرف يقيس مساحة، ولا
-   يتحقق من الملفات، ولا يرجّع app_prev لو التحقق فشل بعد التبديل، وكان بيسيب
-   app نص-منقول لو move فشل في النص. كل خطوة هنا بتتسجل في update.log جنب
-   الملفات، وأي فشل بيتكتب في ملف الحالة بكود واسم الملف اللي فشل. */
+/* المساعد PowerShell. كل خطوة بتتكتب في ملف التقدّم، والسقف الزمني بيتقاس من أول
+   ثانية: أي خطوة تعدّي المدة بتوقف التحديث وترجّع app_prev وتكتب الحالة وتفتح
+   البرنامج. مفيش مسار واحد بيخرج من غير ملف حالة وبرنامج مفتوح. */
 function helperScript() {
   const ps = [
-    'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log)',
+    'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log, [string]$Progress, [int]$AppPid = 0, [int]$DeadlineSec = 240, [int]$ExitWaitSec = 60)',
     "$ErrorActionPreference = 'Stop'",
     '$parent = Split-Path -Parent $Res',
     "$statusFile = Join-Path $parent 'rakza-update-status.json'",
-    "$stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')",
-    'function Log($m) { try { Add-Content -LiteralPath $Log -Value ($stamp + "  " + $m) -Encoding UTF8 } catch {} }',
-    'function WriteStatus($result, $code, $detail) {',
-    '  $o = [ordered]@{ result = $result; code = $code; detail = $detail; at = $stamp; from = $From; to = $To }',
-    '  try { ($o | ConvertTo-Json -Compress) | Set-Content -LiteralPath $statusFile -Encoding UTF8 } catch { Log ("status write failed: " + $_.Exception.Message) }',
+    "$recover = Join-Path $parent 'Rakza-Recover.bat'",
+    /* مكان البرنامج الشغال هو resources/app — مش app جنب resources.
+       النسخة اللي قبل كده كانت بتحوّل من $parent (فولدر التثبيت)، و app هناك
+       مش موجود، فكل تحديث كان بيقف على MOVE_APP_FAILED والبرنامج مايتغيّرش. */
+    '$appLive = Join-Path $Res \'app\'',
+    '$appPrev = Join-Path $Res \'app_prev\'',
+    '$script:t0 = Get-Date',
+    '$script:startedAt = $script:t0.ToUniversalTime().ToString(\'yyyy-MM-ddTHH:mm:ssZ\')',
+    '$script:deadline = $script:t0.AddSeconds($DeadlineSec)',
+    "$script:step = 'prepare'",
+    "$script:label = 'بجهّز مساعد التحديث'",
+    '$script:stepStart = $script:startedAt',
+    "$script:failedStep = ''",
+    "$script:failedLabel = ''",
+    "function Stamp { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
+    'function Log($m) { try { Add-Content -LiteralPath $Log -Value ((Stamp) + "  " + $m) -Encoding UTF8 } catch {} }',
+    'function Left { [int][Math]::Floor(($script:deadline - (Get-Date)).TotalSeconds) }',
+    'function OutJson($path, $obj) {',
+    '  $tmp = $path + ".tmp"',
+    '  try { ($obj | ConvertTo-Json -Compress) | Set-Content -LiteralPath $tmp -Encoding UTF8; Move-Item -LiteralPath $tmp -Destination $path -Force }',
+    '  catch { Log ("write failed: " + $path + " — " + $_.Exception.Message) }',
     '}',
-    'function StartApp() { try { Start-Process -FilePath $Exe -ErrorAction Stop; Log "app started" } catch { Log ("start failed: " + $_.Exception.Message) } }',
-    'function TreeBytes($p) { try { return [int64]((Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum) } catch { return [int64]0 } }',
+    'function Beat($result, $code, $detail) {',
+    '  $o = [ordered]@{ step = $script:step; label = $script:label; at = (Stamp); step_started_at = $script:stepStart; started_at = $script:startedAt; from = $From; to = $To; app_pid = $AppPid; deadline_s = $DeadlineSec; result = [string]$result; code = [string]$code; detail = [string]$detail; failed_step = $script:failedStep; failed_label = $script:failedLabel; log = $Log; helper = (Split-Path -Parent $Log) }',
+    '  OutJson $Progress $o',
+    '}',
+    'function Step($id, $label) { $script:step = $id; $script:label = $label; $script:stepStart = Stamp; Log ("step " + $id + " — " + $label); Beat "" "" "" }',
+    'function WriteStatus($result, $code, $detail) {',
+    '  $o = [ordered]@{ result = $result; code = $code; detail = $detail; at = (Stamp); from = $From; to = $To; step = $script:step; step_label = $script:label; failed_step = $script:failedStep; failed_label = $script:failedLabel; elapsed_s = [int][Math]::Floor(((Get-Date) - $script:t0).TotalSeconds); log = $Log; helper = (Split-Path -Parent $Log) }',
+    '  OutJson $statusFile $o',
+    '}',
+    'function StartApp { try { Start-Process -FilePath $Exe -ErrorAction Stop; Log "app started" } catch { Log ("start failed: " + $_.Exception.Message) } }',
+    'function TreeBytes($p) { try { [int64]((Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum) } catch { [int64]0 } }',
     'function Verify($dir) {',
     "  $manPath = Join-Path $dir 'ui-manifest.json'",
     "  if (-not (Test-Path -LiteralPath $manPath)) { return 'ui-manifest.json' }",
     '  try { $man = (Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $manPath }',
     '  if (-not $man.files) { return $manPath }',
+    '  $n = 0',
     '  foreach ($prop in $man.files.PSObject.Properties) {',
+    "    if ((Left) -le 0) { return 'TIMEOUT' }",
     '    $rel = $prop.Name',
     '    $want = $prop.Value',
     '    $f = Join-Path $dir $rel',
@@ -304,59 +426,179 @@ function helperScript() {
     '      $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()',
     '      if ($h -ne ([string]$want.sha256).ToLower()) { return $rel }',
     '    }',
+    '    $n = $n + 1',
+    '    if (($n % 10) -eq 0) { Beat "" "" "" }',
     '  }',
     "  return ''",
     '}',
+    'function Rollback($code, $detail) {',
+    '  if (-not $script:failedStep) { $script:failedStep = $script:step; $script:failedLabel = $script:label }',
+    "  Step 'rollback' 'برجّع النسخة القديمة'",
+    '  if (-not (Test-Path -LiteralPath $appPrev)) {',
+    '    Log "nothing to roll back"',
+    '    Beat "fail" $code $detail',
+    '    WriteStatus "fail" $code $detail',
+    '    StartApp',
+    '    return',
+    '  }',
+    '  Beat "fail" $code $detail',
+    '  WriteStatus "fail" $code $detail',
+    '  $ok = $false',
+    '  try {',
+    '    if (Test-Path -LiteralPath $appLive) { Remove-Item -LiteralPath $appLive -Recurse -Force -ErrorAction Stop }',
+    '    Move-Item -LiteralPath $appPrev -Destination $appLive -ErrorAction Stop',
+    "    $ok = Test-Path -LiteralPath (Join-Path $appLive 'package.json')",
+    '  } catch { Log ("rollback failed: " + $_.Exception.Message) }',
+    '  if ($ok) { Log "rolled back"; Beat "rollback" $code $detail; WriteStatus "rollback" $code $detail }',
+    '  else { Log "rollback failed"; Beat "fail" "ROLLBACK_FAILED" $detail; WriteStatus "fail" "ROLLBACK_FAILED" $detail }',
+    '  StartApp',
+    '}',
     "Log 'start'",
+    'Beat "" "" ""',
     'try {',
-    '  $deadline = (Get-Date).AddSeconds(120)',
-    "  while ((Get-Process -Name 'Rakza' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 700 }",
-    "  if (Get-Process -Name 'Rakza' -ErrorAction SilentlyContinue) { Log 'app still running'; WriteStatus 'fail' 'APP_STILL_RUNNING' ''; StartApp; exit 1 }",
+    "  Step 'wait_exit' 'بستنى البرنامج يقفل'",
+    '  if ($AppPid -gt 0) {',
+    '    $waitUntil = (Get-Date).AddSeconds($ExitWaitSec)',
+    '    while ((Get-Date) -lt $waitUntil) {',
+    '      if (-not (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { break }',
+    '      if ((Left) -le 0) { break }',
+    '      Start-Sleep -Milliseconds 500',
+    '      Beat "" "" ""',
+    '    }',
+    '  }',
+    /* الاسم بيتاخد من مسار الـexe نفسه، مش مكتوب Rakza.exe في الكود: لو الاسم
+       اتغيّر، الفحص بيفضل صح. */
+    '  $exeName = [System.IO.Path]::GetFileNameWithoutExtension($Exe)',
+    '  $grace = (Get-Date).AddSeconds(5)',
+    '  $alive = @(Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $Exe } catch { $false } })',
+    '  while ($alive.Count -gt 0 -and (Get-Date) -lt $grace) { Start-Sleep -Milliseconds 500; $alive = @(Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $Exe } catch { $false } }) }',
+    '  if ($alive.Count -gt 0) {',
+    "    Log 'app still running'",
+    "    Step 'wait_exit' 'البرنامج لسه شغال — لازم يتقفل'",
+    "    Beat 'fail' 'APP_STILL_RUNNING' 'app'",
+    "    WriteStatus 'fail' 'APP_STILL_RUNNING' 'app'",
+    '    StartApp',
+    '    exit 1',
+    '  }',
     "  Log 'app exited'",
+    "  Step 'disk' 'بتأكد من مساحة القرص'",
     '  $need = (TreeBytes $Staged) + 67108864',
-    "  $drive = (Split-Path -Qualifier $parent).TrimEnd(':')",
-    '  $free = (Get-PSDrive -Name $drive).Free',
+    /* مساحة القرص: لو ماعرفناش نقراها (مسار شبكة مثلاً) بنكمّل، ونقل الملفات
+       نفسه هو اللي هيقول لو المساحة مش كفاية — مش نوقف التحديث بسبب قياس فشل. */
+    '  $free = $null',
+    "  try { $drive = (Split-Path -Qualifier $parent).TrimEnd(':'); if ($drive) { $free = (Get-PSDrive -Name $drive).Free } } catch { $free = $null }",
     '  Log ("free=" + $free + " need=" + $need)',
-    "  if ($free -lt $need) { Log 'disk space'; WriteStatus 'fail' 'DISK_SPACE' ''; StartApp; exit 1 }",
+    "  if ($free -ne $null -and $free -lt $need) { Log 'disk space'; Beat 'fail' 'DISK_SPACE' ''; WriteStatus 'fail' 'DISK_SPACE' ''; StartApp; exit 1 }",
+    "  Step 'verify_staged' 'بتأكد من ملفات النسخة الجديدة'",
     '  $bad = Verify $Staged',
-    "  if ($bad) { Log ('staged verify failed: ' + $bad); WriteStatus 'fail' 'STAGED_VERIFY' $bad; StartApp; exit 1 }",
+    "  if ($bad -eq 'TIMEOUT') { throw 'deadline' }",
+    "  if ($bad) { Log ('staged verify failed: ' + $bad); Beat 'fail' 'STAGED_VERIFY' $bad; WriteStatus 'fail' 'STAGED_VERIFY' $bad; StartApp; exit 1 }",
     "  Log 'staged verified'",
-    '  Push-Location -LiteralPath $parent',
-    "  if (Test-Path -LiteralPath 'app_prev') { try { Remove-Item -LiteralPath 'app_prev' -Recurse -Force -ErrorAction Stop } catch { Log ('remove app_prev: ' + $_.Exception.Message) } }",
+    "  Step 'backup' 'بنقل النسخة القديمة لـ app_prev'",
+    '  Push-Location -LiteralPath $Res',
+    "  if (Test-Path -LiteralPath 'app_prev') {",
+    "    $old = 'app_prev-old-' + (Get-Date).ToString('yyyyMMdd-HHmmss')",
+    "    try { Move-Item -LiteralPath 'app_prev' -Destination $old -ErrorAction Stop; Log ('old app_prev kept as ' + $old) } catch { Log ('rename old app_prev: ' + $_.Exception.Message) }",
+    '  }',
+    "  if ((Left) -le 0) { Pop-Location; throw 'deadline' }",
     "  try { Move-Item -LiteralPath 'app' -Destination 'app_prev' -ErrorAction Stop }",
-    "  catch { Log ('move app to app_prev: ' + $_.Exception.Message); WriteStatus 'fail' 'MOVE_APP_FAILED' 'app'; StartApp; exit 1 }",
+    "  catch { Log ('move app to app_prev: ' + $_.Exception.Message); Pop-Location; Beat 'fail' 'MOVE_APP_FAILED' 'app'; WriteStatus 'fail' 'MOVE_APP_FAILED' 'app'; StartApp; exit 1 }",
     "  Log 'old app moved to app_prev'",
-    "  try { Move-Item -LiteralPath $Staged -Destination 'app' -ErrorAction Stop }",
+    '  Beat "" "" ""',
+    "  Step 'swap' 'بحط النسخة الجديدة مكانها'",
+    "  if ((Left) -le 0) { Pop-Location; throw 'deadline' }",
+    '  try { Move-Item -LiteralPath $Staged -Destination \'app\' -ErrorAction Stop }',
     '  catch {',
     "    Log ('move staged to app: ' + $_.Exception.Message)",
-    "    if (Test-Path -LiteralPath 'app') { try { Remove-Item -LiteralPath 'app' -Recurse -Force -ErrorAction Stop } catch {} }",
-    "    try { Move-Item -LiteralPath 'app_prev' -Destination 'app' -ErrorAction Stop; WriteStatus 'rollback' 'MOVE_STAGED_FAILED' 'app' }",
-    "    catch { Log ('rollback failed: ' + $_.Exception.Message); WriteStatus 'fail' 'ROLLBACK_FAILED' 'app' }",
-    '    Pop-Location; StartApp; exit 1',
+    '    Pop-Location',
+    "    Rollback 'MOVE_STAGED_FAILED' 'app'",
+    '    exit 1',
     '  }',
     "  Log 'new app in place'",
-    "  $bad2 = Verify (Join-Path $parent 'app')",
+    "  Step 'verify_live' 'بتأكد من النسخة الجديدة بعد التبديل'",
+    "  $bad2 = Verify (Join-Path $Res 'app')",
     '  if ($bad2) {',
     "    Log ('post-swap verify failed: ' + $bad2)",
-    "    try { Remove-Item -LiteralPath 'app' -Recurse -Force -ErrorAction Stop } catch {}",
-    "    try { Move-Item -LiteralPath 'app_prev' -Destination 'app' -ErrorAction Stop; WriteStatus 'rollback' 'VERIFY_FAILED' $bad2 }",
-    "    catch { Log ('rollback failed: ' + $_.Exception.Message); WriteStatus 'fail' 'ROLLBACK_FAILED' $bad2 }",
-    '    Pop-Location; StartApp; exit 1',
+    '    Pop-Location',
+    "    if ($bad2 -eq 'TIMEOUT') { Rollback 'TIMEOUT' 'verify_live' } else { Rollback 'VERIFY_FAILED' $bad2 }",
+    '    exit 1',
     '  }',
     "  Log 'post-swap verified'",
     '  Pop-Location',
+    "  Step 'done' 'خلص'",
+    "  Beat 'ok' '' ''",
     "  WriteStatus 'ok' '' ''",
+    '  try { Remove-Item -LiteralPath $recover -Force -ErrorAction SilentlyContinue } catch {}',
     '  StartApp',
     '  exit 0',
     '} catch {',
-    "  Log ('unexpected: ' + $_.Exception.Message)",
-    "  WriteStatus 'fail' 'HELPER_ERROR' $_.Exception.Message",
-    '  StartApp',
+    "  Log ('stopped: ' + $_.Exception.Message)",
+    '  Set-Location -LiteralPath $Res',
+    '  if ((Left) -le 0) { Rollback \'TIMEOUT\' $script:step }',
+    "  else { Rollback 'HELPER_ERROR' $_.Exception.Message }",
     '  exit 1',
     '}',
     ''
   ];
   return ps.join('\n');
+}
+
+/* ملف الرجوع اليدوي: بيتكتب جنب Rakza.exe قبل أي تبديل. لو المساعد مات في النص
+   والبرنامج مابقاش بيفتح، الضغط على الملف ده بيرجّع النسخة اللي قبله. بيتشال
+   لما التحديث ينجح. */
+function recoveryScript() {
+  return [
+    '@echo off',
+    'rem Rakza: restore the previous app if an update stopped half way.',
+    'set RES=%~dp0resources',
+    'if not exist "%RES%\\app_prev" goto nothing',
+    'if exist "%RES%\\app" rmdir /s /q "%RES%\\app"',
+    'move "%RES%\\app_prev" "%RES%\\app"',
+    'start "" "%~dp0Rakza.exe"',
+    'exit /b 0',
+    ':nothing',
+    'echo No app_prev folder next to Rakza.exe - nothing to restore.',
+    'pause',
+    ''
+  ].join('\r\n');
+}
+
+function recoveryFile(resourcesDir) {
+  return path.join(path.dirname(resourcesDir), 'Rakza-Recover.bat');
+}
+
+function installRecovery(resourcesDir) {
+  try {
+    fs.writeFileSync(recoveryFile(resourcesDir), recoveryScript(), 'ascii');
+    return recoveryFile(resourcesDir);
+  } catch (e) { return null; }
+}
+
+/* ---------- ٦. التطبيق ---------- */
+/* مجلد المساعد بقى جوه مجلد التثبيت (LOCALAPPDATA\Rakza\updates) مش %TEMP%.
+   السببين: النقل بين app و app_prev لازم يبقى على نفس القرص عشان يبقى إعادة تسمية
+   فورية مش نسخ نص-نص، و%TEMP% ممكن يكون متحوّل لـ OneDrive على جهاز فيه OneDrive. */
+function updateWorkDir() {
+  let base = path.join(os.tmpdir(), 'rakza-updates');
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    base = path.join(process.env.LOCALAPPDATA, 'Rakza', 'updates');
+  }
+  try { fs.mkdirSync(base, { recursive: true }); } catch (e) {}
+  try { return fs.mkdtempSync(path.join(base, 'swap-')); }
+  catch (e) { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-swap-')); }
+}
+
+/* أول سطر تقدّم: بيتكتب من التطبيق قبل ما المساعد يشتغل. لو البرنامج قفل والمساعد
+   مات قبل أول سطر، الشاشة لسه عندها حاجة تقولها: "بجهّز مساعد التحديث". */
+function beginProgress(resourcesDir, info) {
+  const i = info || {};
+  const now = new Date().toISOString();
+  return writeProgress(resourcesDir, {
+    step: 'prepare', label: stepLabel('prepare'), at: now, step_started_at: now, started_at: now,
+    from: i.from || '', to: i.to || '', app_pid: Number(i.appPid || 0),
+    deadline_s: SWAP_DEADLINE_S, result: '', code: '', detail: '',
+    log: i.log || '', helper: i.helper || ''
+  });
 }
 
 function apply(opts) {
@@ -372,11 +614,20 @@ function apply(opts) {
   if (!fs.existsSync(path.join(liveApp, 'package.json'))) {
     return { ok: false, code: 'NO_LIVE_APP', error: 'مفيش فولدر app جوه resources.' };
   }
+  /* تحديث شغال دلوقتي؟ مفيش محاولة تانية فوقه. ده اللي خلّى أربع محاولات
+     في 13 ديسمبر يبقوا أربع مساعدين مستنيين في نفس الوقت. */
+  const running = progressView(readProgress(resourcesDir));
+  if (running && running.running && !running.stalled) {
+    return {
+      ok: false, code: 'UPDATE_IN_PROGRESS',
+      error: 'فيه تحديث شغال دلوقتي — خطوة: ' + running.label + (running.stepS === null ? '' : ' · بقاله ' + running.stepS + ' ثانية') + '. استنى لحد ما يخلص أو يقف.'
+    };
+  }
   /* مش بننسخ ولا بنقفل البرنامج قبل ما نتأكد من النسخة اللي نزلت بالكامل */
   const v = verifyTree(newAppDir, toVersion || undefined);
   if (!v.ok) return v;
 
-  const helperDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-swap-'));
+  const helperDir = updateWorkDir();
   const stagedApp = path.join(helperDir, 'app');
   try {
     fs.cpSync(newAppDir, stagedApp, { recursive: true });
@@ -395,15 +646,36 @@ function apply(opts) {
   const ps1 = path.join(helperDir, 'update.ps1');
   fs.writeFileSync(ps1, '\uFEFF' + helperScript(), 'utf8');
   const logFile = path.join(helperDir, 'update.log');
+  const progress = progressFile(resourcesDir);
+  /* التقدّم بيتكتب من هنا قبل ما المساعد يشتغل: لو البرنامج قفل والمساعد
+     مات قبل أول سطر، الشاشة لسه عندها حاجة تقولها. */
+  beginProgress(resourcesDir, { from: fromVersion, to: toVersion, appPid: opts.appPid, log: logFile, helper: helperDir });
+  installRecovery(resourcesDir);
   try {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
-      '-Res', resourcesDir, '-Exe', exePath, '-Staged', stagedApp, '-From', fromVersion, '-To', toVersion, '-Log', logFile],
-      { detached: true, stdio: 'ignore', windowsHide: true, cwd: helperDir });
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+      '-File', ps1,
+      '-Res', resourcesDir, '-Exe', exePath, '-Staged', stagedApp, '-From', fromVersion, '-To', toVersion,
+      '-Log', logFile, '-Progress', progress, '-AppPid', String(Number(opts.appPid || 0)),
+      '-DeadlineSec', String(SWAP_DEADLINE_S), '-ExitWaitSec', String(APP_EXIT_WAIT_S)],
+      /* windowsHide لوحده كان بيوعد بحاجة مش بيعملها: مع detached المساعد بياخد
+         console جديد وبيبان أسود على الشاشة. مش detached + windowsHide = مفيش نافذة. */
+      { windowsHide: true, stdio: 'ignore', cwd: helperDir });
+    child.on('error', function (e) {
+      try {
+        writeProgress(resourcesDir, {
+          step: 'prepare', label: 'المساعد ماشتغلش', at: new Date().toISOString(), step_started_at: new Date().toISOString(),
+          started_at: new Date().toISOString(), from: fromVersion, to: toVersion, app_pid: Number(opts.appPid || 0),
+          deadline_s: SWAP_DEADLINE_S, result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), log: logFile, helper: helperDir
+        });
+        fs.writeFileSync(progress.replace(/progress\.json$/, 'status.json'),
+          JSON.stringify({ result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), at: new Date().toISOString(), from: fromVersion, to: toVersion, step: 'prepare', step_label: stepLabel('prepare'), elapsed_s: 0, log: logFile, helper: helperDir }) + '\n', 'utf8');
+      } catch (e2) {}
+    });
     child.unref();
   } catch (e) {
     return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل المساعد فشل: ' + e.message };
   }
-  return { ok: true, helperDir: helperDir, log: logFile, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
+  return { ok: true, helperDir: helperDir, log: logFile, progress: progress, deadline_s: SWAP_DEADLINE_S, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
 }
 
 module.exports = {
@@ -418,6 +690,21 @@ module.exports = {
   readStatusDetail: readStatusDetail,
   statusFile: statusFile,
   helperScript: helperScript,
+  recoveryScript: recoveryScript,
+  recoveryFile: recoveryFile,
+  installRecovery: installRecovery,
+  updateWorkDir: updateWorkDir,
+  progressFile: progressFile,
+  readProgress: readProgress,
+  writeProgress: writeProgress,
+  progressView: progressView,
+  beginProgress: beginProgress,
+  rollbackPlan: rollbackPlan,
+  stepLabel: stepLabel,
+  STEPS: STEPS,
+  SWAP_DEADLINE_S: SWAP_DEADLINE_S,
+  APP_EXIT_WAIT_S: APP_EXIT_WAIT_S,
+  PROGRESS_STALE_MS: PROGRESS_STALE_MS,
   treeBytes: treeBytes,
   freeBytes: freeBytes,
   sha256File: sha256File,
