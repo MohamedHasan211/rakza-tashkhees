@@ -125,6 +125,11 @@ function settings() {
   if (!s.model || !MODELS[s.model]) s.model = 'medium';
   /* التعديل مقفول افتراضياً: أي تنصيب جديد مايقدرش يغيّر أي ملف قبل ما محمد يفتحه بنفسه */
   if (s.modsEnabled !== true) s.modsEnabled = false;
+  /* بوابة المراجعة: محمد قال إن مادة مرصد تدخل التشخيص على طول. البوابة إعداد، مفتوحة افتراضياً،
+     وأي تنصيب قديم كان فيه قرار إن البوابة مقفولة بيتحترم. */
+  if (s.marsadReviewGate !== true) s.marsadReviewGate = false;
+  /* البحث المدفوع (Brave API) مقفول افتراضياً: مفيش فلوس بتتصرف في السكات. */
+  if (s.marsadPaidSearch !== true) s.marsadPaidSearch = false;
   return s;
 }
 
@@ -1703,12 +1708,107 @@ if (!gotLock) {
     return { ok: true, id: job.id, source: p };
   });
 
+  /* الرابط الواحد بيتفرّع على أربع حالات: قناة يوتيوب، مكتبة كتب، كتاب واحد (PDF/EPUB)، أو فيديو.
+     كلهم بيدخلوا نفس الطابور — اللي بيختلف المسار اللي العامل بيمشيه. */
   ipcMain.handle('marsad:add-url', function (evt, url) {
     if (!marsadStore) return marsadNoStore;
     const u = String(url || '').trim();
     if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
-    const job = marsadStore.addJob({ source: '', kind: 'url', sourceUrl: u });
-    return { ok: true, id: job.id, sourceUrl: u };
+    let kind = 'url';
+    try {
+      const chMod = require('./marsad/channel');
+      const bkMod = require('./marsad/books');
+      if (chMod.isChannelUrl(u)) kind = 'channel';
+      else if (bkMod.isBookUrl(u)) kind = 'book';
+      else if (/(books?|library|library|كتب|مكتبة|ebooks?|catalogue|catalog)/i.test(u)) kind = 'catalogue';
+    } catch (e) { kind = 'url'; }
+    const job = marsadStore.addJob({ source: '', kind: kind, sourceUrl: u });
+    log('marsad: job queued ' + job.id + ' (' + kind + ') from ' + u);
+    return { ok: true, id: job.id, kind: kind, sourceUrl: u };
+  });
+
+  /* مكتبة كتب صريحة: نفس المسار، بس الواجهة تقدر تناديها بالاسم لو حبّت */
+  ipcMain.handle('marsad:add-catalogue', function (evt, url) {
+    if (!marsadStore) return marsadNoStore;
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
+    const job = marsadStore.addJob({ source: '', kind: 'catalogue', sourceUrl: u });
+    return { ok: true, id: job.id, kind: 'catalogue', sourceUrl: u };
+  });
+
+  /* ---------- مادة مرصد اللي تدخل التشخيص ----------
+     نفس المصدر اللي شاشة المراجعة بتقرا منه، وكل بند بمرجعه: رابط + دقيقة أو صفحة.
+     البوابة إعداد (مفتوحة افتراضياً)، والرفض الصريح بيتحترم في الحالتين. */
+  function evidenceDoc() {
+    const { createEvidence } = require('./marsad/evidence');
+    const ev = createEvidence({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), reviewGate: settings().marsadReviewGate === true });
+    return ev;
+  }
+  ipcMain.handle('marsad:evidence', function () {
+    try {
+      const ev = evidenceDoc();
+      const items = ev.items();
+      return { ok: true, gate: ev.reviewGate ? 'closed' : 'open', count: items.length, items: items };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:gate', function (evt, on) {
+    const st = settings();
+    if (on === undefined) return { ok: true, reviewGate: st.marsadReviewGate === true };
+    st.marsadReviewGate = on === true;
+    writeJson(SETTINGS_FILE, st);
+    return { ok: true, reviewGate: st.marsadReviewGate };
+  });
+
+  /* القنوات والمكتبات: حالة الشغل — خلص إيه ومستني إيه */
+  ipcMain.handle('marsad:channels', function () {
+    try {
+      const { createChannels } = require('./marsad/channel');
+      const ch = createChannels({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), log: function () {} });
+      return { ok: true, channels: ch.status() };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:books', function () {
+    try {
+      const { createBooks } = require('./marsad/books');
+      const bk = createBooks({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), log: function () {} });
+      return { ok: true, catalogues: bk.status() };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
+  /* البحث الذاتي: مرصد بيحكم إنه محتاج مادة أكتر، بيدوّر بنفسه، وبيسجّل كل مصدر اختاره وسببه.
+     القراءة بس. المدفوع مقفول إلا لو الإعداد فتحه والمفتاح موجود. */
+  ipcMain.handle('marsad:discover', async function (evt, topic) {
+    try {
+      const { createDiscover } = require('./marsad/discover');
+      const { createBrowser } = require('./marsad/browser');
+      const st = settings();
+      const root = path.join(USER_DIR, 'marsad-data', 'rakza');
+      const ev = evidenceDoc();
+      const items = ev.items();
+      const br = createBrowser({ log: function () {} });
+      const dis = createDiscover({
+        root: root, log: function (o) { log('discover: ' + JSON.stringify(o)); },
+        paidEnabled: st.marsadPaidSearch === true, braveKey: String(st.marsadBraveKey || ''),
+        browser: br
+      });
+      const res = await dis.cycle({ topic: String(topic || '').trim(), items: items });
+      return { ok: true, result: res };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:discovery', function () {
+    try {
+      const { createDiscover } = require('./marsad/discover');
+      const dis = createDiscover({ root: path.join(USER_DIR, 'marsad-data', 'rakza') });
+      return { ok: true, runs: dis.history().slice(-20) };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:browser', async function () {
+    try {
+      const { createBrowser } = require('./marsad/browser');
+      const br = createBrowser({ log: function () {} });
+      const a = await br.available();
+      return { ok: true, available: !!a.ok, why: a.why || '', browser: a.browser || '', port: br.port };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
   ipcMain.handle('marsad:queue', function () {
