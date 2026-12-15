@@ -1581,6 +1581,21 @@ function showFailurePage(title, detail, url) {
 }
 
 /* نصّ التحديث اللي وقف في النص + زرار الرجوع. بيشتغل مرة واحدة عند الفتح. */
+/* حارس المساعد: لو التحديث بدأ ومساعدُه مات (نبضة واقفة، مفيش ملف حالة، مفيش
+   عملية مساعد)، نكتب الحالة بنفسنا عشان الكارت يقول الحقيقة والخطوة الجاية.
+   من غير ده الشاشة تقول "مابقاش يبعت نبضة" للأبد ومحمد مايعرفش إذا كان شغال ولا ميت. */
+let updateWatchdogTimer = null;
+function startUpdateWatchdog() {
+  if (updateWatchdogTimer) return;
+  updateWatchdogTimer = setInterval(function () {
+    try {
+      const rec = updater.markHelperGone(appResourcesDir());
+      if (rec) log('update: helper gone — ' + rec.code + ' بعد ' + rec.elapsed_s + ' ثانية سكوت، سجل: ' + (rec.log || ''));
+    } catch (e) { log('update watchdog failed: ' + (e && e.message || e)); }
+  }, 5000);
+  if (updateWatchdogTimer.unref) updateWatchdogTimer.unref();
+}
+
 function checkHalfUpdate() {
   let rec = null;
   try { rec = updater.startupRecovery(appResourcesDir()); } catch (e) { log('startup recovery check failed: ' + (e && e.message || e)); return; }
@@ -1652,6 +1667,7 @@ function createWindow() {
      ملف التقدّم بيقولوا إن التحديث ما خلصش. بنسأله، ولو قال آه بيرجّعها له من هنا —
      بدل ما البرنامج يبقى ميت لحد ما يلاقي Rakza-Recover.bat. */
   setTimeout(function () { checkHalfUpdate(); }, 1200);
+  startUpdateWatchdog();
   log('window created, loading ui/index.html');
   win.loadFile(path.join(__dirname, 'ui', 'index.html')).then(function () {
     log('loadFile resolved');
