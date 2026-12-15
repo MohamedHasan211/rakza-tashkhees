@@ -4,27 +4,20 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { runLines } = require('./proc');
+const { runLines, runCapture } = require('./proc');
 
 const FFMPEG = process.env.MARSAD_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.MARSAD_FFPROBE || 'ffprobe';
 
+/* نفس القاعدة هنا: مفيش maxBuffer بتاع node. proc.runCapture بيسقّف بالبايت
+   وبيقول الأمر والحد لو عدّى، واللي مخرجاته بتكبر مع طول الفيديو بيمشي على runLines. */
 function run(cmd, args, opts) {
-  return new Promise(function (resolve, reject) {
-    execFile(cmd, args, Object.assign({ maxBuffer: 1 << 26 }, opts || {}), function (err, stdout, stderr) {
-      if (err) return reject(new Error(cmd + ' فشل: ' + String(stderr || err.message).slice(-300)));
-      resolve({ stdout: String(stdout), stderr: String(stderr) });
-    });
+  return runCapture(cmd, args, opts).then(function (r) {
+    return { stdout: r.stdout.toString(), stderr: r.stderr.toString() };
   });
 }
 function runBuf(cmd, args) {
-  return new Promise(function (resolve, reject) {
-    execFile(cmd, args, { maxBuffer: 1 << 26, encoding: 'buffer' }, function (err, stdout, stderr) {
-      if (err) return reject(new Error(cmd + ' فشل: ' + String(stderr || err.message).slice(-300)));
-      resolve(stdout);
-    });
-  });
+  return runCapture(cmd, args).then(function (r) { return r.stdout; });
 }
 function num(x) { const v = parseFloat(x); return isFinite(v) ? v : null; }
 function round(x, d) { return x === null || x === undefined ? null : Math.round(x * Math.pow(10, d || 2)) / Math.pow(10, d || 2); }

@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const PATHS = require('./_paths');
-const { runLines, runCollect } = require(path.join(PATHS.marsadDir, 'proc.js'));
+const { runLines, runCollect, runCapture } = require(path.join(PATHS.marsadDir, 'proc.js'));
 
 let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
@@ -84,6 +84,23 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-pr
     ok(!!err && err.code === 'EOVERFLOW', 'العديان بيرجع خطأ واضح مش انفجار (' + (err && err.code) + ')');
   }
 
+  /* ---------- ٤ب) runCapture: مفيش maxBuffer بتاع node في أي مكان ----------
+     العيب اللي محمد شافه في السجل (٢٣:١٦) كان رسالة node نفسها:
+     «stdout maxBuffer length exceeded» — يعني الأمر عدّى على execFile. دلوقتي
+     المسار ده مقفول: الأداة بتتشغّل بـspawn، والسقف بتاعنا ورسالته بتقول الأمر. */
+  {
+    const dir = tmp();
+    const big = path.join(dir, 'big.js');
+    fs.writeFileSync(big, "process.stdout.write('x'.repeat(400000));");
+    const okSmall = await runCapture(process.execPath, [big], { capBytes: 1 << 20 });
+    ok(okSmall.stdout.length === 400000, 'runCapture بيرجّع الناتج الصغير كامل (' + okSmall.stdout.length + ')');
+    let err = null;
+    try { await runCapture(process.execPath, [big], { capBytes: 1000 }); } catch (e) { err = e; }
+    ok(!!err && err.code === 'EOVERFLOW', 'العديان بيرجع كود واضح (' + (err && err.code) + ')');
+    ok(err && /big\.js/.test(String(err.message)), 'الرسالة بتقول الأمر: ' + String(err && err.message).slice(0, 80));
+    ok(err && !/maxBuffer/.test(String(err.message)), 'الرسالة لسه بتقول maxBuffer — يعني لسه على execFile');
+  }
+
   /* ---------- ٥) مفيش مكان بيرجع لـexecFile للمخرجات اللي بتكبر ---------- */
   {
     const ing = fs.readFileSync(path.join(PATHS.marsadDir, 'ingest.js'), 'utf8');
@@ -94,6 +111,10 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-pr
     ok((ana.match(/runLines\(FFMPEG/g) || []).length >= 4, 'cuts/luma/sharpness/motion مش كلهم على runLines');
     /* الرقم نفسه: ممنوع حد يرفع السقف بدل ما يصلّح */
     ok(!/maxBuffer:\s*1\s*<<\s*2[7-9]/.test(ing + ana), 'حد رفع maxBuffer بدل ما يصلّح');
+    /* الحارس بيبص على الاستخدام نفسه مش على الكلام في التعليقات */
+    ok(!/maxBuffer\s*:/.test(ing), 'ingest.js لسه بيستخدم maxBuffer — المسار لازم يكون runCapture/runLines');
+    ok(!/maxBuffer\s*:/.test(ana), 'analyze.js لسه بيستخدم maxBuffer — المسار لازم يكون runCapture/runLines');
+    ok(!/execFile\s*\(/.test(ing) && !/execFile\s*\(/.test(ana), 'لسه فيه execFile بيتنادى في مسار الأدوات');
   }
 
   /* ---------- ٦) ffmpeg حقيقي لو موجود: التقطيع لسه بيلاقي القطع ---------- */

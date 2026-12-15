@@ -3,8 +3,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { runLines } = require('./proc');
+const { runLines, runCapture } = require('./proc');
 
 const FFMPEG = process.env.MARSAD_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.MARSAD_FFPROBE || 'ffprobe';
@@ -20,14 +19,12 @@ function killAll() {
   children.clear();
 }
 
+/* الأداة اللي مخرجاتها صغيرة بطبيعتها (JSON، صورة، ملف صوت). مفيش maxBuffer
+   بتاع node هنا: proc.runCapture بيسقّف بالبايت ورسالته بتقول الأمر والحد.
+   اللي مخرجاته بتكبر مع طول الفيديو (سطر لكل إطار) بيمشي على runLines. */
 function run(cmd, args, opts) {
-  return new Promise(function (resolve, reject) {
-    const child = execFile(cmd, args, Object.assign({ maxBuffer: 1 << 26 }, opts || {}), function (err, stdout, stderr) {
-      children.delete(child);
-      if (err) { err.message = cmd + ' failed: ' + (stderr || err.message).toString().slice(-400); return reject(err); }
-      resolve({ stdout: stdout.toString(), stderr: stderr.toString() });
-    });
-    children.add(child);
+  return runCapture(cmd, args, opts).then(function (r) {
+    return { stdout: r.stdout.toString(), stderr: r.stderr.toString() };
   });
 }
 
