@@ -1737,7 +1737,19 @@
       return;
     }
 
-    var a = Engine.analyzeClient(rec, template());
+    /* مادة مرصد: بتتجاب مرة، وكل جملة في التحليل بتاخد مصدرها منها (رابط + دقيقة أو صفحة).
+       البوابة إعداد مفتوح افتراضياً؛ لو اتقفلت، اللي بيتحسب هو البنود اللي محمد قبلها بس. */
+    if (window.__marsadEvidence === undefined) {
+      window.__marsadEvidence = [];
+      if (api.marsad && api.marsad.evidence) {
+        api.marsad.evidence().then(function (r) {
+          window.__marsadEvidence = (r && r.ok) ? (r.items || []) : [];
+          if (r && r.ok) render();
+        }, function () {});
+      }
+    }
+    var marsadItems = window.__marsadEvidence || [];
+    var a = Engine.analyzeClient(rec, template(), marsadItems);
     /* الأحكام بتيجي من مكتبة القواعد (RakzaRules.analyze) مش من analyzeClient.
        مفيش حكم = مفيش تحليل: الشاشة بتقول الناقص بدل ما ترسم نتيجة فاضية. */
     var Rg = analysisOf(rec);
@@ -1784,6 +1796,30 @@
         }))
         : el('p', { class: 'hint', text: 'مفيش إشارات واضحة.' })
     ]));
+
+    /* كارت مرصد: اللي دخل من مرصد، ومصدره بالظبط. من غير بند من غير مرجع. */
+    var mcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [
+      el('h2', { text: 'من مرصد' }),
+      el('p', { class: 'hint', text: marsadItems.length
+        ? 'مادة مرصد المتاحة: ' + ar(marsadItems.length) + ' بند. البوابة ' + ((a.marsad && a.marsad.gate === 'closed') ? 'مقفولة — البنود اللي قبلتها بس' : 'مفتوحة — كل بند داخل بمصدره') + '.'
+        : 'مفيش مادة من مرصد لسه. مرصد بيشتغل لوحده، وأول ما يجيب حاجة بتظهر هنا بمرجعها.' })
+    ]);
+    if (a.marsad) {
+      mcard.appendChild(el('p', { class: 'hint', text: 'الجمل اللي جاية من مرصد: ' + ar(a.marsad.statements || 0) + ' من ' + ar((a.flags || []).length) + '.' }));
+    }
+    var sourced = (a.flags || []).filter(function (f) { return f.sources && f.sources.length; });
+    if (sourced.length) {
+      mcard.appendChild(el('ul', { class: 'flags' }, sourced.map(function (f) {
+        var lines = [el('div', { text: f.text })];
+        f.sources.forEach(function (src) {
+          lines.push(el('div', { class: 'ms-meta', text: 'المصدر: ' + src.ref }));
+        });
+        return el('li', { class: 'sev-' + f.sev }, lines);
+      })));
+    } else if (marsadItems.length) {
+      mcard.appendChild(el('p', { class: 'hint', text: 'مفيش جملة في التحليل دي بترجع لبند من مرصد — مفيش مصدر بيتحط من غير مطابقة.' }));
+    }
+    s.appendChild(mcard);
 
     /* التشخيص بالقواعد: كل حكم من قاعدة مكتوبة بمصدرها */
     var R = null;
