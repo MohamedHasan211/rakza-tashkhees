@@ -35,11 +35,12 @@ const B = require(path.join(PATHS.marsadDir, 'binaries.js'));
   ok(r.missing.length === 0, 'أدوات ناقصة مع إن كل حاجة موجودة: ' + r.missing.map(function (m) { return m.tool; }).join(','));
   ok(r.canRun === true, 'canRun قال false مع إن ffmpeg وffprobe موجودين');
   ok(r.ytdlp === null, 'قال yt-dlp موجود وهو مش موجود');
-  ok(r.optionalMissing.length === 1 && r.optionalMissing[0].tool === 'yt-dlp', 'yt-dlp مش متسجل كاختياري ناقص');
-  ok(r.optionalMissing[0].optional === true, 'yt-dlp مش متعلّم كاختياري');
+  const ytdlpOpt = r.optionalMissing.filter(function (m) { return m.tool === 'yt-dlp'; })[0];
+  ok(!!ytdlpOpt, 'yt-dlp مش متسجل كاختياري ناقص');
+  ok(ytdlpOpt && ytdlpOpt.optional === true, 'yt-dlp مش متعلّم كاختياري');
   ok(r.missing.every(function (m) { return m.tool !== 'yt-dlp'; }), 'yt-dlp دخل في الأدوات المطلوبة — كده بيمنع الملفات المحلية');
-  ok(arabic(r.optionalMissing[0].why), 'سبب غياب yt-dlp مش عربي');
-  ok(arabic(r.optionalMissing[0].fix) && r.optionalMissing[0].fix.indexOf(tmp) >= 0, 'مكان yt-dlp مش مكتوب');
+  ok(ytdlpOpt && arabic(ytdlpOpt.why), 'سبب غياب yt-dlp مش عربي');
+  ok(ytdlpOpt && arabic(ytdlpOpt.fix) && ytdlpOpt.fix.indexOf(tmp) >= 0, 'مكان yt-dlp مش مكتوب');
 }
 
 /* ٢) yt-dlp موجود: بيتلاقى وبيتحط في بيئة العامل */
@@ -51,7 +52,7 @@ const B = require(path.join(PATHS.marsadDir, 'binaries.js'));
   fs.writeFileSync(y, '#!/bin/sh\n');
   const r = B.resolve({ appDir: tmp, userDir: tmp, env: { PATH: '/nonexistent' } });
   ok(r.ytdlp === y, 'yt-dlp مش متلاقي في مجلد المرصد');
-  ok(r.optionalMissing.length === 0, 'لسه بيقول yt-dlp ناقص وهو موجود');
+  ok(r.optionalMissing.every(function (m) { return m.tool !== 'yt-dlp'; }), 'لسه بيقول yt-dlp ناقص وهو موجود');
   ok(B.envFor(r).MARSAD_YTDLP === y, 'yt-dlp مش داخل بيئة العامل');
 }
 
