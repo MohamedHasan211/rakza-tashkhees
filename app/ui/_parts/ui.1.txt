@@ -558,6 +558,10 @@
   var updateState = { at: 0, checking: false, info: null, err: null, status: null, busy: false, progress: null, progTimer: null };
 
   var UPD_MANUAL_URL = 'https://github.com/MohamedHasan211/rakza-tashkhees/releases/latest';
+  /* عتبة "المساعد ساكت": لازم تبقى أطول من أطول عملية واحدة في المساعد (بصمة ملف
+     ٨ ميجا على أبطأ قرص). كانت ٢٠ ثانية، وده كان بيخلي تحديث شغال يبان ميت.
+     لازم تطابق PROGRESS_STALE_MS في app/updater.js — فيه اختبار بيتأكد. */
+  var UPD_STALE_MS = 90000;
 
   /* الطريق اليدوي: هو نفسه اللي محمد عمله واشتغل. بيظهر في الشاشة لما التحديث
      يقف، عشان مايبقاش قدامه نافذة سودا وهو مش عارف يعمل إيه. */
@@ -586,7 +590,7 @@
       var where = p.failed_label || p.failed_step || label;
       return 'التحديث وقف عند خطوة: ' + where + (stepS === null ? '' : ' · بعد ' + ar(stepS) + ' ثانية');
     }
-    if (ageS !== null && ageS > 20) {
+    if (ageS !== null && ageS > (UPD_STALE_MS / 1000)) {
       return 'التحديث واقف عند خطوة: ' + label + took + ' · المساعد مابقاش يبعت نبضة';
     }
     return 'التحديث شغال دلوقتي — خطوة: ' + label + took;
@@ -597,7 +601,7 @@
     if (p.result === 'fail' || p.result === 'rollback') return true;
     if (p.result) return false;
     var at = Date.parse(p.at || '') || 0;
-    return !!at && (Date.now() - at) > 20000;
+    return !!at && (Date.now() - at) > UPD_STALE_MS;
   }
 
   function updProgressBlock() {
@@ -657,7 +661,8 @@
     MOVE_APP_FAILED: 'مش قادر أنقل النسخة القديمة',
     MOVE_STAGED_FAILED: 'مش قادر أحط النسخة الجديدة مكانها',
     ROLLBACK_FAILED: 'مش قادر أرجّع النسخة القديمة',
-    HELPER_ERROR: 'مساعد التحديث وقع في خطأ'
+    HELPER_ERROR: 'مساعد التحديث وقع في خطأ',
+    HELPER_GONE: 'مساعد التحديث مابقاش شغال (اتقتل أو اتعلّق) والتحديث ماخلصش'
   };
   function updWhy(d) {
     if (!d) return 'السبب مش معروف';
@@ -730,6 +735,10 @@
           ? 'آخر تحديث: رجعنا النسخة اللي قبله'
           : ('آخر تحديث: فشل — ' + updWhy(last));
       card.appendChild(el('p', { class: 'hint', text: line + (when ? ' · ' + when : '') }));
+      /* مساعد مات: الكلام لازم يقول الخطوة الجاية، مش بس إن حاجة فشلت. */
+      if (last.code === 'HELPER_GONE') {
+        card.appendChild(el('p', { class: 'hint', text: 'النسخة اللي عندك شغالة زي ما هي. دوس "حدّث دلوقتي" تاني؛ ولو وقف تاني عند نفس الخطوة، استعمل الطريق اليدوي اللي تحت.' }));
+      }
     }
     /* خطوة التحديث اللي واقف فيها (أو اللي شغالة) — من ملف التقدّم مش من الذاكرة */
     var pb = updProgressBlock();
