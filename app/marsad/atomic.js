@@ -25,6 +25,11 @@ const held = new Set();
    دي — Defender بيفتح الملفات اللي لسه بتتكتب، وقارئ بيقرا الملف في نفس اللحظة.
    على لينكس ده مش بيحصل أصلاً. فبنعيد المحاولة عدد محدود بدل ما الكتابة تضيع. */
 const RETRY_CODES = { EPERM: 1, EACCES: 1, EBUSY: 1, EMFILE: 1, ENFILE: 1 };
+/* ميزانية إعادة المحاولة على ويندوز: Defender والقارئ بيمسكوا الملف اللي لسه
+   بيتكتب. ٤٠ محاولة كانت حوالي ١.٢ ثانية — رقم اتقاس على لينكس اللي مافيهوش
+   المشكلة دي أصلاً. ١٢٠ محاولة ≈ ٦ ثواني: أطول من أي مسك عابر، وأقصر بكتير من
+   أي سقف بيشوفه المستخدم. الرقم ده بيظهر في رسالة الفشل كـattempts. */
+const RENAME_TRIES = 120;
 function retrySync(fn, tries) {
   const n = tries || 40;
   let last = null;
@@ -134,9 +139,17 @@ function writeJsonLocked(file, obj) {
   try {
     fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
     /* الـrename فوق ملف موجود: على ويندوز بيفشل لو الملف مفتوح في اللحظة دي */
-    retrySync(function () { fs.renameSync(tmp, file); });
+    retrySync(function () { fs.renameSync(tmp, file); }, RENAME_TRIES);
   } catch (e) {
     try { retrySync(function () { fs.unlinkSync(tmp); }); } catch (e2) {}
+    /* اللي فوق محتاج يعرف: فشل في أنهي ملف، بكود إيه، وبعد كام محاولة. من غير
+       التلاتة دول الرسالة بتبقى «حاجة فشلت» ومحدش يعرف يصلح إيه. */
+    try {
+      if (e && typeof e === 'object') {
+        if (!e.file) e.file = path.basename(String(file));
+        if (!e.attempts) e.attempts = RENAME_TRIES;
+      }
+    } catch (e3) {}
     throw e;
   }
   return true;
@@ -178,4 +191,5 @@ function updateJson(file, dflt, mutate) {
   });
 }
 
-module.exports = { retrySync: retrySync, withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
+module.exports = {
+  RENAME_TRIES: RENAME_TRIES, retrySync: retrySync, withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
