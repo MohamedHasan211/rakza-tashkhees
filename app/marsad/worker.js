@@ -17,6 +17,9 @@ const ARG = process.argv[2] || path.join(process.cwd(), 'marsad-data');
 const ONCE = (process.argv[3] || '') === 'once';
 const roleMod = require('./role');
 const ROLE = /\.json$/.test(ARG) ? roleMod.ensureRoleDirs(roleMod.loadRole(ARG)) : null;
+/* مسار ملف الدور: بنعيد قراءته عند كل فحص للسقف عشان تغيير الساعات من الشاشة يسري
+   من غير إعادة تشغيل (وإعادة التشغيل معناها موت شغلانة شغالة). */
+const ROLE_PATH = /\.json$/.test(ARG) ? ARG : null;
 const ROOT = ROLE ? ROLE.root : ARG;
 const roleCfg = ROLE || {};
 const store = new Store(ROLE || ROLE === null && ARG);
@@ -68,7 +71,7 @@ store.heartbeat({ state: 'idle', job: null });
 /* قبل أي مرحلة تقيلة: لو الجهاز مشغول، بنستنى ونبطّأ — ومابنفشلش الشغلانة أبدًا.
    بعد ٦ محاولات بنكمّل بالراحة (عشان الشغل مايتجمدش للأبد) ونسجل إننا كمّلنا تحت حمل. */
 async function waitForRoom(label, jobId) {
-  const CAP = res.capMinutesOf(roleCfg && roleCfg.dailyCapMinutes);
+  const CAP = res.capMinutesFromRole(ROLE_PATH, roleCfg && roleCfg.dailyCapMinutes);
   const capState = res.capped(ROOT, CAP);
   if (capState.capped) {
     store.updateJob(jobId, { state: 'capped', reason: 'وصل السقف اليومي ' + capState.capMinutes + ' دقيقة' });
@@ -431,7 +434,7 @@ async function processBook(job) {
   }
   const bk = booksMod.createBooks({ root: ROOT, log: log });
   /* السقف اليومي والسقف على القرص بيتحسبوا للكتب زي الفيديو بالظبط */
-  const capState = res.capped(ROOT, res.capMinutesOf(roleCfg && roleCfg.dailyCapMinutes));
+  const capState = res.capped(ROOT, res.capMinutesFromRole(ROLE_PATH, roleCfg && roleCfg.dailyCapMinutes));
   if (capState.capped) {
     store.updateJob(job.id, { state: 'capped', reason: 'وصل السقف اليومي ' + res.capText(capState.capMinutes) });
     log({ event: 'capped', job: job.id, usedMinutes: capState.usedMinutes, capMinutes: capState.capMinutes });

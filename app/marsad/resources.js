@@ -80,4 +80,18 @@ function capText(capMinutes) {
   return hoursText(h) + ' و' + r + ' دقيقة';
 }
 
-module.exports = { busy, noteHeavy, capped, loadRatio, cores, readUsage, DEFAULT_CAP_MINUTES, capMinutesOf, capText };
+/* السقف من ملف الدور، بيتقرا وقت السؤال مش وقت بداية العملية: محمد بيغيّر الرقم من
+   الشاشة، ولو العامل قراه مرة عند البدء كان التغيير محتاج إعادة تشغيل (ومعاها موت
+   شغلانة شغالة). ملف مقطوع أو رقم مش صالح بيرجّع الافتراضي بدل ما يوقع. */
+function capMinutesFromRole(rolePath, fallback) {
+  let m = fallback;
+  if (rolePath) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(rolePath, 'utf8'));
+      if (Number(raw && raw.dailyCapMinutes) > 0) m = Number(raw.dailyCapMinutes);
+    } catch (e) { /* ملف مش موجود أو مقطوع: الافتراضي */ }
+  }
+  return capMinutesOf(m);
+}
+
+module.exports = { busy, noteHeavy, capped, loadRatio, cores, readUsage, DEFAULT_CAP_MINUTES, capMinutesOf, capText, capMinutesFromRole };

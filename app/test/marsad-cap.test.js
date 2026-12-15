@@ -63,15 +63,54 @@ ok(res.capText(60) === 'ساعة' && res.capText(120) === 'ساعتين', 'سا�
 ok(res.capText(90) === 'ساعة و30 دقيقة', 'ساعة ونص');
 ok(res.capText(45) === '45 دقيقة', 'أقل من ساعة بالدقايق');
 
+/* ---------- ٤ب) السقف من ملف الدور، بيتقرا وقت السؤال ----------
+   محمد بيغيّر الساعات من الشاشة، والرقم بيتكتب في role.json. العامل لازم يقراه من
+   جديد، وإلا التغيير كان محتاج إعادة تشغيل (ومعاها موت شغلانة شغالة). */
+{
+  const dir = tmp();
+  const rp = path.join(dir, 'role.json');
+  fs.writeFileSync(rp, JSON.stringify({ name: 'rakza', storage: '../marsad-data/rakza', browserProfile: '../marsad-browser/rakza' }));
+  ok(res.capMinutesFromRole(rp, undefined) === 1080, 'ملف دور من غير الرقم = الافتراضي ١٨ ساعة');
+  fs.writeFileSync(rp, JSON.stringify({ name: 'rakza', dailyCapMinutes: 300 }));
+  ok(res.capMinutesFromRole(rp, 1080) === 300, 'الرقم اللي في الملف بيتحترم (٣٠٠)');
+  fs.writeFileSync(rp, JSON.stringify({ name: 'rakza', dailyCapMinutes: 0 }));
+  ok(res.capMinutesFromRole(rp, 1080) === 1080, 'صفر مش سقف — الافتراضي');
+  fs.writeFileSync(rp, JSON.stringify({ name: 'rakza', dailyCapMinutes: 'كلام' }));
+  ok(res.capMinutesFromRole(rp, 1080) === 1080, 'رقم مش صالح = الافتراضي، مش انفجار');
+  fs.writeFileSync(rp, '{مقطوع');
+  ok(res.capMinutesFromRole(rp, 1080) === 1080, 'ملف مقطوع = الافتراضي، مش انفجار');
+  ok(res.capMinutesFromRole(path.join(dir, 'مش-موجود.json'), 1080) === 1080, 'ملف مش موجود = الافتراضي');
+  ok(res.capMinutesFromRole(null, 900) === 900, 'من غير ملف دور: اللي اتبعت في الوسيط');
+}
+
 /* ---------- ٥) مفيش رقم تاني في الكود ---------- */
 {
   const worker = fs.readFileSync(path.join(PATHS.marsadDir, 'worker.js'), 'utf8');
   ok(!/\|\|\s*180/.test(worker), 'worker.js فيه رقم سقف مكتوب بإيده (|| 180) — لازم ياخده من resources.js');
-  const uses = (worker.match(/res\.capMinutesOf\(/g) || []).length;
+  const uses = (worker.match(/res\.capMinutes(Of|FromRole)\(/g) || []).length;
   ok(uses === 2, 'worker.js لازم ياخد السقف من resources.js في المكانين — لقيت ' + uses);
   ok(/res\.capText\(/.test(worker), 'سبب التوقف لازم يتكتب بالكلام (ساعات) مش «1080 دقيقة»');
+  ok((worker.match(/res\.capMinutesFromRole\(/g) || []).length === 2,
+    'العامل لازم يقرا السقف من ملف الدور وقت السؤال في المكانين');
   const resSrc = fs.readFileSync(path.join(PATHS.marsadDir, 'resources.js'), 'utf8');
   ok(!/capMinutes\s*\|\|\s*180/.test(resSrc), 'resources.js لسه فيه 180 قديم');
+}
+
+/* ---------- ٦) الخانة في الشاشة: بتعرض المخزَّن وبتكتب في ملف الدور ---------- */
+{
+  const main = fs.readFileSync(path.join(PATHS.appDir, 'main.js'), 'utf8');
+  ok(/function capNow\(/.test(main) && /function capSetHours\(/.test(main), 'مفيش قراءة/كتابة للسقف في main');
+  ok(/dailyCapMinutes = minutes/.test(main), 'الكتابة مش بتحط dailyCapMinutes في ملف الدور');
+  ok(/capHours: cap\.hours/.test(main), 'حالة الخلفية مش بترجّع الساعات للشاشة');
+  ok(/h < 1 \|\| h > 24/.test(main), 'مفيش حد للساعات (١..٢٤)');
+  const preload = fs.readFileSync(path.join(PATHS.appDir, 'preload.js'), 'utf8');
+  ok(/marsad:\s*bg|bg:\s*function|\.bg\b/.test(preload), 'الواجهة مابتوصلش للكتابة');
+
+  const ui = fs.readdirSync(path.join(PATHS.appDir, 'ui', '_parts')).filter(function (f) { return /^ui\.\d+\.txt$/.test(f); })
+    .map(function (f) { return fs.readFileSync(path.join(PATHS.appDir, 'ui', '_parts', f), 'utf8'); }).join('\n');
+  ok(/capHours/.test(ui), 'خانة الساعات مش في الشاشة');
+  ok(/ساعة في اليوم/.test(ui), 'الشاشة مابتقولش الساعات المحفوظة');
+  ok(/الافتراضي/.test(ui), 'الشاشة مابتفرّقش بين المحفوظ والافتراضي');
 }
 
 console.log('marsad-cap.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));

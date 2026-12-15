@@ -1118,6 +1118,32 @@
       bgCard.lastChild.appendChild(el('p', { class: 'hint', text: st.background
         ? 'قفل النافذة بيخفيها ومرصد بيكمّل. الأيقونة جنب الساعة فيها التشغيل والإيقاف والخروج.'
         : 'قفل النافذة بيقفل البرنامج ومرصد معاه. الشغل اللي شغال بيقف.' }));
+      /* 1.2.53: ساعات الشغل في اليوم. القيمة اللي بتتعرض هي اللي محفوظة في ملف الدور
+         فعلاً (أو الافتراضي ١٨ لو الملف لسه مكتوبش)، والكتابة بتحصل لما يخلص الكتابة
+         في الخانة، مش مع كل حرف. */
+      var capRow = el('div', { style: 'display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap' }, []);
+      var capInp = el('input', { type: 'number', min: '1', max: '24', step: '0.5', dir: 'ltr',
+        style: 'width:90px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px;' });
+      capInp.value = String(st.capHours === undefined ? 18 : st.capHours);
+      var capNote = el('div', { class: 'hint', style: 'flex:1' });
+      function capSay(r) {
+        capNote.textContent = 'المخزَّن: ' + ar(r.capHours) + ' ساعة في اليوم' +
+          (r.capSource === 'role' ? ' (محفوظ في إعدادات مرصد)' : ' (الافتراضي)') +
+          ' — بيسري على الشغل اللي جاي، من غير ما تقفل البرنامج.';
+      }
+      capSay(st);
+      capInp.addEventListener('change', function () {
+        var v = capInp.value;
+        if (!api.marsad || !api.marsad.bg) return;
+        api.marsad.bg({ capHours: v }).then(function (r) {
+          if (r && r.ok) { toast('اتحفظ: ' + ar(r.capHours) + ' ساعة'); capInp.value = String(r.capHours); capSay(r); }
+          else { toast((r && r.why) || 'الساعات لازم تكون بين ١ و٢٤'); capInp.value = String(st.capHours === undefined ? 18 : st.capHours); }
+        }, function () { toast('مش قادر أحفظ الساعات'); });
+      });
+      capRow.appendChild(capInp);
+      capRow.appendChild(capNote);
+      bgCard.lastChild.appendChild(capRow);
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'سقف الشغل التقيل في اليوم. لما يوصل، الشغل الجاي يستنى لبكرة وبيتقول كده في الطابور.' }));
       if (st.wanted === false) {
         bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'مرصد مقفول بإيدك من الأيقونة — مايرجعش لوحده. دوس «تشغيل مرصد» فوق عشان يرجع.' }));
       }

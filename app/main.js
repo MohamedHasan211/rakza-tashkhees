@@ -1851,12 +1851,54 @@ if (!gotLock) {
   ipcMain.handle('marsad:status', function () { return marsad ? marsad.status() : marsadOff; });
   /* الإعدادين الجداد: الشغل والبرنامج مقفول، والبداية مع ويندوز. الاتنين
      بيتطبقوا في اللحظة (اللوجين أيتم والأيقونة)، مش بعد إعادة تشغيل. */
+  /* سقف الشغل اليومي بالساعات: الرقم بيتقرا من ملف الدور نفسه اللي العامل بيقراه
+     (userDir/marsad/role.json)، والافتراضي ١٨ ساعة من resources.js. الشاشة بتعرض
+     المخزَّن مش اللي إحنا عايزينه — لو الملف فيه ١٢، بتقول ١٢. */
+  function capFile() { return path.join(USER_DIR, 'marsad', 'role.json'); }
+  function capNow() {
+    const resources = require('./marsad/resources');
+    let minutes = 0, source = 'default';
+    try {
+      const raw = JSON.parse(fs.readFileSync(capFile(), 'utf8'));
+      if (Number(raw && raw.dailyCapMinutes) > 0) { minutes = Number(raw.dailyCapMinutes); source = 'role'; }
+    } catch (e) { /* مفيش ملف دور لسه: الافتراضي */ }
+    if (!minutes) minutes = resources.DEFAULT_CAP_MINUTES;
+    return { minutes: minutes, hours: Math.round(minutes / 6) / 10, text: resources.capText(minutes), source: source };
+  }
+  function capSetHours(hours) {
+    const resources = require('./marsad/resources');
+    const h = Number(String(hours).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }));
+    if (!isFinite(h) || h < 1 || h > 24) return { ok: false, why: 'الساعات لازم تكون بين ١ و٢٤' };
+    const minutes = Math.round(h * 60);
+    const f = capFile();
+    let raw = {};
+    try { raw = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { raw = {}; }
+    /* نفس شكل الدور اللي المشرف بيكتبه، عشان الملف مايبقاش ناقص لو ده أول مرة */
+    if (!raw.name) {
+      raw.name = 'rakza';
+      raw.storage = '../marsad-data/rakza';
+      raw.browserProfile = '../marsad-browser/rakza';
+      raw.collectors = ['youtube', 'web', 'books'];
+      raw.measures = ['captions', 'transcript', 'scenes', 'ocr', 'motion'];
+    }
+    raw.dailyCapMinutes = minutes;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    writeJson(f, raw);
+    log('marsad cap: ' + minutes + ' min (' + resources.capText(minutes) + ') written to ' + f);
+    return Object.assign({ ok: true }, capNow());
+  }
+
   function bgState() {
     const s = settings();
+    const cap = capNow();
     return {
       background: s.marsadBackground !== false,
       startWithWindows: s.marsadStartWithWindows !== false,
       wanted: s.marsadWanted !== false,
+      capHours: cap.hours,
+      capMinutes: cap.minutes,
+      capText: cap.text,
+      capSource: cap.source,
       loginItem: (function () { try { return app.getLoginItemSettings().openAtLogin === true; } catch (e) { return null; } })()
     };
   }
@@ -1869,7 +1911,12 @@ if (!gotLock) {
     writeJson(SETTINGS_FILE, s);
     const applied = loginItemApply();
     refreshTray();
-    return Object.assign({ ok: true, loginItemApplied: applied }, bgState());
+    let capResult = null;
+    if (p.capHours !== undefined && p.capHours !== null && p.capHours !== '') {
+      capResult = capSetHours(p.capHours);
+      if (!capResult.ok) return Object.assign({ ok: false, why: capResult.why }, bgState());
+    }
+    return Object.assign({ ok: true, loginItemApplied: applied }, bgState(), capResult ? { capSet: true } : {});
   });
   ipcMain.handle('marsad:start', function () { return marsad ? marsad.start() : marsadOff; });
   ipcMain.handle('marsad:stop', function () { return marsad ? marsad.stop() : marsadOff; });
