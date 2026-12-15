@@ -66,6 +66,8 @@ function resolve(opts) {
   const ffmpeg = find('ffmpeg', { env: { FFMPEG: env.MARSAD_FFMPEG, PATH: env.PATH }, dirs: dirs });
   const ffprobe = find('ffprobe', { env: { FFPROBE: env.MARSAD_FFPROBE, PATH: env.PATH }, dirs: dirs });
   const tesseract = find('tesseract', { env: { TESSERACT: env.MARSAD_TESSERACT, PATH: env.PATH }, dirs: dirs });
+  /* pdftotext من poppler: قراءة الكتب. مابيوقفش الفيديو لو مش موجود — بيوقف الكتب بس. */
+  const pdftotext = find('pdftotext', { env: { PDFTOTEXT: env.MARSAD_PDFTOTEXT, PATH: env.PATH }, dirs: dirs });
 
   /* whisper: متغيّر، أو الملف اللي الباكدج بيشيله أصلاً */
   const wExe = exe('whisper-cli');
@@ -121,8 +123,12 @@ function resolve(opts) {
     const cand = path.join(path.dirname(tesseract.path), 'tessdata');
     try { if (fs.statSync(cand).isDirectory()) tesseractData = cand; } catch (e) {}
   }
+  /* pdftotext اختياري للفيديو: غيابه بيوقف كتب PDF بس، ومابيتحطش قبل yt-dlp عشان ترتيب الرسائل يفضل زي ما هو */
+  if (!pdftotext.path) optionalMissing.push({ tool: 'pdftotext', optional: true, why: 'مفيش pdftotext (poppler) — من غيره مفيش قراءة كتب PDF. الكتب بصيغة EPUB مابتتأثرش.', tried: pdftotext.tried, fix: 'لازم يتشحن جوّه البرنامج في vendor/poppler' });
+
   return {
     ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, tesseract: tesseract.path, tesseractData: tesseractData,
+    pdftotext: pdftotext.path,
     whisper: whisper, whisperModel: model,
     ytdlp: ytdlp.path,
     missing: missing,
@@ -136,6 +142,7 @@ function resolve(opts) {
 function envFor(bins) {
   const env = {};
   if (bins.ffmpeg) env.MARSAD_FFMPEG = bins.ffmpeg;
+  if (bins.pdftotext) env.MARSAD_PDFTOTEXT = bins.pdftotext;
   if (bins.ffprobe) env.MARSAD_FFPROBE = bins.ffprobe;
   if (bins.tesseract) env.MARSAD_TESSERACT = bins.tesseract;
   if (bins.tesseractData) env.TESSDATA_PREFIX = bins.tesseractData;
