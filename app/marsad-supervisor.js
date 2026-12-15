@@ -19,6 +19,18 @@ function createSupervisor(opts) {
      من غير ده كان التفريغ بيسكت لأنه مش لاقي المحرك. */
   let bins = binsMod.resolve({ appDir: opts.appDir, userDir: userDir, env: process.env, whisperModel: opts.whisperModel });
 
+  /* القيمة بتتقرا وقت التشغيل، مش وقت الإنشاء: زرار «شغّل» وإعادة التشغيل بعد الوقوع
+     كانوا بياخدوا قيمة قديمة، فالمرصد يشتغل والسحب مقفول في الإعدادات. */
+  function fetchOn() {
+    try {
+      if (typeof opts.fetchEnabled === 'function') return opts.fetchEnabled() !== false;
+      return opts.fetchEnabled !== false;
+    } catch (e) { return true; }
+  }
+  function workerEnv(binEnv) {
+    return Object.assign({}, process.env, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchOn() ? '1' : '0' });
+  }
+
   let child = null;
   let state = 'stopped';
   let restarts = 0;
@@ -145,7 +157,7 @@ function createSupervisor(opts) {
       child = spawn(process.execPath, [workerScript, role], {
         cwd: path.dirname(workerScript),
         windowsHide: true,
-        env: Object.assign({}, process.env, binEnv, { ELECTRON_RUN_AS_NODE: '1' })
+        env: workerEnv(binEnv)
       });
       startedAt = new Date().toISOString();
       state = 'running';
@@ -195,7 +207,7 @@ function createSupervisor(opts) {
       heartbeat: hb,
       dataRoot: dataRoot,
       tools: {
-        ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe, tesseract: bins.tesseract,
+        ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe, tesseract: bins.tesseract, pdftotext: bins.pdftotext,
         whisper: bins.whisper, whisperModel: bins.whisperModel,
         ytdlp: bins.ytdlp,
         missing: bins.missing, optionalMissing: bins.optionalMissing || [], canRun: bins.canRun,
@@ -208,4 +220,4 @@ function createSupervisor(opts) {
   return { start, stop, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
 }
 
-module.exports = { createSupervisor };
+module.exports = { createSupervisor, workerEnvFor: function (base, binEnv, fetchEnabled) { return Object.assign({}, base, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchEnabled === false ? '0' : '1' }); } };

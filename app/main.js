@@ -125,6 +125,15 @@ function settings() {
   if (!s.model || !MODELS[s.model]) s.model = 'medium';
   /* التعديل مقفول افتراضياً: أي تنصيب جديد مايقدرش يغيّر أي ملف قبل ما محمد يفتحه بنفسه */
   if (s.modsEnabled !== true) s.modsEnabled = false;
+  /* بوابة المراجعة: محمد قال بالحرف إنه مش عايز يوافق على كل بند — مادة مرصد بتدخل
+     التشخيص على طول بمصدرها، والقرار في شاشة المراجعة بيمنع بس (الرفض بيشيل، القبول مابيزودش).
+     البوابة إعداد، ومفتوحة افتراضياً؛ اللي بيقفلها هو الإعداد مش الكود. */
+  if (s.marsadReviewGate !== true) s.marsadReviewGate = false;
+  /* البحث المدفوع (Brave API) مقفول افتراضياً: مفيش فلوس بتتصرف في السكات. */
+  if (s.marsadPaidSearch !== true) s.marsadPaidSearch = false;
+  /* السحب الذاتي من النت: مفتوح افتراضياً (ده اللي محمد طلبه)، واللي بيقفله هو الإعداد ده.
+     وهو مقفول: مفيش خلاصات، مفيش اكتشاف، مفيش دورات جمع، ومافيش إعادة بذر للمصادر. */
+  if (s.marsadFetch !== false) s.marsadFetch = true;
   return s;
 }
 
@@ -1713,7 +1722,8 @@ if (!gotLock) {
       if (chosen && MODELS[chosen]) marsadModel = modelPath(chosen);
       if (!marsadModel || !fs.existsSync(marsadModel)) marsadModel = firstModelOnDisk() || '';
     } catch (e) { marsadModel = ''; }
-    marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log, whisperModel: marsadModel || undefined });
+    marsad = require('./marsad-supervisor').createSupervisor({ app: app, userDir: USER_DIR, appDir: __dirname, log: log, whisperModel: marsadModel || undefined,
+      fetchEnabled: function () { return settings().marsadFetch !== false; } });
   } catch (e) {
     log('marsad disabled: ' + String(e && e.message || e));
     marsad = null;
@@ -1751,12 +1761,167 @@ if (!gotLock) {
     return { ok: true, id: job.id, source: p };
   });
 
+  /* الرابط الواحد بيتفرّع على أربع حالات: قناة يوتيوب، مكتبة كتب، كتاب واحد (PDF/EPUB)، أو فيديو.
+     كلهم بيدخلوا نفس الطابور — اللي بيختلف المسار اللي العامل بيمشيه. */
   ipcMain.handle('marsad:add-url', function (evt, url) {
     if (!marsadStore) return marsadNoStore;
     const u = String(url || '').trim();
     if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
-    const job = marsadStore.addJob({ source: '', kind: 'url', sourceUrl: u });
-    return { ok: true, id: job.id, sourceUrl: u };
+    let kind = 'url';
+    try {
+      const chMod = require('./marsad/channel');
+      const bkMod = require('./marsad/books');
+      if (chMod.isChannelUrl(u)) kind = 'channel';
+      else if (bkMod.isBookUrl(u)) kind = 'book';
+      else if (/(books?|library|library|كتب|مكتبة|ebooks?|catalogue|catalog)/i.test(u)) kind = 'catalogue';
+    } catch (e) { kind = 'url'; }
+    const job = marsadStore.addJob({ source: '', kind: kind, sourceUrl: u });
+    log('marsad: job queued ' + job.id + ' (' + kind + ') from ' + u);
+    return { ok: true, id: job.id, kind: kind, sourceUrl: u };
+  });
+
+  /* مكتبة كتب صريحة: نفس المسار، بس الواجهة تقدر تناديها بالاسم لو حبّت */
+  ipcMain.handle('marsad:add-catalogue', function (evt, url) {
+    if (!marsadStore) return marsadNoStore;
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
+    const job = marsadStore.addJob({ source: '', kind: 'catalogue', sourceUrl: u });
+    return { ok: true, id: job.id, kind: 'catalogue', sourceUrl: u };
+  });
+
+  /* ---------- مادة مرصد اللي تدخل التشخيص ----------
+     نفس المصدر اللي شاشة المراجعة بتقرا منه، وكل بند بمرجعه: رابط + دقيقة أو صفحة.
+     البوابة إعداد (مفتوحة افتراضياً)، والرفض الصريح بيتحترم في الحالتين. */
+  function evidenceDoc() {
+    const { createEvidence } = require('./marsad/evidence');
+    const ev = createEvidence({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), reviewGate: settings().marsadReviewGate === true });
+    return ev;
+  }
+  ipcMain.handle('marsad:evidence', function () {
+    try {
+      const ev = evidenceDoc();
+      const items = ev.items();
+      return { ok: true, gate: ev.reviewGate ? 'closed' : 'open', count: items.length, items: items };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  /* مفتاح السحب الذاتي: بيتحفظ في الإعدادات، والعامل بيتعاد تشغيله عشان يقراه من بيئته */
+  ipcMain.handle('marsad:fetch', function (evt, on) {
+    const st = settings();
+    if (on === undefined) return { ok: true, fetch: st.marsadFetch !== false };
+    st.marsadFetch = on === true;
+    writeJson(SETTINGS_FILE, st);
+    try { if (marsad) { marsad.stop(); setTimeout(function () { try { if (marsad && settings().marsadFetch !== false) marsad.start(); } catch (e) {} }, 600); } } catch (e) {}
+    return { ok: true, fetch: st.marsadFetch };
+  });
+
+  /* البحث المدفوع (Brave): المفتاح بيتحفظ في الإعدادات، والحالة بتتعرض (مفيش مفتاح /
+     محفوظ ولسه ماتجربش / مجرّب وشغال / مجرّب ومرفوض). البحث المجاني بيفضل شغال في كل الحالات. */
+  ipcMain.handle('marsad:paid', async function (evt, arg) {
+    const st = settings();
+    const keyOf = function () { return String(st.marsadBraveKey || '').trim(); };
+    const view = function () {
+      return {
+        ok: true, enabled: st.marsadPaidSearch === true, hasKey: !!keyOf(),
+        lastTest: st.marsadBraveTest || null
+      };
+    };
+    if (arg === undefined) return view();
+    const a = arg || {};
+    if (typeof a.key === 'string') {
+      const k = a.key.trim();
+      if (k !== keyOf()) { st.marsadBraveKey = k; st.marsadBraveTest = null; writeJson(SETTINGS_FILE, st); }
+    }
+    if (a.test === true) {
+      if (!keyOf()) { st.marsadBraveTest = { at: new Date().toISOString(), ok: false, status: 0, why: 'مفيش مفتاح محفوظ' }; writeJson(SETTINGS_FILE, st); return Object.assign(view(), { tested: st.marsadBraveTest }); }
+      try {
+        const { createDiscover } = require('./marsad/discover');
+        const dis = createDiscover({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), paidEnabled: true, braveKey: keyOf() });
+        const t = await dis.braveTest(keyOf());
+        st.marsadBraveTest = { at: new Date().toISOString(), ok: t.ok === true, status: t.status || 0, why: t.why || '' };
+        writeJson(SETTINGS_FILE, st);
+        log('marsad paid test: ' + JSON.stringify({ ok: st.marsadBraveTest.ok, status: st.marsadBraveTest.status }));
+      } catch (e) {
+        st.marsadBraveTest = { at: new Date().toISOString(), ok: false, status: 0, why: String(e && e.message || e) };
+        writeJson(SETTINGS_FILE, st);
+      }
+      return Object.assign(view(), { tested: st.marsadBraveTest });
+    }
+    if (a.enabled !== undefined) {
+      st.marsadPaidSearch = a.enabled === true && !!keyOf();
+      writeJson(SETTINGS_FILE, st);
+      return Object.assign(view(), { why: st.marsadPaidSearch ? '' : 'المدفوع بيحتاج مفتاح محفوظ الأول' });
+    }
+    return view();
+  });
+
+  ipcMain.handle('marsad:gate', function (evt, on) {
+    const st = settings();
+    if (on === undefined) return { ok: true, reviewGate: st.marsadReviewGate === true };
+    st.marsadReviewGate = on === true;
+    writeJson(SETTINGS_FILE, st);
+    return { ok: true, reviewGate: st.marsadReviewGate };
+  });
+
+  /* القنوات والمكتبات: حالة الشغل — خلص إيه ومستني إيه */
+  ipcMain.handle('marsad:channels', function () {
+    try {
+      const { createChannels } = require('./marsad/channel');
+      const ch = createChannels({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), log: function () {} });
+      return { ok: true, channels: ch.status() };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  /* تشغيل قناة موقوفة تاني: الوقفة بتحصل لوحدها بعد ٣ محاولات فاشلة ورا بعض */
+  ipcMain.handle('marsad:resume-channel', function (evt, url) {
+    try {
+      const { createChannels } = require('./marsad/channel');
+      const ch = createChannels({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), log: function () {} });
+      const r = ch.resume(String(url || ''));
+      return r ? { ok: true, channel: r } : { ok: false, why: 'القناة مش موجودة' };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:books', function () {
+    try {
+      const { createBooks } = require('./marsad/books');
+      const bk = createBooks({ root: path.join(USER_DIR, 'marsad-data', 'rakza'), log: function () {} });
+      return { ok: true, catalogues: bk.status() };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
+  /* البحث الذاتي: مرصد بيحكم إنه محتاج مادة أكتر، بيدوّر بنفسه، وبيسجّل كل مصدر اختاره وسببه.
+     القراءة بس. المدفوع مقفول إلا لو الإعداد فتحه والمفتاح موجود. */
+  ipcMain.handle('marsad:discover', async function (evt, topic) {
+    if (settings().marsadFetch === false) return { ok: false, why: 'السحب من النت مقفول من الإعدادات — مفيش بحث ولا جمع' };
+    try {
+      const { createDiscover } = require('./marsad/discover');
+      const { createBrowser } = require('./marsad/browser');
+      const st = settings();
+      const root = path.join(USER_DIR, 'marsad-data', 'rakza');
+      const ev = evidenceDoc();
+      const items = ev.items();
+      const br = createBrowser({ log: function () {} });
+      const dis = createDiscover({
+        root: root, log: function (o) { log('discover: ' + JSON.stringify(o)); },
+        paidEnabled: st.marsadPaidSearch === true, braveKey: String(st.marsadBraveKey || ''),
+        browser: br
+      });
+      const res = await dis.cycle({ topic: String(topic || '').trim(), items: items });
+      return { ok: true, result: res };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:discovery', function () {
+    try {
+      const { createDiscover } = require('./marsad/discover');
+      const dis = createDiscover({ root: path.join(USER_DIR, 'marsad-data', 'rakza') });
+      return { ok: true, runs: dis.history().slice(-20) };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:browser', async function () {
+    try {
+      const { createBrowser } = require('./marsad/browser');
+      const br = createBrowser({ log: function () {} });
+      const a = await br.available();
+      return { ok: true, available: !!a.ok, why: a.why || '', browser: a.browser || '', port: br.port };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
   ipcMain.handle('marsad:queue', function () {
