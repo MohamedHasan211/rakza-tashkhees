@@ -66,6 +66,35 @@ function copyLocalBook(root, filePath, category) {
 /* رابط صفحة فيديو/كتاب واحد مش كتالوج */
 function looksSingleBook(url) { return isBookUrl(url); }
 
+/* رد الموقع بكلام: 513 و403 و429 مش «الموقع رجّع رقم»، دي حماية/رفض وليها معنى
+   للمستخدم — ولو مكتبة بترفضنا، لازم تتقال كده بدل ما البحث «ينجح» بصفر كتب. */
+function statusWhy(code) {
+  const c = Number(code) || 0;
+  if (c === 401 || c === 403) return 'الموقع رفض الوصول (' + c + ')';
+  if (c === 429) return 'الموقع بيحدّ عدد الطلبات (429)';
+  if (c === 404) return 'الصفحة مش موجودة (404)';
+  if (c >= 500) return 'الموقع رفض الطلب (' + c + ') — غالبًا حماية من البوتات أو الموقع واقع';
+  return 'الموقع رجّع ' + c;
+}
+
+/* نتيجة محاولة قراءة مكتبة: «مفيش كتب في الصفحة» و«الموقع رفضنا» مش نفس الحاجة.
+   الأولى تنجح بصفر، والتانية تفشل وتقول السبب — قبل كده الاتنين كانوا «خلص». */
+function catalogueOutcome(found) {
+  const f = found || {};
+  const list = Array.isArray(f.books) ? f.books : [];
+  const blocked = Array.isArray(f.blocked) ? f.blocked : [];
+  if (list.length) {
+    return { ok: true, state: 'done', count: list.length, note: 'اتلاقى ' + list.length + ' كتاب في المكتبة، وبيدخلوا الطابور واحد ورا التاني' };
+  }
+  const main = blocked.filter(function (b) { return b && b.url === f.url; })[0];
+  if (main) {
+    const why = String(main.why || 'الموقع رفض الطلب');
+    return { ok: false, state: 'failed', stage: 'discover', count: 0, reason: 'المكتبة مش متاحة: ' + why + '. مفيش كتب اتلاقت، والمصدر رفض الطلب — مش إن الصفحة فاضية.', note: 'المكتبة مش متاحة: ' + why };
+  }
+  const sub = blocked.length ? (' (' + blocked.length + ' صفحة جواها اترفضت: ' + String(blocked[0].why || '') + ')') : '';
+  return { ok: true, state: 'done', count: 0, note: 'الصفحة اتفتحت ومفيش كتب (PDF أو EPUB) فيها' + sub };
+}
+
 function createBooks(opts) {
   opts = opts || {};
   const root = opts.root;
@@ -173,7 +202,7 @@ function createBooks(opts) {
     catch (e) { return { url: url, books: [], visited: [], blocked: [{ url: url, why: 'فشل الطلب: ' + arabicWhy(e) }], found: 0 }; }
     const wall = loginWall(res);
     if (wall) return { url: url, books: [], visited: [], blocked: [{ url: url, why: wall }], found: 0 };
-    if (res.status < 200 || res.status >= 300) return { url: url, books: [], visited: [], blocked: [{ url: url, why: 'الموقع رجّع ' + res.status }], found: 0 };
+    if (res.status < 200 || res.status >= 300) return { url: url, books: [], visited: [], blocked: [{ url: url, why: statusWhy(res.status) }], found: 0 };
 
     const html = res.body.toString('utf8');
     const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -196,7 +225,7 @@ function createBooks(opts) {
       catch (e) { blocked.push({ url: u, why: 'فشل الطلب: ' + arabicWhy(e) }); continue; }
       const w2 = loginWall(r2);
       if (w2) { blocked.push({ url: u, why: w2 }); continue; }
-      if (r2.status < 200 || r2.status >= 300) { blocked.push({ url: u, why: 'الموقع رجّع ' + r2.status }); continue; }
+      if (r2.status < 200 || r2.status >= 300) { blocked.push({ url: u, why: statusWhy(r2.status) }); continue; }
       bookLinks(r2.body.toString('utf8'), r2.finalUrl).forEach(function (b) {
         if (books.length >= maxBooks || seen[b.url]) return;
         seen[b.url] = 1;
@@ -393,4 +422,4 @@ function createBooks(opts) {
   };
 }
 
-module.exports = { createBooks: createBooks, isBookUrl: isBookUrl, formatOf: formatOf, looksSingleBook: looksSingleBook, BOOK_EXT: BOOK_EXT, UNCATEGORIZED: UNCATEGORIZED, scanBookFolder: scanBookFolder, copyLocalBook: copyLocalBook };
+module.exports = { createBooks: createBooks, isBookUrl: isBookUrl, formatOf: formatOf, looksSingleBook: looksSingleBook, BOOK_EXT: BOOK_EXT, UNCATEGORIZED: UNCATEGORIZED, scanBookFolder: scanBookFolder, copyLocalBook: copyLocalBook, statusWhy: statusWhy, catalogueOutcome: catalogueOutcome };
