@@ -68,6 +68,70 @@ function poisonDir() {
   ok(err2 && err2.code === 'EWRITE' && err2.cause_code, 'نفس الحكاية في مسار التحديث (طلع ' + (err2 && err2.code) + '/' + (err2 && err2.cause_code) + ')');
 }
 
+/* ---------- ٢-ب) فتح القفل نفسه: EPERM مؤقت على الفتح ---------- */
+/* اللي حصل على الرانر: `open 'queue.json.lock' wx` رجع EPERM لأن Defender كان
+   فاتح الملف في اللحظة دي، والفتح ماكانش بيعيد المحاولة أصلاً — فميزانية الـrename
+   عمرها ما اشتغلت. القفل هو أكتر ملف بيتعمل ويتشال، فهو أول اللي الفاحص بيلمسه. */
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-lock-'));
+  const file = path.join(dir, 'queue.json');
+  const lock = file + '.lock';
+  const realOpen = fs.openSync;
+  let opens = 0;
+  fs.openSync = function (p, flags) {
+    if (String(p) === lock && flags === 'wx') {
+      opens++;
+      if (opens <= 2) { const e = new Error("EPERM: operation not permitted, open '" + p + "'"); e.code = 'EPERM'; throw e; }
+    }
+    return realOpen.apply(fs, arguments);
+  };
+  let threw = null;
+  try { atomic.writeJson(file, { jobs: [] }); } catch (e) { threw = e; }
+  fs.openSync = realOpen;
+  ok(!threw, 'EPERM مرتين على فتح القفل لازم يتعدى — الكتابة كانت هتفشل على ويندوز (طلع: ' + (threw && threw.message) + ')');
+  ok(opens >= 3, 'الفتح لازم يتعاد بعد الفشلين (طلع ' + opens + ' محاولة)');
+  /* لو الكتابة فشلت، مفيش ملف نقراه — بنقول الفشل بدل ما الاختبار يقع بستاكtrace */
+  if (!threw) {
+    ok(JSON.parse(fs.readFileSync(file, 'utf8')).jobs.length === 0, 'الكتابة اللي نجحت بعد المحاولات لازم تكون وصلت فعلاً');
+    ok(fs.readdirSync(dir).filter(function (f) { return /\.tmp$/.test(f); }).length === 0, 'ملف مؤقت اتساب بعد إعادة محاولة الفتح');
+    ok(!fs.existsSync(lock), 'قفل اتساب بعد إعادة محاولة الفتح');
+  } else {
+    ok(false, 'الكتابة ماحصلتش خالص فمفيش ملفات تتفحص — الفتح مابيعيدش المحاولة');
+  }
+}
+{
+  /* فشل دائم: لازم يقول الكود والملف والمحاولات، وميسيبش قفل ولا tmp */
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-lock2-'));
+  const file = path.join(dir, 'queue.json');
+  const lock = file + '.lock';
+  const realOpen = fs.openSync;
+  fs.openSync = function (p, flags) {
+    if (String(p) === lock) { const e = new Error("EPERM: operation not permitted, open '" + p + "'"); e.code = 'EPERM'; throw e; }
+    return realOpen.apply(fs, arguments);
+  };
+  let err = null;
+  try { atomic.writeJson(file, { jobs: [] }); } catch (e) { err = e; }
+  fs.openSync = realOpen;
+  ok(!!err, 'قفل مابيتفتحش خالص لازم يفشل، مش ينجح بالسكوت');
+  ok(err && err.code === 'EPERM', 'الكود الأصلي (EPERM) لازم يوصل (طلع ' + (err && err.code) + ')');
+  ok(err && Number(err.attempts) === atomic.RENAME_TRIES, 'الخطأ لازم يقول بعد كام محاولة (طلع ' + (err && err.attempts) + ')');
+  ok(err && String(err.file || '').indexOf('.lock') >= 0, 'الخطأ لازم يقول إن الفشل في القفل نفسه (طلع ' + (err && err.file) + ')');
+  ok(!fs.existsSync(lock), 'قفل اتعمل بالغلط اتساب');
+}
+{
+  /* EEXIST مش بتتعاد: دي معناها حد تاني ماسك القفل، والاستنى بيحصل فوق */
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-lock3-'));
+  const lock = path.join(dir, 'x.json.lock');
+  const realOpen = fs.openSync;
+  let calls = 0;
+  fs.openSync = function () { calls++; const e = new Error('EEXIST: file already exists'); e.code = 'EEXIST'; throw e; };
+  let err = null;
+  try { atomic.openLockSync(lock); } catch (e) { err = e; }
+  fs.openSync = realOpen;
+  ok(err && err.code === 'EEXIST', 'EEXIST لازم تطلع زي ما هي (طلع ' + (err && err.code) + ')');
+  ok(calls === 1, 'EEXIST ممنوع تتعاد عليها — ده قفل حد تاني مش فشل مؤقت (طلع ' + calls + ' محاولة)');
+}
+
 /* ---------- ٣) العامل بيفضل عايش لما كل كتابة تفشل ---------- */
 (async function () {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-worker-'));
