@@ -65,10 +65,6 @@ jobs:
         env:
           RAKZA_ROOT: ${{ github.workspace }}
           RAKZA_UI_DIR: app/ui
-          # اختبار التزامن بيشغّل عمليات كتير في نفس اللحظة؛ على رَنر ويندوز (٢ كور) الحجم الافتراضي
-          # بيخلي النافذة واسعة والاختبار يتلوّن. بنصغّره هنا من غير ما نلمس مسار الكود نفسه.
-          MARSAD_RACE_JOBS: '80'
-          MARSAD_RACE_ROUNDS: '2'
         run: |
           node build/assemble-ui.js
           node build/assemble-ui.js --check
@@ -513,16 +509,3 @@ jobs:
           if (-not $proc) { throw 'The installed app is not running after the installer launched it' }
           Write-Host "Installer OK: the app installed from the local zip and is running (pid $($proc.Id))."
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-
-      - name: Diagnose write-race on Windows
-        if: always()
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          for ($i = 1; $i -le 4; $i++) {
-            Write-Host "=== standalone attempt $i"
-            node app/test/marsad-write-race.test.js 2>&1 | Select-Object -Last 10
-          }
-          Write-Host '=== suite output: write-race and FAIL lines'
-          node app/test/run.js *> suite.log
-          Select-String -Path suite.log -Pattern 'write-race|^FAIL:' -Context 0,4 | Select-Object -First 80

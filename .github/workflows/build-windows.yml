@@ -84,10 +84,6 @@ jobs:
         env:
           RAKZA_ROOT: ${{ github.workspace }}
           RAKZA_UI_DIR: app/ui
-          # اختبار التزامن بيشغّل عمليات كتير في نفس اللحظة؛ على رَنر ويندوز (٢ كور) الحجم الافتراضي
-          # بيخلي النافذة واسعة والاختبار يتلوّن. بنصغّره هنا من غير ما نلمس مسار الكود نفسه.
-          MARSAD_RACE_JOBS: '80'
-          MARSAD_RACE_ROUNDS: '2'
         run: |
           node build/assemble-ui.js
           node build/assemble-ui.js --check
