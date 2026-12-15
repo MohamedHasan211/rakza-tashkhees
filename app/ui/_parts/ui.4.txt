@@ -1981,9 +1981,15 @@
     try {
       var ust = await api.update.status();
       if (ust && ust.status) updateState.last = ust.detail || { result: ust.status };
+      /* ملف التقدّم: لو المساعد كتب خطوة وماكتبش نتيجة، يبقى التحديث إما شغال
+         دلوقتي أو وقف في النص. الشاشة بتقول الخطوة والوقت في الحالتين. */
+      if (ust && ust.progress) {
+        updateState.progress = ust.progress;
+        if (!ust.progress.result) updProgPoll();
+      }
       if (ust && ust.status === 'rollback') toast('التحديث الأخير مرجعش صح، فرجّعنا النسخة اللي قبله والبرنامج شغال زي ما كان.');
       else if (ust && ust.status === 'ok') toast('اتحدّث البرنامج لآخر نسخة.');
-      else if (ust && ust.status === 'fail') toast('التحديث ماحصلش والنسخة اللي عندك زي ما هي — ' + updWhy(ust.detail) + '.');
+      else if (ust && ust.status === 'fail') toast('التحديث ماحصلش والنسخة اللي عندك زي ما هي — ' + updWhy(ust.detail) + '.' + (ust.progress && ust.progress.step ? ' وقف عند خطوة: ' + (ust.progress.label || ust.progress.step) + '.' : ''));
     } catch (e) {}
     hvPushConfig();
     render();
