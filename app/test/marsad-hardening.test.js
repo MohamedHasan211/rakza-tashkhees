@@ -63,7 +63,10 @@ const res = require(path.join(PATHS.marsadDir, 'resources.js'));
   ok(sup.workerEnvFor({}, {}, true).MARSAD_FETCH === '1', 'المفتاح المفتوح مابيوصلش للعامل');
   const src = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
   ok(/function fetchOn\(\)/.test(src) && /typeof opts\.fetchEnabled === 'function'/.test(src), 'المشرف مابيقراش الإعداد وقت التشغيل');
-  ok(/env: workerEnv\(binEnv\)/.test(src), 'البيئة مش بتتحسب عند كل تشغيل');
+  /* البيئة لازم تتقرا جوه start() نفسها — مش مرة واحدة وقت إنشاء المشرف،
+     وإلا «شغّل» بعد ما السحب يتقفل بيفضل شغال بالسحب مفتوح. */
+  const startBody = src.slice(src.indexOf('function start()'), src.indexOf('function stop()'));
+  ok(/workerEnv\(binEnv\)/.test(startBody), 'البيئة مش بتتحسب عند كل تشغيل (لازم تكون جوه start)');
   const main = fs.readFileSync(PATHS.mainFile, 'utf8');
   ok(/fetchEnabled: function \(\) \{ return settings\(\)\.marsadFetch !== false; \}/.test(main), 'main مابيبعتش دالة للسحب');
   ok(/ipcMain\.handle\('marsad:start'/.test(main), 'زرار التشغيل مش موجود');

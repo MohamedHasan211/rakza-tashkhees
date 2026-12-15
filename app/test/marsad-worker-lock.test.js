@@ -120,7 +120,15 @@ function deadPid() {
     ok(before.attached !== true, 'قفل صاحبه مات مايتحسبش اتصال (طلعت ' + before.attached + ')');
     const st2 = sup2.start();
     ok(st2.attached !== true, 'قفل صاحبه مات: لازم يشغّل عامل جديد مش يتصل بواحد ميت');
-    ok(st2.pid && st2.pid !== process.pid, 'العامل الجديد له PID مختلف (طلع ' + st2.pid + ')');
+    /* العامل الجديد عملية مستقلة، فالقفل بيظهر بعد لحظة. بنستنى القفل بدل ما
+       نفترض إن الـPID جاهز في نفس اللحظة. */
+    const until2 = Date.now() + 20000;
+    while (Date.now() < until2 && !WL.running(dataRoot).running) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    const fresh = WL.readLock(dataRoot);
+    ok(fresh && fresh.pid && fresh.pid !== process.pid, 'العامل الجديد أخد القفل بـPID مختلف (طلع ' + (fresh && fresh.pid) + ')');
+    ok(sup2.status().pid === (fresh && fresh.pid), 'الحالة بتعرض PID العامل من القفل (طلعت ' + sup2.status().pid + ')');
     sup2.stop();
   }
 
