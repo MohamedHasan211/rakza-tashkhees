@@ -235,12 +235,19 @@ function createChannels(opts) {
               /* فشل متتالي = مشكلة قناة/شبكة، مش فيديو ورا فيديو. بعد ٣ بنوقف القناة
                  بدل ما نكمل على نفس الطرف اللي رفضنا. */
               c.streak = (c.streak || 0) + 1;
+              if (c.streak >= 3 && c.paused === true) {
+                /* القناة موقوفة أصلاً وشغلانة كانت في الطريق فشلت: العدد في الرسالة بيتحدّث
+                   عشان مايبقاش فيه رقم في الشاشة أقل من اللي حصل فعلاً */
+                c.pauseWhy = c.pauseWhy.replace(/بعد \d+ محاولات/, 'بعد ' + c.streak + ' محاولات')
+                  .replace(/آخر \d+ محاولات/, 'آخر ' + c.streak + ' محاولات');
+              }
               if (c.streak >= 3 && c.paused !== true) {
                 c.paused = true;
                 c.pausedAt = nowIso();
+                /* العدد في الرسالة هو عدد المحاولات اللي فشلت فعلاً (مش ٣ ثابتة) */
                 c.pauseWhy = v.kind === 'refused'
-                  ? 'يوتيوب رفض التنزيل من الشبكة دي — وقفت القناة بعد ' + c.streak + ' محاولات. جرّب تشغيلها تاني بعد شوية أو من شبكة تانية.'
-                  : 'آخر ' + c.streak + ' فيديوهات فشلت ورا بعض — وقفت القناة. شوف سبب الفشل، وبعدين شغّلها تاني.';
+                  ? 'يوتيوب رفض التنزيل من الشبكة دي — وقفت القناة بعد ' + c.streak + ' محاولات فاشلة ورا بعض. جرّب تشغيلها تاني بعد شوية أو من شبكة تانية.'
+                  : 'آخر ' + c.streak + ' محاولات فشلت ورا بعض — وقفت القناة. شوف سبب الفشل، وبعدين شغّلها تاني.';
               }
             }
           }
@@ -261,7 +268,19 @@ function createChannels(opts) {
       c.streak = 0;
       c.resumedAt = nowIso();
       c.pauseWhy = '';
-      return { url: c.url, paused: false };
+      /* الفيديوهات اللي فشلت لأن يوتيوب رفض الشبكة مابتتفشلش على merits: بترجع «مستنية».
+         اللي فشل لسبب في الفيديو نفسه بيفضل فاشل بسببه. */
+      let back = 0;
+      (c.videos || []).forEach(function (v) {
+        if (v.state !== 'failed' || v.kind !== 'refused') return;
+        v.state = 'waiting';
+        v.reason = '';
+        v.kind = '';
+        v.jobId = null;
+        v.retriedAt = nowIso();
+        back++;
+      });
+      return { url: c.url, paused: false, requeued: back };
     });
   }
 
