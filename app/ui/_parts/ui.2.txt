@@ -279,8 +279,9 @@
       byDim.forEach(function (d) { o[d.dim] = d.pct; });
       return o;
     }
+    /* القياس المحفوظ على العميل بيدخل النواة الحسابية من هنا — مفيش مدخل تاني لعدد الجلسات */
     return { pricePerSession: state.planPrice || null, follow: followInputs(rec), testPct: testPctOf(rec),
-      baselinePct: mapOf(base), retestPct: mapOf(last) };
+      baselinePct: mapOf(base), retestPct: mapOf(last), capability: rec.capability || null };
   }
 
   /* ---------------- التحليلات التلاتة ----------------
@@ -963,6 +964,8 @@
         ]));
       });
       ccard.appendChild(totRow);
+      /* الحكم على الفرق من النواة: الفرق الخام مش حكم، وجزء منه ضجيج القياس */
+      ccard.appendChild(el('p', { class: 'hint', text: cmp.verdict }));
       /* كل محور: شريطين على نفس المقياس (٠–١٠٠٪)، كل واحد جنبه قيمته باسمها */
       cmp.byDim.forEach(function (d) {
         var row = el('div', { class: 'ba-row' });
@@ -1017,6 +1020,145 @@
     return { text: 'مفيش إشارة', cls: 'sev-0' };
   }
 
+  /* ---------------- قياس القدرات: مدخلات النواة الحسابية ----------------
+     النواة بتحسب من ٦ قدرات × ٥ مؤشرات. الشاشة دي هي المكان الوحيد اللي بيتكتب فيه القياس،
+     وكل رقم فيها (الدرجة، الهدف، الفجوة، الجلسات، السعر، خطأ القياس) جاي من RakzaCapability
+     اللي بينده RakzaCore. الشاشة مابتحسبش أي رقم بنفسها. */
+  function capabilityCard(rec) {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' });
+    card.appendChild(el('h2', { text: 'قياس القدرات' }));
+    if (!window.RakzaCore || !window.RakzaCapability) {
+      card.appendChild(el('p', { class: 'hint', text: 'النواة الحسابية (app/ui/core.js) مش محمّلة، فمفيش حساب. مفيش رقم بديل.' }));
+      return card;
+    }
+    var CAP = window.RakzaCapability;
+    var CORE = window.RakzaCore;
+    function draft() {
+      rec.capability = rec.capability || CAP.empty();
+      if (!rec.capability.points) rec.capability.points = {};
+      if (!rec.capability.p || typeof rec.capability.p !== 'object') rec.capability.p = {};
+      if (!rec.capability.price || typeof rec.capability.price !== 'object') rec.capability.price = {};
+      return rec.capability;
+    }
+    var cur = rec.capability || CAP.empty();
+
+    /* المدخلات اللي بتتغيّر مع الفورم: مدة الجلسة والساعات الأسبوعية */
+    function capCtx() {
+      var ctx = window.RakzaTraining ? RakzaTraining.readContext(rec.answers || {}, planOpts(rec)) : {};
+      return { sessionMinutes: ctx.sessionMinutes, weeklyHours: ctx.hoursWeek };
+    }
+
+    card.appendChild(el('p', { class: 'hint', text: 'كل مؤشر بيتقاس على شغله الحقيقي: ٢ كامل، ١ ناقص، ٠ مش موجود، و«مش متقاس» معناها محدش شاف دليل — مش صفر. القدرة مش بتاخد درجة لو أقل من ٣ مؤشرات مقاسة. وحكم أنجوف جنب كل مؤشر: نسبة اللي واصلين لمستوى الهدف.' }));
+
+    var sum = el('div', { class: 'cap-sum' });
+
+    function refresh() {
+      while (sum.firstChild) sum.removeChild(sum.firstChild);
+      var res = CAP.compute(rec.capability, capCtx());
+      var t = el('div', { class: 'rule-verdict' });
+      t.appendChild(el('div', { class: 'rv-head' }, [
+        el('span', { class: 'rv-dim', text: 'الناتج' }),
+        el('span', { class: 'rv-signal', text: res.totalSessions === null ? 'مش محسوب' : (RakzaTraining.sessTxt(res.totalSessions) + ' × ' + RakzaTraining.arN(res.settings.sessionMinutes) + ' دقيقة') })
+      ]));
+      res.rows.forEach(function (r) {
+        t.appendChild(el('div', { class: 'rv-ev' }, [
+          el('span', { class: 'rv-q', text: r.name }),
+          el('span', { class: 'rv-a', text: r.score === null
+            ? ('مش متقاس (' + ar(r.measured) + ' مؤشر مقاس)')
+            : ('درجة ' + ar(r.score) + ' · هدف ' + ar(r.target) + ' · فجوة ' + ar(r.gap) + ' · ' + (r.sessions === null ? 'مش محسوب' : RakzaTraining.sessTxt(r.sessions))) })
+        ]));
+      });
+      if (res.totalSessions === null) {
+        t.appendChild(el('p', { class: 'hint', text: 'العدد مش محسوب: ' + CAP.why(res.reason) }));
+      } else {
+        t.appendChild(el('p', { class: 'hint', text: 'المجموع: ' + RakzaTraining.sessTxt(res.totalSessions) + ' على ' + ar(res.units.length) + ' قدرات، وجلسة انتقال واحدة.' }));
+      }
+      sum.appendChild(t);
+
+      /* السعر: سعر ساعة المدرب مدخل، والباقي من النواة */
+      var pr = el('div', { class: 'cap-price' });
+      var hourly = el('input', {
+        type: 'number', min: '0', step: '25', class: 'cap-p',
+        value: (rec.capability && rec.capability.price && rec.capability.price.hourly) ? String(rec.capability.price.hourly) : '',
+        onchange: function () {
+          draft().price.hourly = hourly.value === '' ? null : Number(hourly.value);
+          save(); refresh();
+        }
+      });
+      pr.appendChild(el('span', { class: 'rv-q', text: 'سعر ساعة المدرب (جنيه)' }));
+      pr.appendChild(hourly);
+      pr.appendChild(el('span', { class: 'rv-a', text: res.price
+        ? ('سعر الجلسة ' + RakzaTraining.arN(res.price.unit) + ' جنيه · الإجمالي ' + RakzaTraining.arN(res.price.total) + ' جنيه')
+        : ('السعر مش محسوب: ' + CAP.why(res.priceReason)) }));
+      sum.appendChild(pr);
+
+      /* ثبات المقياس: SD و SEM وحد التغيّر — أو السبب إنه مش محسوب */
+      sum.appendChild(el('p', { class: 'hint', text: res.reliability && res.reliability.ok
+        ? ('ثبات المقياس: SD ' + RakzaTraining.arN(res.reliability.sd) + ' · SEM ' + RakzaTraining.arN(res.reliability.sem) + ' · فرق لازم يتعدى ' + RakzaTraining.arN(res.reliability.threshold) + ' نقطة عشان يبقى تغيير مش ضجيج.')
+        : ('ثبات المقياس مش محسوب: ' + CAP.why(res.reliability && res.reliability.reason)) }));
+
+      /* الثبات: لو محمد حط معامل ثبات صريح، بيتحسب. من غيره مفيش حد تغيّر. */
+      var rr = el('div', { class: 'cap-price' });
+      var rIn = el('input', {
+        type: 'number', min: '0', max: '100', step: '5', class: 'cap-p',
+        value: (rec.capability && rec.capability.settings && typeof rec.capability.settings.reliabilityR === 'number') ? String(Math.round(rec.capability.settings.reliabilityR * 100)) : '',
+        onchange: function () {
+          draft().settings = draft().settings || {};
+          draft().settings.reliabilityR = rIn.value === '' ? null : CAP.pOf(Number(rIn.value));
+          save(); refresh();
+        }
+      });
+      rr.appendChild(el('span', { class: 'rv-q', text: 'معامل الثبات (٪) — من تقييم مزدوج، أو حكم مكتوب لحد ما يتقاس' }));
+      rr.appendChild(rIn);
+      sum.appendChild(rr);
+    }
+
+    var body = el('div', { class: 'cap-body' });
+    CORE.CAPABILITIES.forEach(function (cap, ci) {
+      var inds = CORE.INDICATORS[cap.id] || [];
+      var block = el('div', { class: 'rule-verdict' });
+      block.appendChild(el('div', { class: 'rv-head' }, [
+        el('span', { class: 'rv-dim', text: ar(ci + 1) }),
+        el('span', { class: 'rv-signal', text: cap.name }),
+        el('span', { class: 'rv-src', text: cap.what })
+      ]));
+      inds.forEach(function (ind) {
+        var row = el('div', { class: 'cap-row' });
+        row.appendChild(el('div', { class: 'cap-text' }, [
+          el('div', { text: ind.text }),
+          el('div', { class: 'hint', text: 'قاعدة العدّ: ' + ind.rule })
+        ]));
+        var sel = el('select', { class: 'cap-sel', onchange: function () {
+          draft().points[ind.id] = sel.value === '' ? null : Number(sel.value);
+          save(); refresh();
+        } }, [
+          el('option', { value: '' }, ['مش متقاس']),
+          el('option', { value: '2' }, ['٢ — كامل']),
+          el('option', { value: '1' }, ['١ — ناقص']),
+          el('option', { value: '0' }, ['٠ — مش موجود'])
+        ]);
+        var pv = cur.points[ind.id];
+        sel.value = (pv === 2 || pv === 1 || pv === 0) ? String(pv) : '';
+        row.appendChild(sel);
+        var pIn = el('input', {
+          type: 'number', min: '0', max: '100', step: '5', class: 'cap-p',
+          value: (cur.p && cur.p[ind.id] !== undefined && cur.p[ind.id] !== null) ? String(Math.round(cur.p[ind.id] * 100)) : '',
+          onchange: function () {
+            draft().p[ind.id] = pIn.value === '' ? null : CAP.pOf(Number(pIn.value));
+            save(); refresh();
+          }
+        });
+        row.appendChild(pIn);
+        block.appendChild(row);
+      });
+      body.appendChild(block);
+    });
+    card.appendChild(body);
+    refresh();
+    card.appendChild(sum);
+    return card;
+  }
+
   function screenGaps() {
     var rec = current();
     var s = el('div', { class: 'screen' });
@@ -1033,6 +1175,10 @@
       el('p', { class: 'hint', text: 'كل محور في سطر: الشريط بيقيس خطورة الفجوة اللي القاعدة طلعتها (١ لـ ٣)، وجنبه الدليل اللي اتبنت عليه. المحور اللي مفيش عليه إجابات مش بيبان كأن فيه فجوة.' })
     ]));
     s.appendChild(head);
+
+    /* قياس القدرات: مدخلات النواة الحسابية اللي منها العدد والسعر.
+       الشاشة دي مش مربوطة بالتحليل: القياس بيتكتب من شغله الحقيقي، والتحليل حاجة تانية. */
+    s.appendChild(capabilityCard(rec));
 
     var R = analysisOf(rec);
     if (!R) {
@@ -1723,7 +1869,14 @@
           ]),
           el('p', { class: 'hint', text: 'الجلسة ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة: ' + RakzaTraining.blocksLine(plan.split) + '.' }),
           el('p', { class: 'hint', text: 'التمرين ' + RakzaTraining.arN(plan.split.practice) + ' دقيقة (' + RakzaTraining.arN(plan.split.practiceShare) + '٪ من الجلسة) — مش بينزل عن النص، أي كانت المدة.' }),
-          el('p', { class: 'hint', text: 'الخطة: ' + RakzaTraining.sessTxt(plan.sessions.length) + ' × ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة = ' + RakzaTraining.arN(plan.totalMinutes) + ' دقيقة' + (plan.weeksNeeded ? ' ≈ ' + RakzaTraining.weeksTxt(plan.weeksNeeded) + ' بالوقت المتاح' : '') + '.' })
+          el('p', { class: 'hint', text: plan.totalSessions === null
+            ? ('الخطة مش محسوبة: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.core && plan.core.reason) : 'النواة الحسابية مش محمّلة.'))
+            : ('الخطة: ' + RakzaTraining.sessTxt(plan.totalSessions) + ' × ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة = ' + RakzaTraining.arN(plan.totalMinutes) + ' دقيقة' + (plan.weeksNeeded ? ' ≈ ' + RakzaTraining.weeksTxt(plan.weeksNeeded) + ' بالوقت المتاح' : '') + '.') }),
+          plan.totalSessions === null ? null : el('p', { class: 'hint', text: plan.price
+            ? ('السعر: ' + RakzaTraining.sessTxt(plan.price.sessions) + ' × ' + RakzaTraining.arN(plan.price.unit) + ' جنيه للجلسة = ' + RakzaTraining.arN(plan.price.total) + ' جنيه.')
+            : ('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.priceReason) : 'النواة الحسابية مش محمّلة.')) }),
+          (plan.core && plan.core.reliability && plan.core.reliability.ok) ? el('p', { class: 'hint', text: 'ثبات المقياس: SD ' + RakzaTraining.arN(plan.core.reliability.sd) + ' · SEM ' + RakzaTraining.arN(plan.core.reliability.sem) + ' · فرق لازم يتعدى ' + RakzaTraining.arN(plan.core.reliability.threshold) + ' نقطة عشان يبقى تغيير مش ضجيج.' }) : null,
+          plan.totalSessions === null ? el('div', { class: 'chips' }, [el('button', { class: 'btn', type: 'button', onclick: function () { view = 'gaps'; render(); } }, [document.createTextNode('افتح قياس القدرات')])]) : null
         ]);
 
         (plan.tradeoffs || []).forEach(function (t) {
@@ -1742,7 +1895,7 @@
         plan.sessions.forEach(function (ps) {
           var box = el('div', { class: 'rule-verdict' });
           box.appendChild(el('div', { class: 'rv-head' }, [
-            el('span', { class: 'rv-dim', text: 'جلسة ' + ar(ps.n) }),
+            el('span', { class: 'rv-dim', text: 'جلسة ' + ar(ps.n) + (ps.of ? ' من ' + ar(ps.of) : '') }),
             el('span', { class: 'rv-signal', text: ps.competency })
           ]));
           box.appendChild(el('div', { class: 'rv-why', text: ps.why }));
