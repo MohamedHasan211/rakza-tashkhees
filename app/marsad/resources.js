@@ -47,11 +47,37 @@ function noteHeavy(root, seconds) {
   return u;
 }
 
-function capped(root, capMinutes) {
-  const u = readUsage(root);
-  const cap = (capMinutes || 180) * 60;
-  if (u.day !== today()) return { capped: false, usedMinutes: 0, capMinutes: capMinutes || 180 };
-  return { capped: u.heavySeconds >= cap, usedMinutes: Math.round(u.heavySeconds / 60), capMinutes: capMinutes || 180 };
+/* السقف اليومي للشغل التقيل: ١٨ ساعة. محمد قال «خليه 18 ساعه في اليوم» (١٥ ديسمبر)،
+   والسقف الافتراضي قبل كده كان ١٨٠ دقيقة. الرقم هنا مرة واحدة — worker.js بياخده
+   من هنا، عشان مايبقاش فيه رقمين يتفرقوا مع الوقت. */
+const DEFAULT_CAP_MINUTES = 1080;
+
+function capMinutesOf(capMinutes) {
+  return Number(capMinutes) > 0 ? Number(capMinutes) : DEFAULT_CAP_MINUTES;
 }
 
-module.exports = { busy, noteHeavy, capped, loadRatio, cores, readUsage };
+function capped(root, capMinutes) {
+  const cap0 = capMinutesOf(capMinutes);
+  const u = readUsage(root);
+  const cap = cap0 * 60;
+  if (u.day !== today()) return { capped: false, usedMinutes: 0, capMinutes: cap0 };
+  return { capped: u.heavySeconds >= cap, usedMinutes: Math.round(u.heavySeconds / 60), capMinutes: cap0 };
+}
+
+/* السقف بالكلام اللي محمد هيقراه في سبب توقف الشغلانة: ١٨ ساعة مش «1080 دقيقة» */
+function hoursText(h) {
+  if (h === 1) return 'ساعة';
+  if (h === 2) return 'ساعتين';
+  if (h >= 3 && h <= 10) return h + ' ساعات';
+  return h + ' ساعة';
+}
+
+function capText(capMinutes) {
+  const m = capMinutesOf(capMinutes);
+  const h = Math.floor(m / 60), r = m % 60;
+  if (!h) return m + ' دقيقة';
+  if (!r) return hoursText(h);
+  return hoursText(h) + ' و' + r + ' دقيقة';
+}
+
+module.exports = { busy, noteHeavy, capped, loadRatio, cores, readUsage, DEFAULT_CAP_MINUTES, capMinutesOf, capText };
