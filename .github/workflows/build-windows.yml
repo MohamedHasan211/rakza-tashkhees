@@ -226,7 +226,7 @@ jobs:
         run: |
           # قراءة كتب PDF بقت على pdftotext من poppler. بينزل هنا وقت البناء وبيتشحن مع البرنامج،
           # ومعه نص ترخيصه (GPL-2.0) ولينك المصدر لنفس النسخة — شرط توزيعه.
-          $ver = 'Release-24.08.0-0'
+          $ver = 'v24.08.0-0'
           $zip = 'Release-24.08.0-0.zip'
           $url = "https://github.com/oschwartz10612/poppler-windows/releases/download/$ver/$zip"
           Invoke-WebRequest $url -OutFile poppler.zip -UseBasicParsing
