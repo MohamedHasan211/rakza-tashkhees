@@ -8,6 +8,7 @@ const path = require('path');
 const binsMod = require('./marsad/binaries');
 const workerLock = require('./marsad/workerlock');
 const launchbg = require('./marsad/launchbg');
+const atomic = require('./marsad/atomic');
 
 function createSupervisor(opts) {
   const app = opts.app;
@@ -259,7 +260,9 @@ function createSupervisor(opts) {
      بيكتبها بدله — نبضة بتقول «واقف» أصدق من نبضة بتقول «شغال» من عملية مش موجودة. */
   function markStopped(pid) {
     try {
-      fs.writeFileSync(heartbeatPath, JSON.stringify({ pid: pid || 0, state: 'stopped', job: null, ts: new Date().toISOString() }, null, 1));
+      /* كتابة ذرّية زي كل كاتب تاني للنبضة: التربيز بيقرا الملف ده كل ٣ ثواني،
+         وكتابة على الهوا معناها احتمال يقرا نصف ملف. */
+      atomic.writeJson(heartbeatPath, { pid: pid || 0, state: 'stopped', job: null, ts: new Date().toISOString() });
       log('marsad: heartbeat marked stopped after killing pid ' + (pid || 0));
     } catch (e) { log('marsad: فشل تسجيل النبضة النهائية ' + String(e && e.message || e)); }
   }
