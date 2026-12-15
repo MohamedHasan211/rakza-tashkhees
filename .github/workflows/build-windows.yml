@@ -256,6 +256,8 @@ jobs:
           & vendor/poppler/pdftotext.exe -v
           if ($LASTEXITCODE -ne 0) { throw 'pdftotext.exe does not run' }
           Get-ChildItem vendor/poppler | Select-Object Name,Length
+          # الأداة لازم تكون على PATH للسويت اللي بعدها — التيستات بتدوّر على pdftotext زي ما البرنامج بيدوّر عليه
+          [IO.File]::AppendAllText($env:GITHUB_PATH, (Resolve-Path vendor/poppler).Path + "`n")
 
       - name: Assemble the app folder
         shell: pwsh
