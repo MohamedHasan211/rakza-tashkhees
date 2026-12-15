@@ -485,10 +485,11 @@
           : 'المفتاح مجرّب ومرفوض: ' + (paid.lastTest.why || '') + ' — البحث المجاني لسه شغال.'));
     pcard.appendChild(el('p', { class: 'hint', text: paidState }));
     var keyInp = el('input', {
-      type: 'text', dir: 'ltr', placeholder: 'مفتاح البحث المدفوع (من مزوّد البحث)', 'data-fkey': 'marsad:brave',
+      type: 'text', dir: 'ltr', placeholder: 'مفتاح البحث المدفوع — Brave Search API', 'data-fkey': 'marsad:brave',
       style: 'width:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px'
     });
     keyInp.value = marsadView.braveKey || '';
+    pcard.appendChild(el('p', { class: 'hint', text: 'المزوّد واحد بس (بريف). المدفوع بيدي وصف لكل نتيجة بدل ما الصفحة تتقرا، وبيبعد عن صفحة التحقق اللي بتوقف البحث المجاني.' }));
     keyInp.addEventListener('input', function () { marsadView.braveKey = keyInp.value; });
     pcard.appendChild(keyInp);
     pcard.appendChild(el('div', { class: 'ms-actions' }, [
