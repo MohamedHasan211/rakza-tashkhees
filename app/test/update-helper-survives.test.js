@@ -167,18 +167,18 @@ const progress = {
   at: new Date(Date.now() - 300000).toISOString(),
   step_started_at: new Date(Date.now() - 433000).toISOString(),
   started_at: new Date(Date.now() - 434000).toISOString(),
-  from: '1.2.50', to: '1.2.51', app_pid: 4242, deadline_s: 240,
+  from: '1.2.50', to: '1.2.51', app_pid: deadPid(), deadline_s: 240,
   result: '', code: '', detail: '', log: logFile, helper: path.dirname(logFile)
 };
 U.writeProgress(inst3.res, progress);
-fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: 4242, helper_pid: deadPid(), at: new Date().toISOString() }) + '\n');
+fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: deadPid(), helper_pid: deadPid(), at: new Date().toISOString() }) + '\n');
 
 /* مساعد حي وساكت: ممنوع نقول عليه ميت */
-fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: 4242, helper_pid: process.pid, at: new Date().toISOString() }) + '\n');
+fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: deadPid(), helper_pid: process.pid, at: new Date().toISOString() }) + '\n');
 ok(U.helperGone(inst3.res) === null, 'مساعد عايش وساكت مايتقالش عليه ميت — الشاشة تقول الحقيقة');
 
 /* نبضة جديدة: مفيش حارس */
-fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: 4242, helper_pid: deadPid(), at: new Date().toISOString() }) + '\n');
+fs.writeFileSync(U.lockFile(inst3.res), JSON.stringify({ app_pid: deadPid(), helper_pid: deadPid(), at: new Date().toISOString() }) + '\n');
 const freshProg = Object.assign({}, progress, { at: new Date().toISOString() });
 U.writeProgress(inst3.res, freshProg);
 ok(U.helperGone(inst3.res) === null, 'نبضة جديدة = مفيش حارس');
