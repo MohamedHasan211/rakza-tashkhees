@@ -82,11 +82,13 @@ const ps = U.helperScript();
 ok(/^param\(/m.test(ps) && ps.indexOf('Move-Item') > 0, 'المساعد لازم يبقى PowerShell بباراميترات');
 ok(ps.indexOf('@echo off') < 0 && ps.indexOf('cmd.exe') < 0, 'المساعد مابقاش batch');
 ok(ps.indexOf('Get-PSDrive') > 0 && ps.indexOf('DISK_SPACE') > 0, 'المساعد لازم يقيس المساحة قبل التبديل');
-const iWait = ps.indexOf("Get-Process -Name 'Rakza'");
+/* الاستنى بقى على اسم الـexe نفسه (مش مكتوب Rakza.exe في الكود) وبسقف زمني */
+const iWait = ps.indexOf('Get-Process -Name $exeName');
 const iStageVerify = ps.indexOf('$bad = Verify $Staged');
 const iMoveOld = ps.indexOf("Move-Item -LiteralPath 'app' -Destination 'app_prev'");
 const iMoveNew = ps.indexOf("Move-Item -LiteralPath $Staged -Destination 'app'");
-const iPostVerify = ps.indexOf("$bad2 = Verify (Join-Path $parent 'app')");
+/* مكان البرنامج الشغال هو resources/app — التبديل والتحقق الاتنين من $Res */
+const iPostVerify = ps.indexOf("$bad2 = Verify (Join-Path $Res 'app')");
 const iOk = ps.indexOf("WriteStatus 'ok'");
 ok(iWait >= 0 && iStageVerify > iWait, 'التحقق من النسخة الجديدة لازم يكون بعد ما البرنامج يقفل وقبل أي نقل');
 ok(iMoveOld > iStageVerify && iMoveNew > iMoveOld, 'الترتيب: تحقق ← انقل القديم ← حط الجديد');
@@ -95,8 +97,12 @@ ok(ps.indexOf('MOVE_APP_FAILED') > 0 && ps.indexOf('MOVE_STAGED_FAILED') > 0 && 
   'كل مسار فشل لازم يكتب كود السبب');
 ok(ps.indexOf('rakza-update-status.json') > 0 && ps.indexOf('Get-FileHash') > 0, 'ملف الحالة والبصمة لازم يبقوا في المساعد');
 const iPostBad = ps.indexOf('if ($bad2) {');
-ok(iPostBad > 0 && ps.indexOf("Move-Item -LiteralPath 'app_prev' -Destination 'app'", iPostBad) > iPostBad,
-  'لو التحقق بعد التبديل فشل لازم app_prev يرجع مكانه');
+ok(iPostBad > 0 && ps.indexOf('Rollback', iPostBad) > iPostBad,
+  'لو التحقق بعد التبديل فشل لازم الطريق يبقى الرجوع (Rollback) مش نسيب نص-نسخة');
+/* الرجوع نفسه بينقل app_prev مكان app — مرة واحدة، وكل مسارات الفشل بتستخدمه */
+const iRollback = ps.indexOf('function Rollback(');
+ok(iRollback > 0 && ps.indexOf('Move-Item -LiteralPath $appPrev -Destination $appLive', iRollback) > iRollback,
+  'دالة الرجوع لازم ترجّع app_prev مكان app (بمسار كامل، مش نسبي)');
 
 /* ٨ — ملف الحالة: JSON، وبيفضل مكانه، وبيتقري تاني */
 const res = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-res-')), 'resources');
