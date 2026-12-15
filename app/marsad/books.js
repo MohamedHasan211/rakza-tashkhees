@@ -13,13 +13,55 @@ const { arabicWhy } = require('./why');
 const atomic = require('./atomic');
 
 function nowIso() { return new Date().toISOString(); }
-const BOOK_EXT = /\.(pdf|epub)(\?|#|$)/i;
+const BOOK_EXT = /\.(pdf|epub|txt)(\?|#|$)/i;
 const ASSET_EXT = /\.(jpe?g|png|gif|webp|svg|ico|css|js|woff2?|ttf|zip|rar|7z|mp3|mp4|mobi|azw3?)(\?|$)/i;
 
 function isBookUrl(url) { return BOOK_EXT.test(String(url || '')); }
 function formatOf(url) {
-  const m = String(url || '').match(/\.(pdf|epub)(\?|#|$)/i);
+  const m = String(url || '').match(/\.(pdf|epub|txt)(\?|#|$)/i);
   return m ? m[1].toLowerCase() : '';
+}
+
+/* ---------- كتب من جهاز محمد ----------
+   الفولدر بيتقرا كده: كل ملف كتاب في الجذر = «غير مصنّف»، وكل فولدر جواه = فئة
+   باسمه زي ما هو مكتوب. مفيش تخمين فئة من اسم الكتاب أو من محتواه: الفولدر هو
+   اللي بيقول، وهو اللي اختاره. */
+const UNCATEGORIZED = 'غير مصنّف';
+
+function bookFilesIn(dir) {
+  let list = [];
+  try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return []; }
+  return list.filter(function (e) { return e.isFile() && BOOK_EXT.test(e.name); })
+    .map(function (e) { return path.join(dir, e.name); })
+    .sort();
+}
+
+function scanBookFolder(dir) {
+  const out = [];
+  bookFilesIn(dir).forEach(function (f) { out.push({ file: f, category: UNCATEGORIZED }); });
+  let subs = [];
+  try { subs = fs.readdirSync(dir, { withFileTypes: true }).filter(function (e) { return e.isDirectory(); }); } catch (e) { subs = []; }
+  subs.sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); }).forEach(function (d) {
+    bookFilesIn(path.join(dir, d.name)).forEach(function (f) { out.push({ file: f, category: d.name }); });
+  });
+  return out;
+}
+
+/* الكتاب بيتنسخ جوه مجلد مرصد: لو محمد نقل الملف أو مسحه، الشغلانة ماتقعش. */
+function copyLocalBook(root, filePath, category) {
+  const fmt = formatOf(filePath);
+  if (!fmt) throw new Error('الصيغة مش مقروءة: ' + path.extname(String(filePath || '')) + ' — المقروء: PDF وEPUB وTXT');
+  const bytes = fs.readFileSync(filePath);
+  const destDir = path.join(root, 'media', 'books', 'local');
+  fs.mkdirSync(destDir, { recursive: true });
+  const name = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12) + '.' + fmt;
+  const target = path.join(destDir, name);
+  if (!fs.existsSync(target)) fs.writeFileSync(target, bytes);
+  return {
+    file: target, bytes: bytes.length, format: fmt,
+    category: String(category || '').trim() || UNCATEGORIZED,
+    title: path.basename(filePath, path.extname(filePath))
+  };
 }
 /* رابط صفحة فيديو/كتاب واحد مش كتالوج */
 function looksSingleBook(url) { return isBookUrl(url); }
@@ -257,6 +299,17 @@ function createBooks(opts) {
       });
       return { format: 'epub', title: r.title || '', segments: segments, quality: r.quality, locator: 'chapter' };
     }
+    if (fmt === 'txt') {
+      /* نص عادي: فقرة لكل بلوك مفصول بسطر فاضي، ولو النص كله بلوك واحد بنقسمه سطور.
+         مفيش تحليل لغوي هنا — النص بيتقري زي ما هو، والبوابة هي اللي بتحكم عليه. */
+      const raw = fs.readFileSync(filePath, 'utf8').replace(/\r\n?/g, '\n');
+      const blocks = raw.split(/\n\s*\n+/).map(function (t) { return t.trim(); }).filter(Boolean);
+      const parts = blocks.length > 1 ? blocks : raw.split('\n').map(function (t) { return t.trim(); }).filter(Boolean);
+      const segments = parts.map(function (t, i) {
+        return { id: 't' + (i + 1), paragraph: i + 1, text: t.replace(/\s+/g, ' ') };
+      });
+      return { format: 'txt', title: '', segments: segments, quality: { usable: true, ok: true, refusedPages: [] }, locator: 'paragraph' };
+    }
     const r = pdf.extract(filePath);
     const segments = [];
     /* الصفحة اللي طبقتها مش موثوقة مابتتحولش لمقاطع: الباقي بيفضل مقتبس، والصفحات
@@ -340,4 +393,4 @@ function createBooks(opts) {
   };
 }
 
-module.exports = { createBooks: createBooks, isBookUrl: isBookUrl, formatOf: formatOf, looksSingleBook: looksSingleBook, BOOK_EXT: BOOK_EXT };
+module.exports = { createBooks: createBooks, isBookUrl: isBookUrl, formatOf: formatOf, looksSingleBook: looksSingleBook, BOOK_EXT: BOOK_EXT, UNCATEGORIZED: UNCATEGORIZED, scanBookFolder: scanBookFolder, copyLocalBook: copyLocalBook };

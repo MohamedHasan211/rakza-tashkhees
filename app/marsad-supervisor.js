@@ -6,6 +6,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const binsMod = require('./marsad/binaries');
+const workerLock = require('./marsad/workerlock');
+const launchbg = require('./marsad/launchbg');
 
 function createSupervisor(opts) {
   const app = opts.app;
@@ -32,6 +34,8 @@ function createSupervisor(opts) {
   }
 
   let child = null;
+  let lastStopCleanup = null;
+  let attachedPid = 0;      /* عامل شغال مش ابننا: البرنامج فتح على عامل موجود */
   let state = 'stopped';
   let restarts = 0;
   let startedAt = null;
@@ -143,40 +147,71 @@ function createSupervisor(opts) {
     } catch (e) { return { state: 'none', ageMs: null, fresh: false }; }
   }
 
+  /* العامل اللي شغال مش لازم يكون ابننا: في 1.2.53 العامل عملية مستقلة، فالنافذة
+     لما تفتح تاني بتلاقيه شغال وبتتصل بيه. ممنوع تشغّل واحد تاني — عاملين على
+     طابور واحد بيضيعوا شغل، وده اللي حصل فعلاً في التنازل على الملفات. */
+  function attached() {
+    let r = { running: false, holder: null };
+    try { r = workerLock.running(dataRoot); } catch (e) { r = { running: false, holder: null }; }
+    const hb = heartbeat();
+    return { running: !!(r && r.running), pid: (r && r.holder && r.holder.pid) || 0, heartbeat: hb, fresh: !!(hb && hb.fresh) };
+  }
+
   function start() {
     startReadings();
     if (!enabled()) { state = 'off'; log('marsad: مقفولة من الإعدادات'); record('disabled', 'مقفولة من الإعدادات'); return status(); }
     if (!fs.existsSync(workerScript)) { state = 'failed'; lastError = 'worker.js مش موجود'; log('marsad: ' + lastError); return status(); }
     if (child) return status();
+    const at = attached();
+    if (at.running) {
+      attachedPid = at.pid;
+      state = 'running';
+      lastError = '';
+      log('marsad: attached to the running worker pid ' + at.pid + ' (heartbeat fresh=' + at.fresh + ')');
+      record('attached', 'عامل شغال بالفعل');
+      return status();
+    }
     stopping = false;
     const role = ensureRole();
     try {
       bins = binsMod.resolve({ appDir: opts.appDir, userDir: userDir, env: process.env, whisperModel: opts.whisperModel });
       const binEnv = binsMod.envFor(bins);
       binEnv.MARSAD_BIN_DIR = path.join(userDir, 'marsad', 'bin');
-      child = spawn(process.execPath, [workerScript, role], {
-        cwd: path.dirname(workerScript),
-        windowsHide: true,
-        env: workerEnv(binEnv)
-      });
+      const env = workerEnv(binEnv);
+      /* العامل بيكتب worker.log بنفسه (وقت حقيقي). الملف ده لستّ الـstdout اللي
+         بيلتقطه المشغّل — منفصل عشان السطور ماتتكررش في نفس الملف. */
+      const logFile = path.join(dataRoot, 'worker.stdout.log');
+      /* ويندوز: العملية بتتولد من WMI (بره شجرة عمليات البرنامج) عن طريق سكربت
+         تشغيل بيكتب البيئة وبيحوّل المخرجات لملف سجل. على غير ويندوز (تطوير
+         واختبارات): spawn detached مباشرة. مفيش pipes في الحالتين، لأن الـpipe
+         بيربط حياة العامل بحياة البرنامج — وده اللي إحنا بنشيله. */
+      let launched;
+      if (process.platform === 'win32') {
+        const runPs1 = path.join(dataRoot, 'run.ps1');
+        fs.writeFileSync(runPs1, '\uFEFF' + launchbg.runnerScript({
+          nodePath: process.execPath, workerScript: workerScript, role: role, logFile: logFile, env: env
+        }), 'utf8');
+        launched = launchbg.launchBackground(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', runPs1], { workDir: dataRoot, cwd: dataRoot });
+      } else {
+        launched = launchbg.launchBackground([process.execPath, workerScript, role], { workDir: dataRoot, cwd: path.dirname(workerScript), env: env, logFile: logFile });
+      }
+      if (!launched || !launched.ok) {
+        state = 'failed';
+        lastError = 'مش قادر أشغّل العامل: ' + ((launched && launched.error) || '');
+        log('marsad: ' + lastError);
+        return status();
+      }
       startedAt = new Date().toISOString();
       state = 'running';
-      log('marsad: worker started pid ' + child.pid);
-      child.stdout.on('data', function (b) { log('marsad-out: ' + String(b).trim().slice(0, 300)); });
-      child.stderr.on('data', function (b) { log('marsad-err: ' + String(b).trim().slice(0, 300)); });
-      child.on('exit', function (code, sig) {
-        log('marsad: worker exited code=' + code + ' sig=' + sig);
-        child = null;
-        if (stopping) { state = 'stopped'; return; }
-        if (restarts < 3) {
-          restarts++;
-          state = 'restarting';
-          setTimeout(function () { if (!stopping) start(); }, 5000);
-        } else {
-          state = 'failed';
-          lastError = 'وقعت ٣ مرات ورا بعض';
-        }
-      });
+      child = null;
+      log('marsad: worker launched how=' + launched.how + ' pid=' + (launched.pid || 0) + ' log=' + path.join(dataRoot, 'worker.log'));
+      /* على ويندوز، «how=spawn» معناه إن WMI رفض فالعامل اتولد ابن للبرنامج —
+         يعني هيموت معاه. لازم تتقال في السجل صريح، لأن العَرَض اللي محمد هيشوفه
+         هو «مرصد مش موجود لما فتحت تاني»، والسبب لازم يبقى مكتوب قبل كده. */
+      if (process.platform === 'win32' && launched.how === 'spawn') {
+        log('marsad: WMI ماشتغلش — العامل اتولد جوه شجرة البرنامج وهيموت معاه. ده سبب «مرصد مش موجود» بعد القفل.');
+      }
+      watch();
     } catch (e) {
       state = 'failed';
       lastError = String(e && e.message || e);
@@ -185,22 +220,117 @@ function createSupervisor(opts) {
     return status();
   }
 
+  /* الحارس: العامل بقى عملية مستقلة، فمفيش حدث «exit» نسمعه. بنسأل القفل
+     والقلب كل ٥ ثواني: موجود؟ تمام. مش موجود؟ نعيد تشغيله — بحد أقصى ٣ مرات في
+     ١٠ دقايق، وبعدها نقف ونقول إننا وقفنا. حاجة في الخلفية بتقوم نفسها للأبد
+     أسوأ من حاجة بتعترف إنها ماتت. */
+  let watchTimer = null;
+  let lastRestartAt = 0;
+  function watch() {
+    if (watchTimer) return;
+    watchTimer = setInterval(function () {
+      try {
+        if (stopping) return;
+        if (state !== 'running' && state !== 'restarting') return;
+        const at = attached();
+        if (at.running) {
+          attachedPid = at.pid;
+          if (state === 'restarting') state = 'running';
+          return;
+        }
+        if (restarts > 0 && Date.now() - lastRestartAt > 600000) restarts = 0;
+        if (restarts >= 3) {
+          state = 'failed';
+          lastError = 'العامل وقف ٣ مرات في ١٠ دقايق — وقفت المحاولة';
+          log('marsad: ' + lastError);
+          return;
+        }
+        restarts++;
+        lastRestartAt = Date.now();
+        state = 'restarting';
+        log('marsad: worker is gone, restart ' + restarts + ' of 3');
+        setTimeout(function () { if (!stopping) { state = 'stopped'; start(); } }, 3000);
+      } catch (e) {}
+    }, 5000);
+    if (watchTimer.unref) watchTimer.unref();
+  }
+
+  /* العامل الميت مايقدرش يكتب آخر نبضة (ويندوز بيقتله من غير معالج). اللي وقّفه
+     بيكتبها بدله — نبضة بتقول «واقف» أصدق من نبضة بتقول «شغال» من عملية مش موجودة. */
+  function markStopped(pid) {
+    try {
+      fs.writeFileSync(heartbeatPath, JSON.stringify({ pid: pid || 0, state: 'stopped', job: null, ts: new Date().toISOString() }, null, 1));
+      log('marsad: heartbeat marked stopped after killing pid ' + (pid || 0));
+    } catch (e) { log('marsad: فشل تسجيل النبضة النهائية ' + String(e && e.message || e)); }
+  }
+
   function stop() {
     stopping = true;
     stopReadings('البرنامج قفل');
-    if (!child) { state = 'stopped'; return status(); }
-    try { child.kill('SIGTERM'); } catch (e) {}
-    setTimeout(function () { try { if (child) child.kill('SIGKILL'); } catch (e) {} }, 3000);
+    /* العامل ممكن يكون مش ابننا (اتشغّل عند الدخول أو من نسخة سابقة). الإيقاف
+       بإيد محمد لازم يوقفه هو كمان، وإلا «قفّل» مايقفّلش حاجة. */
+    /* الـPID من القفل وقت الإيقاف كمان: «اقفل مرصد» من نافذة مافتتحتش العامل
+       (أو فتحت على عامل من جلسة سابقة) لازم يوقف العامل الشغال فعلاً. */
+    let lockPidNow = 0;
+    try {
+      const l = workerLock.readLock(dataRoot);
+      if (l && workerLock.alive(l.pid)) lockPidNow = l.pid;
+    } catch (e) { lockPidNow = 0; }
+    const pid = child ? child.pid : (attachedPid || lockPidNow);
+    let stopCleanup = null;
+    if (pid) {
+      try { process.kill(pid, 'SIGTERM'); } catch (e) {}
+      /* ويندوز ماعندهوش SIGTERM حقيقي: node بيحوّله TerminateProcess، فالعامل بيموت
+         من غير ما يشغّل أي معالج — يعني القفل بيفضل مكتوب باسم عملية ميتة. اللي
+         بيوقف لازم ينضّف بنفسه، ومحدش تاني هيعملها. على لينكس العامل بينضّف نفسه
+         والخطوة دي بتلاقي القفل اتشال خلاص. */
+      const releasedNow = (function () {
+        try { if (!workerLock.alive(pid)) return workerLock.release(dataRoot, pid); } catch (e) {}
+        return false;
+      })();
+      if (releasedNow) { log('marsad: stop pid=' + pid + ' · القفل اتشال بيد اللي وقّف'); markStopped(pid); }
+      else {
+        stopCleanup = (async function () {
+          const t0 = Date.now();
+          while (Date.now() - t0 < 3000 && workerLock.alive(pid)) await new Promise(function (r) { setTimeout(r, 100); });
+          let forced = false;
+          if (workerLock.alive(pid)) {
+            forced = true;
+            try { process.kill(pid, 'SIGKILL'); } catch (e) {}
+            const t1 = Date.now();
+            while (Date.now() - t1 < 2000 && workerLock.alive(pid)) await new Promise(function (r) { setTimeout(r, 100); });
+          }
+          let removed = false;
+          try { if (!workerLock.alive(pid)) removed = workerLock.release(dataRoot, pid); } catch (e) { removed = false; }
+          const left = (function () { try { return workerLock.readLock(dataRoot); } catch (e) { return null; } })();
+          log('marsad: stop pid=' + pid + (forced ? ' (forced)' : '') + ' · ' +
+            (removed ? 'القفل اتشال بيد اللي وقّف' : (left ? 'القفل لسه موجود — هيتشال في أول تشغيل جديد' : 'القفل كان متشال خلاص')));
+          if (!workerLock.alive(pid)) markStopped(pid);
+        })();
+      }
+    }
+    child = null;
+    attachedPid = 0;
     state = 'stopped';
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+    lastStopCleanup = stopCleanup;
     return status();
   }
 
   function status() {
     const hb = heartbeat();
+    /* الحالة لازم تقول الحقيقة، مش آخر حاجة عرفناها: الباراميتر بيتقرا من القفل
+       وقت السؤال، لأن العامل عملية مستقلة وممكن يكون اتشغّل أو مات من غير ما
+       نسمع حاجة. أيقونة التربيز هتتعرض للحالة دي، فلو كدبت مرة ماحدش هيثق فيها. */
+    let lockNow = null;
+    try { lockNow = workerLock.readLock(dataRoot); } catch (e) { lockNow = null; }
+    const lockPid = (lockNow && workerLock.alive(lockNow.pid)) ? lockNow.pid : 0;
+    const livePid = child ? child.pid : (lockPid || attachedPid || 0);
     return {
       enabled: enabled(),
       state: state,
-      pid: child ? child.pid : null,
+      pid: livePid || null,
+      attached: !child && !!livePid,
       restarts: restarts,
       startedAt: startedAt,
       lastError: lastError,
@@ -217,7 +347,14 @@ function createSupervisor(opts) {
     };
   }
 
-  return { start, stop, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
+  /* stopAsync: نفس stop() بس بترجّع وعد بينتهي لما التنضيف يخلص (القفل يتشال أو
+     يتأكد إنه مش بتاعنا). الاختبارات والـE2E بيستنوها بدل ما يناموا ويأمّلوا. */
+  function stopAsync() {
+    stop();
+    return lastStopCleanup ? lastStopCleanup.then(function () { return status(); }) : Promise.resolve(status());
+  }
+
+  return { start, stop, stopAsync, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
 }
 
 module.exports = { createSupervisor, workerEnvFor: function (base, binEnv, fetchEnabled) { return Object.assign({}, base, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchEnabled === false ? '0' : '1' }); } };

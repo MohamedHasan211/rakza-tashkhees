@@ -485,10 +485,11 @@
           : 'المفتاح مجرّب ومرفوض: ' + (paid.lastTest.why || '') + ' — البحث المجاني لسه شغال.'));
     pcard.appendChild(el('p', { class: 'hint', text: paidState }));
     var keyInp = el('input', {
-      type: 'text', dir: 'ltr', placeholder: 'مفتاح البحث المدفوع (من مزوّد البحث)', 'data-fkey': 'marsad:brave',
+      type: 'text', dir: 'ltr', placeholder: 'مفتاح البحث المدفوع — Brave Search API', 'data-fkey': 'marsad:brave',
       style: 'width:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px'
     });
     keyInp.value = marsadView.braveKey || '';
+    pcard.appendChild(el('p', { class: 'hint', text: 'المزوّد واحد بس (بريف). المدفوع بيدي وصف لكل نتيجة بدل ما الصفحة تتقرا، وبيبعد عن صفحة التحقق اللي بتوقف البحث المجاني.' }));
     keyInp.addEventListener('input', function () { marsadView.braveKey = keyInp.value; });
     pcard.appendChild(keyInp);
     pcard.appendChild(el('div', { class: 'ms-actions' }, [
@@ -541,6 +542,36 @@
         }, function () { toast('مش قادر يفتح ملف'); });
       }
     }, [document.createTextNode('ضيف فيديو من الجهاز')]));
+    /* كتب من الجهاز (1.2.54): ملف واحد أو فولدر كامل. الفئة بتيجي من اسم الفولدر
+       اللي جوه الفولدر المختار؛ الكتب اللي في الجذر بتبقى «غير مصنّف». */
+    addCard.appendChild(el('button', {
+      class: 'btn', type: 'button', 'data-marsad': 'add-book', style: 'margin-top:10px',
+      onclick: function () {
+        if (!api.marsad || !api.marsad.addBook) { toast('مرصد مش متاح في النسخة دي'); return; }
+        api.marsad.addBook().then(function (r) {
+          if (r && r.ok) { toast('دخل ' + ar(r.count) + ' كتاب الطابور' + (r.refused && r.refused.length ? ' · ' + ar(r.refused.length) + ' اترفض' : '')); marsadRefresh(true); }
+          else if (r && r.canceled) { /* المستخدم قفل */ }
+          else { toast((r && (r.why || r.error)) || 'مش قادر يضيف الكتاب'); }
+        }, function () { toast('مش قادر يفتح الملف'); });
+      }
+    }, [document.createTextNode('ضيف كتاب من الجهاز')]));
+    addCard.appendChild(el('button', {
+      class: 'btn', type: 'button', 'data-marsad': 'add-book-folder', style: 'margin-top:10px',
+      onclick: function () {
+        if (!api.marsad || !api.marsad.addBookFolder) { toast('مرصد مش متاح في النسخة دي'); return; }
+        api.marsad.addBookFolder().then(function (r) {
+          if (r && r.ok) {
+            var cats = {};
+            (r.queued || []).forEach(function (q) { cats[q.category] = (cats[q.category] || 0) + 1; });
+            var line = Object.keys(cats).map(function (c) { return c + ' (' + ar(cats[c]) + ')'; }).join(' · ');
+            toast('دخل ' + ar(r.count) + ' كتاب: ' + line);
+            marsadRefresh(true);
+          } else if (r && r.canceled) { /* المستخدم قفل */ }
+          else { toast((r && (r.why || r.error)) || 'مش قادر يقرا الفولدر'); }
+        }, function () { toast('مش قادر يفتح الفولدر'); });
+      }
+    }, [document.createTextNode('ضيف فولدر كتب')]));
+    addCard.appendChild(el('p', { class: 'hint', text: 'الكتب المقروءة: بي دي إف، وإيبَب، ونص عادي. الفولدر بيتقرا بفولدر لكل فئة باسمه، والكتب اللي في الجذر بتبقى «غير مصنّف». أي صيغة تانية لازم تتحوّل للأشكال دي الأول.' }));
 
     var urlInp = el('input', {
       type: 'text', dir: 'ltr', placeholder: 'https://…', 'data-fkey': 'marsad:url',
@@ -1086,9 +1117,73 @@
       } }, [document.createTextNode('وقّفه')]));
       bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { refresh(); } }, [document.createTextNode('حدّث الحالة')]));
     }
+    /* 1.2.53: الإعدادين اللي بيخلوا مرصد يشتغل والبرنامج مقفول. ظاهرين هنا
+       بنفس الصف اللي بيشوفه، والافتراضي شغال — ومكتوب بالنص اللي بيحصل لو
+       قفلهم، عشان مايكونش إعداد مخفي بيغيّر سلوك البرنامج. */
+    var bgCard = el('div', { class: 'qhelp', 'data-no-i18n': '1', style: 'margin-top:10px' }, [
+      el('div', { class: 'qhelp-head', text: 'الشغل في الخلفية' }),
+      el('div', { class: 'hint', text: 'بيتقرا…' })
+    ]);
+    card.appendChild(bgCard);
+    function paintBg(st) {
+      if (!st) { bgCard.lastChild.textContent = 'مش متاح في النسخة دي'; return; }
+      bgCard.lastChild.textContent = '';
+      function toggle(key, label, on) {
+        var box = el('label', { style: 'display:flex;align-items:center;gap:8px;margin-top:6px' }, []);
+        var inp = el('input', { type: 'checkbox' });
+        inp.checked = !!on;
+        inp.addEventListener('change', function () {
+          if (!api.marsad || !api.marsad.bg) return;
+          var patch = {};
+          patch[key] = inp.checked;
+          api.marsad.bg(patch).then(function (r) { if (r && r.ok) { toast('اتحفظ'); paintBg(r); } else { toast('مش قادر أحفظ الإعداد'); } },
+            function () { toast('مش قادر أحفظ الإعداد'); });
+        });
+        box.appendChild(inp);
+        box.appendChild(document.createTextNode(label));
+        bgCard.lastChild.appendChild(box);
+      }
+      toggle('startWithWindows', 'مرصد يبدأ مع ويندوز', st.startWithWindows);
+      toggle('background', 'يكمّل والبرنامج مقفول', st.background);
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: st.background
+        ? 'قفل النافذة بيخفيها ومرصد بيكمّل. الأيقونة جنب الساعة فيها التشغيل والإيقاف والخروج.'
+        : 'قفل النافذة بيقفل البرنامج ومرصد معاه. الشغل اللي شغال بيقف.' }));
+      /* 1.2.53: ساعات الشغل في اليوم. القيمة اللي بتتعرض هي اللي محفوظة في ملف الدور
+         فعلاً (أو الافتراضي ١٨ لو الملف لسه مكتوبش)، والكتابة بتحصل لما يخلص الكتابة
+         في الخانة، مش مع كل حرف. */
+      var capRow = el('div', { style: 'display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap' }, []);
+      var capInp = el('input', { type: 'number', min: '1', max: '24', step: '0.5', dir: 'ltr',
+        style: 'width:90px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px;' });
+      capInp.value = String(st.capHours === undefined ? 18 : st.capHours);
+      var capNote = el('div', { class: 'hint', style: 'flex:1' });
+      function capSay(r) {
+        capNote.textContent = 'المخزَّن: ' + ar(r.capHours) + ' ساعة في اليوم' +
+          (r.capSource === 'role' ? ' (محفوظ في إعدادات مرصد)' : ' (الافتراضي)') +
+          ' — بيسري على الشغل اللي جاي، من غير ما تقفل البرنامج.';
+      }
+      capSay(st);
+      capInp.addEventListener('change', function () {
+        var v = capInp.value;
+        if (!api.marsad || !api.marsad.bg) return;
+        api.marsad.bg({ capHours: v }).then(function (r) {
+          if (r && r.ok) { toast('اتحفظ: ' + ar(r.capHours) + ' ساعة'); capInp.value = String(r.capHours); capSay(r); }
+          else { toast((r && r.why) || 'الساعات لازم تكون بين ١ و٢٤'); capInp.value = String(st.capHours === undefined ? 18 : st.capHours); }
+        }, function () { toast('مش قادر أحفظ الساعات'); });
+      });
+      capRow.appendChild(capInp);
+      capRow.appendChild(capNote);
+      bgCard.lastChild.appendChild(capRow);
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'سقف الشغل التقيل في اليوم. لما يوصل، الشغل الجاي يستنى لبكرة وبيتقول كده في الطابور.' }));
+      if (st.wanted === false) {
+        bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'مرصد مقفول بإيدك من الأيقونة — مايرجعش لوحده. دوس «تشغيل مرصد» فوق عشان يرجع.' }));
+      }
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'حالة البداية مع ويندوز في النظام: ' + (st.loginItem === true ? 'مسجّل' : (st.loginItem === false ? 'مش مسجّل' : 'مش معروف')) }));
+    }
     function refresh() {
-      if (!api.marsad) { paint(null); return; }
+      if (!api.marsad) { paint(null); paintBg(null); return; }
       api.marsad.status().then(paint, function () { paint(null); });
+      if (api.marsad.bgState) api.marsad.bgState().then(paintBg, function () { paintBg(null); });
+      else paintBg(null);
     }
     refresh();
     return card;

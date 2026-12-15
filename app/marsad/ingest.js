@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { runLines } = require('./proc');
 
 const FFMPEG = process.env.MARSAD_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.MARSAD_FFPROBE || 'ffprobe';
@@ -78,11 +79,14 @@ async function transcribe(wav, outBase, lang) {
 
 /* تقطيع المشاهد: كل تغيير مشهد بيفتح مشهد جديد. المشاهد بتغطي المدة كلها. */
 async function scenes(file, duration) {
-  const r = await run(FFMPEG, ['-loglevel', 'error', '-i', file, '-vf', "select='gt(scene," + SCENE_THRESHOLD + ")',metadata=print:file=-", '-an', '-f', 'null', '-']);
+  /* سطر لكل إطار على stdout: بيتقرا وهو جاي، ومايتخزنش. قبل كده كان execFile
+     بيراكم عشرات الميجا ويقع بـmaxBuffer في نص حلقة طويلة. */
   const times = [];
-  r.stdout.split('\n').forEach(function (line) {
-    const m = line.match(/pts_time:([0-9.]+)/);
-    if (m) times.push(parseFloat(m[1]));
+  await runLines(FFMPEG, ['-loglevel', 'error', '-i', file, '-vf', "select='gt(scene," + SCENE_THRESHOLD + ")',metadata=print:file=-", '-an', '-f', 'null', '-'], {
+    onLine: function (line) {
+      const m = line.match(/pts_time:([0-9.]+)/);
+      if (m) times.push(parseFloat(m[1]));
+    }
   });
   const starts = [0].concat(times.filter(function (t) { return t > 0.2 && t < duration - 0.2; }));
   starts.sort(function (a, b) { return a - b; });
@@ -97,14 +101,16 @@ async function scenes(file, duration) {
 
 /* حركة: فرق الإطارات لكل ثانية. رقم لكل لحظة، مش وصف. */
 async function motion(file) {
-  const r = await run(FFMPEG, ['-loglevel', 'error', '-i', file, '-vf', 'scale=160:-2,tblend=all_mode=difference,signalstats,metadata=print:file=-', '-an', '-f', 'null', '-']);
+  /* نفس الحكاية: كل إطار بيسطر، والناتج بيتبني في الذاكرة كنقاط بس. */
   const pts = [];
   let cur = null;
-  r.stdout.split('\n').forEach(function (line) {
-    const t = line.match(/pts_time:([0-9.]+)/);
-    if (t) cur = parseFloat(t[1]);
-    const y = line.match(/lavfi\.signalstats\.YAVG=([0-9.]+)/);
-    if (y && cur !== null) pts.push({ t: cur, motion: parseFloat(y[1]) });
+  await runLines(FFMPEG, ['-loglevel', 'error', '-i', file, '-vf', 'scale=160:-2,tblend=all_mode=difference,signalstats,metadata=print:file=-', '-an', '-f', 'null', '-'], {
+    onLine: function (line) {
+      const t = line.match(/pts_time:([0-9.]+)/);
+      if (t) cur = parseFloat(t[1]);
+      const y = line.match(/lavfi\.signalstats\.YAVG=([0-9.]+)/);
+      if (y && cur !== null) pts.push({ t: cur, motion: parseFloat(y[1]) });
+    }
   });
   return pts;
 }

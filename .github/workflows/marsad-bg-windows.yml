@@ -1,0 +1,69 @@
+name: Marsad background worker on Windows
+
+# الدليل على إن مرصد بيكمّل والبرنامج مقفول (١.٢.٥٣): نافذة بتتقفل في نص شغلانة،
+# الشغلانة بتكمّل وتخلص، والنافذة اللي بتفتح بعدها بتتصل بالعامل الشغال بدل ما
+# تشغّل واحد تاني. على ويندوز ده بيمشي على مسار WMI الحقيقي (launchbg).
+#
+# مابينشرش حاجة: مفيش tag، مفيش release، مفيش رفع لملف. بيشغّل الاختبار وبيرفع
+# السجل والطابور كأرتيفاكت عشان لو فشل يبقى فيه أثر يتقرا.
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'app/marsad-supervisor.js'
+      - 'app/marsad/worker.js'
+      - 'app/marsad/workerlock.js'
+      - 'app/marsad/launchbg.js'
+      - 'app/marsad/store.js'
+      - 'app/marsad/books.js'
+      - 'app/marsad/tray.js'
+      - 'app/test/win/**'
+      - 'app/test/marsad-worker-lock.test.js'
+      - 'app/test/marsad-tray.test.js'
+      - '.github/workflows/marsad-bg-windows.yml'
+  pull_request:
+    paths:
+      - 'app/marsad-supervisor.js'
+      - 'app/marsad/worker.js'
+      - 'app/marsad/workerlock.js'
+      - 'app/marsad/launchbg.js'
+      - 'app/test/win/**'
+      - '.github/workflows/marsad-bg-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  background:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Assemble ui.js from its parts
+        run: node build/assemble-ui.js
+
+      - name: Worker lock and tray unit tests
+        shell: pwsh
+        run: |
+          node app/test/marsad-worker-lock.test.js
+          node app/test/marsad-tray.test.js
+
+      - name: Close the window mid-job, let the job finish, reopen and attach
+        shell: pwsh
+        run: |
+          node app/test/win/bg-e2e.js --books 3 --delay 1200 --out "$env:GITHUB_WORKSPACE\bg-e2e-out"
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marsad-bg-evidence
+          path: bg-e2e-out/
+          if-no-files-found: warn

@@ -17,6 +17,9 @@ const ARG = process.argv[2] || path.join(process.cwd(), 'marsad-data');
 const ONCE = (process.argv[3] || '') === 'once';
 const roleMod = require('./role');
 const ROLE = /\.json$/.test(ARG) ? roleMod.ensureRoleDirs(roleMod.loadRole(ARG)) : null;
+/* مسار ملف الدور: بنعيد قراءته عند كل فحص للسقف عشان تغيير الساعات من الشاشة يسري
+   من غير إعادة تشغيل (وإعادة التشغيل معناها موت شغلانة شغالة). */
+const ROLE_PATH = /\.json$/.test(ARG) ? ARG : null;
 const ROOT = ROLE ? ROLE.root : ARG;
 const roleCfg = ROLE || {};
 const store = new Store(ROLE || ROLE === null && ARG);
@@ -25,15 +28,39 @@ const LIBRARY = ROLE ? ROLE.libraryFile : path.join(ROOT, 'items.json');
 let stopping = false;
 let currentId = null;
 
+/* قفل العامل: عامل واحد بس على نفس مجلد البيانات. البرنامج بيسأل عنه قبل ما
+   يشغّل واحد جديد، والعامل نفسه بيتأكد — من الطرفين، لأن الشغل الضايع مابيرجعش. */
+const workerLock = require('./workerlock');
+let lockHeld = false;
+
+/* العامل بيكتب سجله بنفسه، مش بيسيب اللي شغّله يجمع الـstdout: على ويندوز التشغيل
+   بيمشي بـPowerShell (`*>> $log`) وده بيخزّن مخرجات الابن لحد ما يخلص، فالسجل
+   بيبان فاضي بالظبط وقت الحاجة له. الملف ده هو اللي بيتقال لمحمد يقراه. */
+const LOG_FILE = path.join(ROOT, 'worker.log');
 function log(obj) {
-  process.stdout.write(JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n');
+  const line = JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n';
+  try { process.stdout.write(line); } catch (e) {}
+  try {
+    try {
+      if (fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+    } catch (e) {}
+    fs.appendFileSync(LOG_FILE, line);
+  } catch (e) {}
 }
+
+function dropLock() {
+  if (!lockHeld) return;
+  lockHeld = false;
+  try { workerLock.release(ROOT); } catch (e) {}
+}
+process.on('exit', dropLock);
 
 process.on('SIGTERM', function () {
   stopping = true;
   log({ event: 'stop-requested', job: currentId });
   ing.killAll();
-  store.heartbeat({ state: 'stopped', job: currentId });
+  try { store.heartbeat({ state: 'stopped', job: currentId }); } catch (e) {}
+  dropLock();
   process.exit(0);
 });
 process.on('SIGINT', function () { process.emit('SIGTERM'); });
@@ -47,6 +74,15 @@ function safeBeat(state, job) {
     return false;
   }
 }
+const lockTry = workerLock.take(ROOT, { role: ARG });
+if (!lockTry.ok) {
+  /* فيه عامل حي بالفعل: بنطلع بكود 2 وبنقول مين هو، ومابنلمسش الطابور ولا النبضة. */
+  log({ event: 'worker-already-running', code: lockTry.code, holder: lockTry.holder ? lockTry.holder.pid : 0 });
+  process.exit(2);
+}
+lockHeld = true;
+log({ event: 'worker-lock', pid: process.pid, file: lockTry.file });
+
 const beat = setInterval(function () {
   if (!stopping) safeBeat(currentId ? 'working' : 'idle', currentId);
 }, 5000);
@@ -55,7 +91,7 @@ safeBeat('idle', null);
 /* قبل أي مرحلة تقيلة: لو الجهاز مشغول، بنستنى ونبطّأ — ومابنفشلش الشغلانة أبدًا.
    بعد ٦ محاولات بنكمّل بالراحة (عشان الشغل مايتجمدش للأبد) ونسجل إننا كمّلنا تحت حمل. */
 async function waitForRoom(label, jobId) {
-  const CAP = (roleCfg && roleCfg.dailyCapMinutes) || 180;
+  const CAP = res.capMinutesFromRole(ROLE_PATH, roleCfg && roleCfg.dailyCapMinutes);
   const capState = res.capped(ROOT, CAP);
   if (capState.capped) {
     store.updateJob(jobId, { state: 'capped', reason: 'وصل السقف اليومي ' + capState.capMinutes + ' دقيقة' });
@@ -418,9 +454,9 @@ async function processBook(job) {
   }
   const bk = booksMod.createBooks({ root: ROOT, log: log });
   /* السقف اليومي والسقف على القرص بيتحسبوا للكتب زي الفيديو بالظبط */
-  const capState = res.capped(ROOT, (roleCfg && roleCfg.dailyCapMinutes) || 180);
+  const capState = res.capped(ROOT, res.capMinutesFromRole(ROLE_PATH, roleCfg && roleCfg.dailyCapMinutes));
   if (capState.capped) {
-    store.updateJob(job.id, { state: 'capped', reason: 'وصل السقف اليومي ' + capState.capMinutes + ' دقيقة' });
+    store.updateJob(job.id, { state: 'capped', reason: 'وصل السقف اليومي ' + res.capText(capState.capMinutes) });
     log({ event: 'capped', job: job.id, usedMinutes: capState.usedMinutes, capMinutes: capState.capMinutes });
     currentId = null;
     return;
@@ -718,5 +754,7 @@ async function collectOnce(force) {
   }
   clearInterval(beat);
   safeBeat('stopped', null);
+  dropLock();
+  dropLock();
   log({ event: 'worker-exited' });
 })();

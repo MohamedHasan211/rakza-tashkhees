@@ -2,7 +2,7 @@
    البيانات في فولدر بيانات البرنامج، والصوت بيتحول لمكتوب على الجهاز بـ whisper.cpp. */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -134,6 +134,11 @@ function settings() {
   /* السحب الذاتي من النت: مفتوح افتراضياً (ده اللي محمد طلبه)، واللي بيقفله هو الإعداد ده.
      وهو مقفول: مفيش خلاصات، مفيش اكتشاف، مفيش دورات جمع، ومافيش إعادة بذر للمصادر. */
   if (s.marsadFetch !== false) s.marsadFetch = true;
+  /* 1.2.53: مرصد بيشتغل والبرنامج مقفول، وبيبدأ مع ويندوز — الاتنين افتراضياً
+     شغالين لأنه طلبهم بكلامه، والاتنين ظاهرين في الإعدادات عشان يتقفلوا. */
+  if (s.marsadBackground !== false) s.marsadBackground = true;
+  if (s.marsadStartWithWindows !== false) s.marsadStartWithWindows = true;
+  if (s.marsadWanted !== false) s.marsadWanted = true;
   return s;
 }
 
@@ -1629,6 +1634,86 @@ function checkHalfUpdate() {
   setTimeout(function () { app.quit(); }, 400);
 }
 
+/* ---------- 1.2.53: التربيز — سطح التحكم الحقيقي ----------
+   النافذة بقت بتتخفي بدل ما تقفل (لو الإعداد شغال)، والبرنامج بيفضل عايش في
+   التربيز عشان يقدر يوقف ويقفل مرصد. القرارات كلها في marsad/tray.js (دوال
+   خالصة، متختبرة)، وهنا التنفيذ بس. */
+const TRAY = require('./marsad/tray');
+let tray = null;
+let quitting = false;
+let hideNoticeShown = false;
+let trayTimer = null;
+
+function loginItemApply() {
+  try {
+    const on = settings().marsadStartWithWindows !== false;
+    if (process.platform === 'win32' && app.isPackaged) {
+      app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: ['--background'] });
+    }
+    return on;
+  } catch (e) { log('login item failed: ' + (e && e.message || e)); return false; }
+}
+
+function trayStatusNow() {
+  let st = { state: 'stopped' };
+  try { if (marsad) st = marsad.status(); } catch (e) { st = { state: 'failed' }; }
+  try {
+    if (marsadStore) {
+      const jobs = marsadStore.queue().jobs || [];
+      st.queue = { pending: jobs.filter(function (j) { return j.state === 'queued'; }).length };
+    }
+  } catch (e) {}
+  return st;
+}
+
+/* الإيقاف والتشغيل من الأيقونة بيكتبوا marsadWanted. ده اللي بيخلي «اقفل» قافل
+   فعلاً: فتح النافذة تاني مابيرجّعش يشغّله، إلا لو هو دوس تشغيل. */
+function setWanted(on) {
+  const st = settings();
+  st.marsadWanted = !!on;
+  writeJson(SETTINGS_FILE, st);
+  try {
+    if (on) { if (marsad) marsad.start(); }
+    else { if (marsad) marsad.stop(); }
+  } catch (e) { log('marsad wanted failed: ' + (e && e.message || e)); }
+  refreshTray();
+  return { ok: true, wanted: !!on };
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const st = trayStatusNow();
+  try { tray.setToolTip(TRAY.title(st)); } catch (e) {}
+  try {
+    tray.setContextMenu(Menu.buildFromTemplate(TRAY.menuTemplate(st, {
+      pause: function () { setWanted(false); },
+      resume: function () { setWanted(true); },
+      open: function () { showWindow(); },
+      quitMarsad: function () { setWanted(false); },
+      quitApp: function () { quitting = true; try { if (marsad) marsad.stop(); } catch (e) {} app.quit(); }
+    })));
+  } catch (e) { log('tray menu failed: ' + (e && e.message || e)); }
+}
+
+function createTray() {
+  if (tray) return tray;
+  const iconPath = path.join(__dirname, 'ui', 'assets', 'tray.png');
+  try { tray = new Tray(iconPath); }
+  catch (e) { log('tray unavailable: ' + (e && e.message || e)); tray = null; return null; }
+  try { tray.on('click', function () { showWindow(); }); } catch (e) {}
+  refreshTray();
+  if (!trayTimer) {
+    trayTimer = setInterval(refreshTray, 5000);
+    if (trayTimer.unref) trayTimer.unref();
+  }
+  return tray;
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  try { win.show(); win.focus(); } catch (e) {}
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -1644,6 +1729,24 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false
+    }
+  });
+  /* الإغلاق بقى «خفي» مش «اقفل»: البرنامج لازم يفضل عايش عشان الأيقونة تفضل
+     موجودة، ومرصد يكمّل. لو الإعداد مقفول، الإغلاق بيقفل زي الأول. */
+  win.on('close', function (e) {
+    const mode = TRAY.decideClose({ quitting: quitting, background: settings().marsadBackground !== false });
+    if (mode !== 'hide') return;
+    e.preventDefault();
+    try { win.hide(); } catch (e2) {}
+    /* مرة واحدة بس، وبكلام عادي: نافذة بتختفي من غير تفسير بتبان كإنها وقعت. */
+    if (!hideNoticeShown) {
+      hideNoticeShown = true;
+      try {
+        if (tray && tray.displayBalloon) {
+          tray.displayBalloon({ title: 'راكزا لسه شغالة', content: 'مرصد بيكمّل في الخلفية. الأيقونة جنب الساعة فيها التشغيل والإيقاف والخروج.' });
+        }
+      } catch (e3) {}
+      log('window hidden to the tray (marsad keeps working)');
     }
   });
   Menu.setApplicationMenu(null);
@@ -1746,6 +1849,75 @@ if (!gotLock) {
   }
   const marsadOff = { ok: false, disabled: true, why: 'مرصد مش متاح في النسخة دي' };
   ipcMain.handle('marsad:status', function () { return marsad ? marsad.status() : marsadOff; });
+  /* الإعدادين الجداد: الشغل والبرنامج مقفول، والبداية مع ويندوز. الاتنين
+     بيتطبقوا في اللحظة (اللوجين أيتم والأيقونة)، مش بعد إعادة تشغيل. */
+  /* سقف الشغل اليومي بالساعات: الرقم بيتقرا من ملف الدور نفسه اللي العامل بيقراه
+     (userDir/marsad/role.json)، والافتراضي ١٨ ساعة من resources.js. الشاشة بتعرض
+     المخزَّن مش اللي إحنا عايزينه — لو الملف فيه ١٢، بتقول ١٢. */
+  function capFile() { return path.join(USER_DIR, 'marsad', 'role.json'); }
+  function capNow() {
+    const resources = require('./marsad/resources');
+    let minutes = 0, source = 'default';
+    try {
+      const raw = JSON.parse(fs.readFileSync(capFile(), 'utf8'));
+      if (Number(raw && raw.dailyCapMinutes) > 0) { minutes = Number(raw.dailyCapMinutes); source = 'role'; }
+    } catch (e) { /* مفيش ملف دور لسه: الافتراضي */ }
+    if (!minutes) minutes = resources.DEFAULT_CAP_MINUTES;
+    return { minutes: minutes, hours: Math.round(minutes / 6) / 10, text: resources.capText(minutes), source: source };
+  }
+  function capSetHours(hours) {
+    const resources = require('./marsad/resources');
+    const h = Number(String(hours).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }));
+    if (!isFinite(h) || h < 1 || h > 24) return { ok: false, why: 'الساعات لازم تكون بين ١ و٢٤' };
+    const minutes = Math.round(h * 60);
+    const f = capFile();
+    let raw = {};
+    try { raw = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { raw = {}; }
+    /* نفس شكل الدور اللي المشرف بيكتبه، عشان الملف مايبقاش ناقص لو ده أول مرة */
+    if (!raw.name) {
+      raw.name = 'rakza';
+      raw.storage = '../marsad-data/rakza';
+      raw.browserProfile = '../marsad-browser/rakza';
+      raw.collectors = ['youtube', 'web', 'books'];
+      raw.measures = ['captions', 'transcript', 'scenes', 'ocr', 'motion'];
+    }
+    raw.dailyCapMinutes = minutes;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    writeJson(f, raw);
+    log('marsad cap: ' + minutes + ' min (' + resources.capText(minutes) + ') written to ' + f);
+    return Object.assign({ ok: true }, capNow());
+  }
+
+  function bgState() {
+    const s = settings();
+    const cap = capNow();
+    return {
+      background: s.marsadBackground !== false,
+      startWithWindows: s.marsadStartWithWindows !== false,
+      wanted: s.marsadWanted !== false,
+      capHours: cap.hours,
+      capMinutes: cap.minutes,
+      capText: cap.text,
+      capSource: cap.source,
+      loginItem: (function () { try { return app.getLoginItemSettings().openAtLogin === true; } catch (e) { return null; } })()
+    };
+  }
+  ipcMain.handle('marsad:bg-state', function () { return Object.assign({ ok: true }, bgState()); });
+  ipcMain.handle('marsad:bg', function (evt, patch) {
+    const p = patch || {};
+    const s = settings();
+    if (typeof p.background === 'boolean') s.marsadBackground = p.background;
+    if (typeof p.startWithWindows === 'boolean') s.marsadStartWithWindows = p.startWithWindows;
+    writeJson(SETTINGS_FILE, s);
+    const applied = loginItemApply();
+    refreshTray();
+    let capResult = null;
+    if (p.capHours !== undefined && p.capHours !== null && p.capHours !== '') {
+      capResult = capSetHours(p.capHours);
+      if (!capResult.ok) return Object.assign({ ok: false, why: capResult.why }, bgState());
+    }
+    return Object.assign({ ok: true, loginItemApplied: applied }, bgState(), capResult ? { capSet: true } : {});
+  });
   ipcMain.handle('marsad:start', function () { return marsad ? marsad.start() : marsadOff; });
   ipcMain.handle('marsad:stop', function () { return marsad ? marsad.stop() : marsadOff; });
 
@@ -1803,6 +1975,57 @@ if (!gotLock) {
     if (!/^https?:\/\//i.test(u)) return { ok: false, why: 'الرابط لازم يبدأ بـ http أو https' };
     const job = marsadStore.addJob({ source: '', kind: 'catalogue', sourceUrl: u });
     return { ok: true, id: job.id, kind: 'catalogue', sourceUrl: u };
+  });
+
+  /* ---------- كتب من الجهاز: ملف واحد أو فولدر كامل ----------
+     الفئة بتيجي من اسم الفولدر جوه الفولدر المختار، زي ما هو مكتوب. الكتب اللي في
+     الجذر بتتحت «غير مصنّف». مفيش تخمين فئة من اسم الكتاب ولا من محتواه — الفولدر
+     هو اللي بيقول. والكتاب بيتنسخ جوه مرصد عشان مايقعش لو الملف الأصلي اتنقل. */
+  function queueLocalBooks(list) {
+    const booksMod = require('./marsad/books');
+    const root = path.join(USER_DIR, 'marsad-data', 'rakza');
+    const queued = [], refused = [];
+    list.forEach(function (it) {
+      try {
+        const local = booksMod.copyLocalBook(root, it.file, it.category);
+        const job = marsadStore.addJob({
+          kind: 'book', source: local.file, sourceUrl: local.file, format: local.format,
+          category: local.category, title: local.title,
+          collected: { file: local.file, bytes: local.bytes, format: local.format }
+        });
+        queued.push({ id: job.id, title: local.title, category: local.category, format: local.format });
+      } catch (e) {
+        refused.push({ file: path.basename(String(it.file || '')), why: String(e && e.message || e) });
+      }
+    });
+    log('marsad: local books queued=' + queued.length + ' refused=' + refused.length);
+    return { ok: queued.length > 0, count: queued.length, queued: queued, refused: refused,
+      why: queued.length ? '' : 'مفيش كتاب اتضاف' };
+  }
+  ipcMain.handle('marsad:add-book', async function (evt, filePath) {
+    if (!marsadStore) return marsadNoStore;
+    const booksMod = require('./marsad/books');
+    let p = filePath;
+    if (!p) {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'اختار كتاب',
+        properties: ['openFile'],
+        filters: [{ name: 'كتب', extensions: ['pdf', 'epub', 'txt'] }]
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+      p = r.filePaths[0];
+    }
+    if (!fs.existsSync(p)) return { ok: false, why: 'الملف مش موجود: ' + p };
+    return queueLocalBooks([{ file: p, category: booksMod.UNCATEGORIZED }]);
+  });
+  ipcMain.handle('marsad:add-book-folder', async function () {
+    if (!marsadStore) return marsadNoStore;
+    const r = await dialog.showOpenDialog(win, { title: 'اختار فولدر كتب', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+    const booksMod = require('./marsad/books');
+    const list = booksMod.scanBookFolder(r.filePaths[0]);
+    if (!list.length) return { ok: false, why: 'مفيش كتب (PDF أو EPUB أو TXT) في الفولدر ده' };
+    return queueLocalBooks(list);
   });
 
   /* ---------- مادة مرصد اللي تدخل التشخيص ----------
@@ -1948,6 +2171,7 @@ if (!gotLock) {
       jobs: (q.jobs || []).map(function (j) {
         return { id: j.id, kind: j.kind, state: j.state, stage: j.stage, reason: j.reason || '', note: j.note || '',
           source: j.sourceUrl || j.source || '', createdAt: j.createdAt,
+          category: j.category || '', title: j.title || '', format: j.format || '',
           done: Object.keys(j.done || {}) };
       })
     };
@@ -2068,11 +2292,25 @@ if (!gotLock) {
     packKeepCurrent();
     const packNow = readPackFrom(UI_DIR);
     log('pack ' + (packNow.version || 'missing') + ' · ' + (packNow.rulesTotal || 0) + ' rules · signature ' + (packNow.sigOk ? 'ok' : 'FAILED') + ' · hash ' + (packNow.hashOk ? 'ok' : 'MISMATCH'));
-    createWindow();
-    try { marsad.start(); } catch (e) { log('marsad start failed: ' + e); }
+    const backgroundStart = process.argv.indexOf('--background') >= 0;
+    if (!backgroundStart) createWindow();
+    else log('started with --background: tray only, no window');
+    createTray();
+    loginItemApply();
+    if (settings().marsadWanted !== false) {
+      try { marsad.start(); } catch (e) { log('marsad start failed: ' + e); }
+    } else {
+      log('marsad wanted=false: not starting the worker on this open');
+    }
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
-  app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
+  app.on('window-all-closed', function () {
+    /* في وضع الخلفية النافذة بتتخفي مش بتتقفل، فالسطر ده حالات نادرة (نافذة
+       اتقفلت بالكود). لو الإعداد شغال، البرنامج بيفضل في التربيز. */
+    if (!quitting && settings().marsadBackground !== false) { log('window-all-closed: staying in the tray'); return; }
+    log('window-all-closed: quitting');
+    app.quit();
+  });
 }
