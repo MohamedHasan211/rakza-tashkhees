@@ -427,15 +427,21 @@
       var missNames = (tools.missing || []).map(function (m) { return m.tool; });
       var want = [['ffmpeg', tools.ffmpeg], ['ffprobe', tools.ffprobe], ['whisper', tools.whisper],
         ['whisper-model', tools.whisperModel], ['tesseract', tools.tesseract], ['pdftotext', tools.pdftotext]];
+      /* السطر اللي تحت لازم يتقال من اللي اتقال فوق بالظبط: كل علامة ✕ بتتحسب،
+         مش بس الأدوات «المطلوبة». قبل كده كان ممكن يكون فيه ✕ على pdftotext
+         والسطر يقول «كل الأدوات المطلوبة موجودة» — تناقض في نفس الكارت. */
+      var chipMiss = [];
       want.forEach(function (pair) {
         var miss = !pair[1] || missNames.indexOf(pair[0]) >= 0;
+        if (miss) chipMiss.push(pair[0]);
         chips.appendChild(el('span', { class: 'ms-tool' + (miss ? ' miss' : ''), 'data-no-i18n': '1', text: (miss ? '✕ ' : '✓ ') + pair[0] }));
       });
       var ytdlpMiss = !tools.ytdlp;
+      if (ytdlpMiss) chipMiss.push('yt-dlp');
       chips.appendChild(el('span', { class: 'ms-tool' + (ytdlpMiss ? ' miss' : ''), 'data-no-i18n': '1', text: (ytdlpMiss ? '✕ ' : '✓ ') + 'yt-dlp' }));
       tcard.appendChild(chips);
-      if (missNames.length) {
-        tcard.appendChild(el('p', { class: 'hint', text: 'ناقص ' + ar(missNames.length) + ' من ' + ar(want.length) + '، والشغلانة اللي محتاجاه هتفشل برسالة تقول إيه الناقص.' }));
+      if (chipMiss.length) {
+        tcard.appendChild(el('p', { class: 'hint', text: 'ناقص ' + ar(chipMiss.length) + ' من ' + ar(want.length + 1) + ': ' + chipMiss.join(' · ') + '. الشغلانة اللي محتاجة أداة ناقصة هتفشل برسالة تقول إيه الناقص، والباقي بيكمّل.' }));
         (tools.missing || []).forEach(function (m) {
           tcard.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
             el('div', { class: 'qhelp-head', text: m.tool }),
@@ -443,12 +449,17 @@
             el('div', { class: 'qhelp-fix' }, msSplit(m.fix))
           ]));
         });
+        /* الأدوات الاختيارية (pdftotext/yt-dlp) ليها شرحها هي كمان — مش أول واحدة بس */
+        (tools.optionalMissing || []).forEach(function (m) {
+          if (chipMiss.indexOf(m.tool) < 0) return;
+          tcard.appendChild(el('div', { class: 'qhelp', 'data-no-i18n': '1' }, [
+            el('div', { class: 'qhelp-head', text: m.tool }),
+            el('div', { text: m.why }),
+            el('div', { class: 'qhelp-fix' }, msSplit(m.fix))
+          ]));
+        });
       } else {
-        tcard.appendChild(el('p', { class: 'hint', text: 'كل الأدوات المطلوبة موجودة.' }));
-      }
-      if (ytdlpMiss) {
-        var opt = (tools.optionalMissing || [])[0];
-        tcard.appendChild(el('p', { class: 'hint', text: (opt ? opt.why + ' ' + opt.fix : 'أداة تنزيل الروابط (yt-dlp) مش موجودة — الروابط بس هي اللي بتقف.') }));
+        tcard.appendChild(el('p', { class: 'hint', text: 'كل الأدوات اللي فوق موجودة.' }));
       }
     }
     s.appendChild(tcard);

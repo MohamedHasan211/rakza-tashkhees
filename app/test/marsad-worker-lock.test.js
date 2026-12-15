@@ -124,6 +124,15 @@ function deadPid() {
     const again = WL.take(dataRoot, { role: 'test' });
     ok(again.ok === true, 'التشغيل اللي بعد الإيقاف مابيتعلّقش على قفل قديم');
     WL.release(dataRoot, process.pid);
+    /* النبضة اللي بيكتبها اللي وقّف: لازم تكون JSON سليم بيقول «واقف»، ومكتوبة ذرّياً
+       زي كل كاتب تاني — التربيز بيقرا الملف ده كل ٣ ثواني، ونصف ملف = حالة مالهاش معنى. */
+    const hbRaw = (function () { try { return fs.readFileSync(path.join(dataRoot, 'heartbeat.json'), 'utf8'); } catch (e) { return ''; } })();
+    let hb = null;
+    try { hb = JSON.parse(hbRaw); } catch (e) { hb = null; }
+    ok(hb && hb.state === 'stopped', 'النبضة النهائية JSON سليم وبيقول واقف (' + String(hbRaw).slice(0, 60) + ')');
+    const supSrc = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
+    ok(/atomic\.writeJson\(heartbeatPath/.test(supSrc), 'النبضة النهائية بتتكتب ذرّياً زي باقي الكتابات');
+    ok(!/fs\.writeFileSync\(heartbeatPath/.test(supSrc), 'فيه كاتب للنبضة بيستخدم كتابة على الهوا');
   }
 
   /* ٣ج) القفل مابيتشالش بإيد حد تاني */
@@ -176,6 +185,15 @@ function deadPid() {
     sup2.stop();
   }
 
-  console.log('marsad-worker-lock.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
+  /* ٥) مفيش تكرار: القفل بيتشال مرة واحدة في نهاية الحلقة */
+{
+  const worker = fs.readFileSync(path.join(PATHS.marsadDir, 'worker.js'), 'utf8');
+  const dupes = worker.match(/dropLock\(\);\s*\n\s*dropLock\(\);/g) || [];
+  ok(dupes.length === 0, 'فيه dropLock متكرر ورا بعضه (' + dupes.length + ') — دمج يدوي، بيتشال');
+  const calls = (worker.match(/^\s*dropLock\(\);/gm) || []).length;
+  ok(calls >= 1, 'مفيش dropLock خالص في العامل');
+}
+
+console.log('marsad-worker-lock.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
   if (fail) process.exit(1);
 })();

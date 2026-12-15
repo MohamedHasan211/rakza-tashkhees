@@ -667,7 +667,13 @@
   function updWhy(d) {
     if (!d) return 'السبب مش معروف';
     var code = d.code || (typeof d === 'string' ? d : '');
-    var why = UPD_WHY[code] || (code ? code : 'السبب مش معروف');
+    var why = UPD_WHY[code] || (code ? code : '');
+    /* من غير كود: بنقول الخطوة اللي وقف عندها بدل «السبب مش معروف». الخطوة
+       موجودة في السجل (step/step_label)، وسكوتها كان بيسيب محمد مش عارف حاجة. */
+    if (!why) {
+      var st = d.step_label || d.step || '';
+      why = st ? ('وقف عند خطوة: ' + st) : 'السبب مش معروف (مفيش كود ولا خطوة في السجل)';
+    }
     if (d.detail) why += ' (' + d.detail + ')';
     return why;
   }
@@ -729,12 +735,19 @@
     if (updateState.last) {
       var last = updateState.last;
       var when = last.at ? fmtDate(last.at) : '';
-      var line = last.status === 'ok'
+      /* السجل بيتكتب بحقل «result» مش «status». القراءة بحقل غلط كانت بتخلي
+         التحديث الناجح يتقري «فشل — السبب مش معروف» جنب «إنت على آخر نسخة»:
+         تناقض في نفس الكارت، وسبب مجهول لمحمد. */
+      var updRes = last.result || last.status || '';
+      var line = updRes === 'ok'
         ? ('آخر تحديث: نجح' + (last.to ? ' — نسخة ' + last.to : ''))
-        : last.status === 'rollback'
+        : updRes === 'rollback'
           ? 'آخر تحديث: رجعنا النسخة اللي قبله'
           : ('آخر تحديث: فشل — ' + updWhy(last));
       card.appendChild(el('p', { class: 'hint', text: line + (when ? ' · ' + when : '') }));
+      if (updRes && updRes !== 'ok' && updRes !== 'rollback' && ver && last.to && String(ver) === String(last.to)) {
+        card.appendChild(el('p', { class: 'hint', text: 'المحاولة دي كانت للنسخة ' + last.to + '، وهي نفس النسخة اللي شغالة عندك دلوقتي — يعني اللي عندك محدّث.' }));
+      }
       /* مساعد مات: الكلام لازم يقول الخطوة الجاية، مش بس إن حاجة فشلت. */
       if (last.code === 'HELPER_GONE') {
         card.appendChild(el('p', { class: 'hint', text: 'النسخة اللي عندك شغالة زي ما هي. دوس "حدّث دلوقتي" تاني؛ ولو وقف تاني عند نفس الخطوة، استعمل الطريق اليدوي اللي تحت.' }));

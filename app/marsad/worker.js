@@ -755,6 +755,5 @@ async function collectOnce(force) {
   clearInterval(beat);
   safeBeat('stopped', null);
   dropLock();
-  dropLock();
   log({ event: 'worker-exited' });
 })();
