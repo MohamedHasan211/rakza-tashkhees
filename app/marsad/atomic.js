@@ -10,18 +10,41 @@ const crypto = require('crypto');
 
 let counter = 0;
 const STALE_MS = 10000;          // قفل أقدم من ١٠ ثواني = صاحبه مات
-const DEFAULT_TIMEOUT = 8000;
+const DEFAULT_TIMEOUT = 20000;
+
+/* قفل متداخل: نفس العملية اللي ماسكة القفل بتنادي write() وهي جوه updateJson — قبل كده
+   كانت بتحاول تاخد القفل تاني، وبعد المهلة كانت بتشيل قفلها هي وتكتب في نص كتابة تانية.
+   ده كان بيضيع بيانات على ويندوز بالذات (الأقفال هناك إجبارية فالتنازع بيطول). */
+const held = new Set();
+
+/* على ويندوز، الـrename والـunlink بيفشلوا بـEPERM/EACCES/EBUSY لو حد فاتح الملف في اللحظة
+   دي — Defender بيفتح الملفات اللي لسه بتتكتب، وقارئ بيقرا الملف في نفس اللحظة.
+   على لينكس ده مش بيحصل أصلاً. فبنعيد المحاولة عدد محدود بدل ما الكتابة تضيع. */
+const RETRY_CODES = { EPERM: 1, EACCES: 1, EBUSY: 1, EMFILE: 1, ENFILE: 1 };
+function retrySync(fn, tries) {
+  const n = tries || 40;
+  let last = null;
+  for (let i = 0; i < n; i++) {
+    try { return fn(); } catch (e) {
+      last = e;
+      if (!RETRY_CODES[e.code]) throw e;
+      sleepSync(5 + Math.min(50, i * 2));
+    }
+  }
+  throw last;
+}
 
 function sleepSync(ms) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { /* بيئة مش بتدعم */ }
 }
 
 function withLock(file, fn, opts) {
+  if (held.has(file)) return fn();
   const o = opts || {};
   const lock = file + '.lock';
   const timeout = o.timeout || DEFAULT_TIMEOUT;
   const t0 = Date.now();
-  let held = false;
+  let isHeld = false;
   let lockOwner = '';
   fs.mkdirSync(path.dirname(file), { recursive: true });
   for (;;) {
@@ -30,7 +53,7 @@ function withLock(file, fn, opts) {
       /* القفل بيحمل هوية صاحبه، عشان محدش يشيل قفل مش بتاعه */
       try { fs.writeSync(fd, String(process.pid) + ':' + crypto.randomBytes(6).toString('hex')); } catch (e) {}
       fs.closeSync(fd);
-      held = true;
+      isHeld = true;
       lockOwner = fs.readFileSync(lock, 'utf8');
       break;
     } catch (e) {
@@ -48,21 +71,40 @@ function withLock(file, fn, opts) {
         }
         stale = (Date.now() - st.mtimeMs > STALE_MS) && !alive;
       } catch (e2) { stale = false; }       // القفل اتشال بين اللحظتين: نعيد المحاولة
-      if (stale) { try { fs.unlinkSync(lock); } catch (e3) {} continue; }
+      if (stale) { try { retrySync(function () { fs.unlinkSync(lock); }); } catch (e3) {} continue; }
       if (Date.now() - t0 > timeout) {
-        /* ما نضيّعش كتابة عشان قفل عالق: بنشيله ونكمّل — أفضل من شغلانة تختفي في السكات */
-        try { fs.unlinkSync(lock); } catch (e4) {}
-        continue;
+        /* قفل عالق: بنشيله بس لو صاحبه مات أو القفل قديم بجد. شيل قفل صاحبه حيّ هو نفسه
+           العيب الأصلي (كتابة بتضيع) — وعلى ويندوز الأقفال إجبارية فالتنازع بيطول،
+           وده اللي كان بيخلي الشغل يتسرق في السكات. */
+        let owner = { alive: true, age: Date.now() };
+        try {
+          const st2 = fs.statSync(lock);
+          owner.age = Date.now() - st2.mtimeMs;
+          const raw2 = fs.readFileSync(lock, 'utf8');
+          const pid2 = parseInt(String(raw2).split(':')[0], 10);
+          let alive2 = false;
+          if (isFinite(pid2) && pid2 > 0) {
+            try { process.kill(pid2, 0); alive2 = true; } catch (e5) { alive2 = (e5.code === 'EPERM'); }
+          }
+          owner.alive = alive2;
+        } catch (e6) { continue; } /* القفل اتشال: نعيد المحاولة */
+        if (!owner.alive || owner.age > STALE_MS * 6) {
+          try { retrySync(function () { fs.unlinkSync(lock); }); } catch (e4) {}
+          continue;
+        }
+        throw new Error('القفل مش فاضي: ' + path.basename(lock) + ' محتجز من عملية شغالة (' + Math.round(owner.age / 1000) + ' ثانية) — مفيش كتابة اتعملت عشان مايضيعش شغل');
       }
       sleepSync(2 + Math.floor(Math.random() * 10));
     }
   }
+  held.add(file);
   try {
     return fn();
   } finally {
-    if (held) {
+    held.delete(file);
+    if (isHeld) {
       /* بنشيل القفل بس لو لسه بتاعنا (محدش شاله واستولى عليه) */
-      try { if (fs.readFileSync(lock, 'utf8') === lockOwner) fs.unlinkSync(lock); } catch (e) {}
+      try { if (fs.readFileSync(lock, 'utf8') === lockOwner) retrySync(function () { fs.unlinkSync(lock); }); } catch (e) {}
     }
   }
 }
@@ -76,9 +118,10 @@ function writeJsonLocked(file, obj) {
   const tmp = tmpName(file);
   try {
     fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
-    fs.renameSync(tmp, file);
+    /* الـrename فوق ملف موجود: على ويندوز بيفشل لو الملف مفتوح في اللحظة دي */
+    retrySync(function () { fs.renameSync(tmp, file); });
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (e2) {}
+    try { retrySync(function () { fs.unlinkSync(tmp); }); } catch (e2) {}
     throw e;
   }
   return true;
@@ -120,4 +163,4 @@ function updateJson(file, dflt, mutate) {
   });
 }
 
-module.exports = { withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
+module.exports = { retrySync: retrySync, withLock: withLock, writeJson: writeJson, readJson: readJson, readJsonBackup: readJsonBackup, updateJson: updateJson, tmpName: tmpName, STALE_MS: STALE_MS };
