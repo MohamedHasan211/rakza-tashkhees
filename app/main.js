@@ -2,7 +2,7 @@
    البيانات في فولدر بيانات البرنامج، والصوت بيتحول لمكتوب على الجهاز بـ whisper.cpp. */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -134,6 +134,11 @@ function settings() {
   /* السحب الذاتي من النت: مفتوح افتراضياً (ده اللي محمد طلبه)، واللي بيقفله هو الإعداد ده.
      وهو مقفول: مفيش خلاصات، مفيش اكتشاف، مفيش دورات جمع، ومافيش إعادة بذر للمصادر. */
   if (s.marsadFetch !== false) s.marsadFetch = true;
+  /* 1.2.53: مرصد بيشتغل والبرنامج مقفول، وبيبدأ مع ويندوز — الاتنين افتراضياً
+     شغالين لأنه طلبهم بكلامه، والاتنين ظاهرين في الإعدادات عشان يتقفلوا. */
+  if (s.marsadBackground !== false) s.marsadBackground = true;
+  if (s.marsadStartWithWindows !== false) s.marsadStartWithWindows = true;
+  if (s.marsadWanted !== false) s.marsadWanted = true;
   return s;
 }
 
@@ -1629,6 +1634,86 @@ function checkHalfUpdate() {
   setTimeout(function () { app.quit(); }, 400);
 }
 
+/* ---------- 1.2.53: التربيز — سطح التحكم الحقيقي ----------
+   النافذة بقت بتتخفي بدل ما تقفل (لو الإعداد شغال)، والبرنامج بيفضل عايش في
+   التربيز عشان يقدر يوقف ويقفل مرصد. القرارات كلها في marsad/tray.js (دوال
+   خالصة، متختبرة)، وهنا التنفيذ بس. */
+const TRAY = require('./marsad/tray');
+let tray = null;
+let quitting = false;
+let hideNoticeShown = false;
+let trayTimer = null;
+
+function loginItemApply() {
+  try {
+    const on = settings().marsadStartWithWindows !== false;
+    if (process.platform === 'win32' && app.isPackaged) {
+      app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: ['--background'] });
+    }
+    return on;
+  } catch (e) { log('login item failed: ' + (e && e.message || e)); return false; }
+}
+
+function trayStatusNow() {
+  let st = { state: 'stopped' };
+  try { if (marsad) st = marsad.status(); } catch (e) { st = { state: 'failed' }; }
+  try {
+    if (marsadStore) {
+      const jobs = marsadStore.queue().jobs || [];
+      st.queue = { pending: jobs.filter(function (j) { return j.state === 'queued'; }).length };
+    }
+  } catch (e) {}
+  return st;
+}
+
+/* الإيقاف والتشغيل من الأيقونة بيكتبوا marsadWanted. ده اللي بيخلي «اقفل» قافل
+   فعلاً: فتح النافذة تاني مابيرجّعش يشغّله، إلا لو هو دوس تشغيل. */
+function setWanted(on) {
+  const st = settings();
+  st.marsadWanted = !!on;
+  writeJson(SETTINGS_FILE, st);
+  try {
+    if (on) { if (marsad) marsad.start(); }
+    else { if (marsad) marsad.stop(); }
+  } catch (e) { log('marsad wanted failed: ' + (e && e.message || e)); }
+  refreshTray();
+  return { ok: true, wanted: !!on };
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const st = trayStatusNow();
+  try { tray.setToolTip(TRAY.title(st)); } catch (e) {}
+  try {
+    tray.setContextMenu(Menu.buildFromTemplate(TRAY.menuTemplate(st, {
+      pause: function () { setWanted(false); },
+      resume: function () { setWanted(true); },
+      open: function () { showWindow(); },
+      quitMarsad: function () { setWanted(false); },
+      quitApp: function () { quitting = true; try { if (marsad) marsad.stop(); } catch (e) {} app.quit(); }
+    })));
+  } catch (e) { log('tray menu failed: ' + (e && e.message || e)); }
+}
+
+function createTray() {
+  if (tray) return tray;
+  const iconPath = path.join(__dirname, 'ui', 'assets', 'tray.png');
+  try { tray = new Tray(iconPath); }
+  catch (e) { log('tray unavailable: ' + (e && e.message || e)); tray = null; return null; }
+  try { tray.on('click', function () { showWindow(); }); } catch (e) {}
+  refreshTray();
+  if (!trayTimer) {
+    trayTimer = setInterval(refreshTray, 5000);
+    if (trayTimer.unref) trayTimer.unref();
+  }
+  return tray;
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  try { win.show(); win.focus(); } catch (e) {}
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -1644,6 +1729,24 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false
+    }
+  });
+  /* الإغلاق بقى «خفي» مش «اقفل»: البرنامج لازم يفضل عايش عشان الأيقونة تفضل
+     موجودة، ومرصد يكمّل. لو الإعداد مقفول، الإغلاق بيقفل زي الأول. */
+  win.on('close', function (e) {
+    const mode = TRAY.decideClose({ quitting: quitting, background: settings().marsadBackground !== false });
+    if (mode !== 'hide') return;
+    e.preventDefault();
+    try { win.hide(); } catch (e2) {}
+    /* مرة واحدة بس، وبكلام عادي: نافذة بتختفي من غير تفسير بتبان كإنها وقعت. */
+    if (!hideNoticeShown) {
+      hideNoticeShown = true;
+      try {
+        if (tray && tray.displayBalloon) {
+          tray.displayBalloon({ title: 'راكزا لسه شغالة', content: 'مرصد بيكمّل في الخلفية. الأيقونة جنب الساعة فيها التشغيل والإيقاف والخروج.' });
+        }
+      } catch (e3) {}
+      log('window hidden to the tray (marsad keeps working)');
     }
   });
   Menu.setApplicationMenu(null);
@@ -1746,6 +1849,28 @@ if (!gotLock) {
   }
   const marsadOff = { ok: false, disabled: true, why: 'مرصد مش متاح في النسخة دي' };
   ipcMain.handle('marsad:status', function () { return marsad ? marsad.status() : marsadOff; });
+  /* الإعدادين الجداد: الشغل والبرنامج مقفول، والبداية مع ويندوز. الاتنين
+     بيتطبقوا في اللحظة (اللوجين أيتم والأيقونة)، مش بعد إعادة تشغيل. */
+  function bgState() {
+    const s = settings();
+    return {
+      background: s.marsadBackground !== false,
+      startWithWindows: s.marsadStartWithWindows !== false,
+      wanted: s.marsadWanted !== false,
+      loginItem: (function () { try { return app.getLoginItemSettings().openAtLogin === true; } catch (e) { return null; } })()
+    };
+  }
+  ipcMain.handle('marsad:bg-state', function () { return Object.assign({ ok: true }, bgState()); });
+  ipcMain.handle('marsad:bg', function (evt, patch) {
+    const p = patch || {};
+    const s = settings();
+    if (typeof p.background === 'boolean') s.marsadBackground = p.background;
+    if (typeof p.startWithWindows === 'boolean') s.marsadStartWithWindows = p.startWithWindows;
+    writeJson(SETTINGS_FILE, s);
+    const applied = loginItemApply();
+    refreshTray();
+    return Object.assign({ ok: true, loginItemApplied: applied }, bgState());
+  });
   ipcMain.handle('marsad:start', function () { return marsad ? marsad.start() : marsadOff; });
   ipcMain.handle('marsad:stop', function () { return marsad ? marsad.stop() : marsadOff; });
 
@@ -2068,11 +2193,25 @@ if (!gotLock) {
     packKeepCurrent();
     const packNow = readPackFrom(UI_DIR);
     log('pack ' + (packNow.version || 'missing') + ' · ' + (packNow.rulesTotal || 0) + ' rules · signature ' + (packNow.sigOk ? 'ok' : 'FAILED') + ' · hash ' + (packNow.hashOk ? 'ok' : 'MISMATCH'));
-    createWindow();
-    try { marsad.start(); } catch (e) { log('marsad start failed: ' + e); }
+    const backgroundStart = process.argv.indexOf('--background') >= 0;
+    if (!backgroundStart) createWindow();
+    else log('started with --background: tray only, no window');
+    createTray();
+    loginItemApply();
+    if (settings().marsadWanted !== false) {
+      try { marsad.start(); } catch (e) { log('marsad start failed: ' + e); }
+    } else {
+      log('marsad wanted=false: not starting the worker on this open');
+    }
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
-  app.on('window-all-closed', function () { log('window-all-closed: quitting'); app.quit(); });
+  app.on('window-all-closed', function () {
+    /* في وضع الخلفية النافذة بتتخفي مش بتتقفل، فالسطر ده حالات نادرة (نافذة
+       اتقفلت بالكود). لو الإعداد شغال، البرنامج بيفضل في التربيز. */
+    if (!quitting && settings().marsadBackground !== false) { log('window-all-closed: staying in the tray'); return; }
+    log('window-all-closed: quitting');
+    app.quit();
+  });
 }

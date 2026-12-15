@@ -1087,9 +1087,47 @@
       } }, [document.createTextNode('وقّفه')]));
       bar.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { refresh(); } }, [document.createTextNode('حدّث الحالة')]));
     }
+    /* 1.2.53: الإعدادين اللي بيخلوا مرصد يشتغل والبرنامج مقفول. ظاهرين هنا
+       بنفس الصف اللي بيشوفه، والافتراضي شغال — ومكتوب بالنص اللي بيحصل لو
+       قفلهم، عشان مايكونش إعداد مخفي بيغيّر سلوك البرنامج. */
+    var bgCard = el('div', { class: 'qhelp', 'data-no-i18n': '1', style: 'margin-top:10px' }, [
+      el('div', { class: 'qhelp-head', text: 'الشغل في الخلفية' }),
+      el('div', { class: 'hint', text: 'بيتقرا…' })
+    ]);
+    card.appendChild(bgCard);
+    function paintBg(st) {
+      if (!st) { bgCard.lastChild.textContent = 'مش متاح في النسخة دي'; return; }
+      bgCard.lastChild.textContent = '';
+      function toggle(key, label, on) {
+        var box = el('label', { style: 'display:flex;align-items:center;gap:8px;margin-top:6px' }, []);
+        var inp = el('input', { type: 'checkbox' });
+        inp.checked = !!on;
+        inp.addEventListener('change', function () {
+          if (!api.marsad || !api.marsad.bg) return;
+          var patch = {};
+          patch[key] = inp.checked;
+          api.marsad.bg(patch).then(function (r) { if (r && r.ok) { toast('اتحفظ'); paintBg(r); } else { toast('مش قادر أحفظ الإعداد'); } },
+            function () { toast('مش قادر أحفظ الإعداد'); });
+        });
+        box.appendChild(inp);
+        box.appendChild(document.createTextNode(label));
+        bgCard.lastChild.appendChild(box);
+      }
+      toggle('startWithWindows', 'مرصد يبدأ مع ويندوز', st.startWithWindows);
+      toggle('background', 'يكمّل والبرنامج مقفول', st.background);
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: st.background
+        ? 'قفل النافذة بيخفيها ومرصد بيكمّل. الأيقونة جنب الساعة فيها التشغيل والإيقاف والخروج.'
+        : 'قفل النافذة بيقفل البرنامج ومرصد معاه. الشغل اللي شغال بيقف.' }));
+      if (st.wanted === false) {
+        bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'مرصد مقفول بإيدك من الأيقونة — مايرجعش لوحده. دوس «تشغيل مرصد» فوق عشان يرجع.' }));
+      }
+      bgCard.lastChild.appendChild(el('p', { class: 'hint', text: 'حالة البداية مع ويندوز في النظام: ' + (st.loginItem === true ? 'مسجّل' : (st.loginItem === false ? 'مش مسجّل' : 'مش معروف')) }));
+    }
     function refresh() {
-      if (!api.marsad) { paint(null); return; }
+      if (!api.marsad) { paint(null); paintBg(null); return; }
       api.marsad.status().then(paint, function () { paint(null); });
+      if (api.marsad.bgState) api.marsad.bgState().then(paintBg, function () { paintBg(null); });
+      else paintBg(null);
     }
     refresh();
     return card;

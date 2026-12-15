@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('rakza', {
 
   marsad: {
     status: () => ipcRenderer.invoke('marsad:status'),
+    bg: (patch) => ipcRenderer.invoke('marsad:bg', patch),
+    bgState: () => ipcRenderer.invoke('marsad:bg-state'),
     start: () => ipcRenderer.invoke('marsad:start'),
     stop: () => ipcRenderer.invoke('marsad:stop'),
     addFile: (p) => ipcRenderer.invoke('marsad:add-file', p),
