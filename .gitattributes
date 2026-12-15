@@ -2,3 +2,4 @@
 app/ui/rules.js -text
 app/ui/pack.json -text
 app/ui/_parts/*.txt -text
+core/** -text
