@@ -327,11 +327,11 @@
   }
 
   /* ---------------- مرصد ---------------- */
-  var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة', escalate: 'محتاج حكمك', pooled: 'مستني تأكيد' };
+  var MARSAD_STATE_AR = { running: 'شغال', stopped: 'واقف', starting: 'بيبدأ', error: 'فيه خطأ', none: 'مفيش نبضة', escalate: 'محتاج حكمك', pooled: 'مستني تأكيد', accepted: 'مصدرين متفقين' };
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], loaded: false };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], channels: null, catalogues: null, evidence: null, gate: 'open', discovery: null, browser: null, loaded: false };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -339,8 +339,10 @@
   var MARSAD_STAGE_AR = {
     probe: 'قياس الملف', captions: 'تفريغ الصوت', scenes: 'تقطيع المشاهد',
     motion: 'قياس الحركة', ocr: 'قراية النص من الصورة', timeline: 'بناء التايم لاين',
-    done: 'خلص', tools: 'فحص الأدوات'
+    fetch: 'تنزيل', extract: 'قراءة الملف', enumerate: 'سحب قايمة الفيديوهات', discover: 'اكتشاف الكتب',
+    unreadable: 'الكتاب مش مقروء', done: 'خلص', tools: 'فحص الأدوات'
   };
+  var MARSAD_KIND_AR = { 'local-video': 'ملف', url: 'رابط', book: 'كتاب', channel: 'قناة', catalogue: 'مكتبة كتب' };
   /* #٣٧: كان فيه تعريف تاني بنفس الاسم بيغطي الأول — اتشال واتدمج فوق */
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
@@ -366,6 +368,13 @@
     var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; } }, function () {});
     var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
+    if (api.marsad.fetch) api.marsad.fetch().then(function (r) { if (r && r.ok) marsadView.fetch = r.fetch; }, function () {});
+    if (api.marsad.paid) api.marsad.paid().then(function (r) { if (r && r.ok) { marsadView.paid = r; if (r.tested) { toast(r.tested.ok ? 'المفتاح شغال' : ('المفتاح مش شغال: ' + (r.tested.why || ''))); marsadRefresh(true); } } }, function () {});
+    if (api.marsad.channels) api.marsad.channels().then(function (r) { if (r && r.ok) marsadView.channels = r.channels || []; }, function () {});
+    if (api.marsad.books) api.marsad.books().then(function (r) { if (r && r.ok) marsadView.catalogues = r.catalogues || []; }, function () {});
+    if (api.marsad.evidence) api.marsad.evidence().then(function (r) { if (r && r.ok) { marsadView.evidence = r; marsadView.gate = r.gate; } }, function () {});
+    if (api.marsad.discovery) api.marsad.discovery().then(function (r) { if (r && r.ok) marsadView.discovery = r.runs || []; }, function () {});
+    if (api.marsad.browser) api.marsad.browser().then(function (r) { if (r && r.ok) marsadView.browser = r; }, function () {});
     return Promise.all([st, q, rv, sc]).then(function () { marsadView.loaded = true; render(); });
   }
 
@@ -404,7 +413,8 @@
 
     s.appendChild(el('div', { class: 'card' }, [
       el('h1', { text: 'مرصد' }),
-      el('p', { class: 'hint', text: 'بيدخل فيديو من جهازك أو رابط، بيقيس الصوت والصورة والحركة، وبيطلع كل بند بمصدره. مفيش بند بيدخل التحليل من غير قرارك.' })
+      el('p', { class: 'hint', text: 'بيدخل فيديو من جهازك، أو رابط فيديو، أو قناة يوتيوب، أو مكتبة كتب (ملفات بي دي إف أو إي بوب). بيفرّغ ويقرا ويقيس، وكل بند بيطلع بمصدره: رابط + دقيقة في الفيديو أو صفحة في الكتاب. المادة اللي بتوصل بتدخل التحليل بمصدرها على طول.' }),
+      el('p', { class: 'hint', text: 'مرصد بيقرا مصادر عامة على النت بنفسه (خلاصات، مكتبات كتب، قنوات). مابيبعتش أي حاجة عنك ولا عن عملائك: مفيش اسم عميل ولا إجابة ولا نص من ملفاتك بيطلع. اللي بيطلع طلبات قراءة لصفحات عامة. وتقدر تقفله من كارت «السحب من النت» تحت.' })
     ]));
 
     /* الأدوات: الناقص بيتقال بالنص، مش شغل بيسكت */
@@ -416,7 +426,7 @@
       var chips = el('div', { class: 'ms-tools' });
       var missNames = (tools.missing || []).map(function (m) { return m.tool; });
       var want = [['ffmpeg', tools.ffmpeg], ['ffprobe', tools.ffprobe], ['whisper', tools.whisper],
-        ['whisper-model', tools.whisperModel], ['tesseract', tools.tesseract]];
+        ['whisper-model', tools.whisperModel], ['tesseract', tools.tesseract], ['pdftotext', tools.pdftotext]];
       want.forEach(function (pair) {
         var miss = !pair[1] || missNames.indexOf(pair[0]) >= 0;
         chips.appendChild(el('span', { class: 'ms-tool' + (miss ? ' miss' : ''), 'data-no-i18n': '1', text: (miss ? '✕ ' : '✓ ') + pair[0] }));
@@ -442,6 +452,81 @@
       }
     }
     s.appendChild(tcard);
+
+    /* السحب من النت: الحقيقة مكتوبة زي ما هي، والمفتاح في وش الشاشة */
+    var fetchOff = marsadView.fetch === false;
+    var fcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'السحب من النت' })]);
+    fcard.appendChild(el('p', { class: 'hint', text: fetchOff
+      ? 'مقفول: مفيش خلاصات، مفيش بحث، ومفيش دورات جمع. الشغلانة اللي بتضيفها بنفسك (فيديو أو قناة أو كتاب) لسه بتشتغل، لأنها طلبك إنت.'
+      : 'مفتوح: مرصد بيقرا مصادر عامة على النت بنفسه — خلاصات ومكتبات كتب وقنوات — وبيبحث لما يلاقي مادة قليلة. اللي بيطلع من الجهاز طلبات قراءة لصفحات عامة بس: مفيش اسم عميل، مفيش إجابة، ومفيش نص من ملفاتك.' }));
+    fcard.appendChild(el('div', { class: 'ms-actions' }, [
+      el('button', {
+        class: 'btn btn-sm', type: 'button', 'data-marsad': 'fetch',
+        onclick: function () {
+          if (!api.marsad || !api.marsad.fetch) return;
+          api.marsad.fetch(fetchOff).then(function (r) {
+            if (r && r.ok) { marsadView.fetch = r.fetch; toast(r.fetch ? 'السحب من النت اتفتح' : 'السحب من النت اتقفل'); marsadRefresh(true); }
+          }, function () { toast('مش قادر أغيّر الإعداد'); });
+        }
+      }, [document.createTextNode(fetchOff ? 'افتح السحب من النت' : 'اقفل السحب من النت')])
+    ]));
+    s.appendChild(fcard);
+
+    /* البحث المدفوع (Brave): المفتاح هنا، والحالة مكتوبة زي ما هي — مفيش مفتاح، محفوظ
+       ولسه ماتجربش، مجرّب وشغال، أو مجرّب ومرفوض. البحث المجاني بيفضل شغال في كل الحالات. */
+    var paid = marsadView.paid || { hasKey: false, enabled: false, lastTest: null };
+    var pcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'البحث المدفوع' })]);
+    var paidState = !paid.hasKey
+      ? 'مفيش مفتاح محفوظ. البحث المجاني شغال، ولما يرفض طلب بيقولها بالاسم مش «خطأ تقني».'
+      : (!paid.lastTest
+        ? 'المفتاح محفوظ ولسه ماتجربش — اضغط «اختبر المفتاح» قبل ما تعتمد عليه.'
+        : (paid.lastTest.ok
+          ? 'المفتاح مجرّب وشغال (' + (paid.lastTest.at || '').slice(0, 16).replace('T', ' ') + '). البحث المدفوع ' + (paid.enabled ? 'مفتوح' : 'مقفول') + '.'
+          : 'المفتاح مجرّب ومرفوض: ' + (paid.lastTest.why || '') + ' — البحث المجاني لسه شغال.'));
+    pcard.appendChild(el('p', { class: 'hint', text: paidState }));
+    var keyInp = el('input', {
+      type: 'text', dir: 'ltr', placeholder: 'مفتاح البحث المدفوع (من مزوّد البحث)', 'data-fkey': 'marsad:brave',
+      style: 'width:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px'
+    });
+    keyInp.value = marsadView.braveKey || '';
+    keyInp.addEventListener('input', function () { marsadView.braveKey = keyInp.value; });
+    pcard.appendChild(keyInp);
+    pcard.appendChild(el('div', { class: 'ms-actions' }, [
+      el('button', {
+        class: 'btn btn-sm', type: 'button', 'data-marsad': 'paid-save',
+        onclick: function () {
+          if (!api.marsad || !api.marsad.paid) return;
+          api.marsad.paid({ key: String(marsadView.braveKey || '').trim() }).then(function (r) {
+            if (r && r.ok) { marsadView.paid = r; toast('المفتاح اتحفظ'); marsadRefresh(true); }
+            else toast('مش قادر أحفظ المفتاح');
+          }, function () { toast('مش قادر أحفظ المفتاح'); });
+        }
+      }, [document.createTextNode('احفظ المفتاح')]),
+      el('button', {
+        class: 'btn btn-sm', type: 'button', 'data-marsad': 'paid-test',
+        onclick: function () {
+          if (!api.marsad || !api.marsad.paid) return;
+          toast('بجرّب المفتاح…');
+          api.marsad.paid({ test: true }).then(function (r) {
+            if (r && r.ok) { marsadView.paid = r; marsadRefresh(true); }
+          }, function () { toast('مش قادر أجرّب المفتاح'); });
+        }
+      }, [document.createTextNode('اختبر المفتاح')]),
+      el('button', {
+        class: 'btn btn-sm', type: 'button', 'data-marsad': 'paid-toggle',
+        onclick: function () {
+          if (!api.marsad || !api.marsad.paid) return;
+          api.marsad.paid({ enabled: !(marsadView.paid && marsadView.paid.enabled) }).then(function (r) {
+            if (r && r.ok) {
+              marsadView.paid = r;
+              toast(r.enabled ? 'البحث المدفوع اتفتح' : (r.why || 'البحث المدفوع اتقفل'));
+              marsadRefresh(true);
+            }
+          }, function () { toast('مش قادر أغيّر الإعداد'); });
+        }
+      }, [document.createTextNode((paid.enabled ? 'اقفل' : 'افتح') + ' البحث المدفوع')])
+    ]));
+    s.appendChild(pcard);
 
     /* إدخال شغل */
     var addCard = el('div', { class: 'card' }, [el('h2', { text: 'ضيف شغلانة' })]);
@@ -479,9 +564,74 @@
     ]));
     var hasYtdlp = !!(tools && tools.ytdlp);
     addCard.appendChild(el('p', { class: 'hint', text: hasYtdlp
-      ? 'الصق رابط فيديو عادي، ومرصد بينزّله على جهازك ويدخله الطابور لوحده.'
-      : 'الصق رابط فيديو عادي، بس النسخة دي مش فيها أداة التنزيل، فالرابط هيفشل برسالة تقول الناقص.' }));
+      ? 'الصق رابط فيديو، أو رابط قناة يوتيوب، أو رابط مكتبة كتب. مرصد بيفرّق بينهم بنفسه: القناة بتتسحب فيديوهاتها واحد ورا التاني، والمكتبة بيتلاقى فيها ملفات الكتب اللي هي بتشاور عليها، والرابط العادي بيتنزّل ويتحلّل.'
+      : 'الصق رابط فيديو أو قناة أو مكتبة كتب. القنوات والروابط محتاجة أداة التنزيل، والنسخة دي مش فيها الأداة، فهتفشل برسالة تقول الناقص — ملفات الكتب والملفات من جهازك مابتتأثرش.' }));
     s.appendChild(addCard);
+
+    /* القنوات: مين خلص ومين مستني — نفس فكرة المكتبة */
+    var chs = marsadView.channels;
+    var chcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'قنوات يوتيوب' })]);
+    if (!chs || !chs.length) {
+      chcard.appendChild(el('p', { class: 'hint', text: 'مفيش قنوات لسه. الصق رابط قناة فوق، ومرصد بيسحب قايمة فيديوهاتها ويشتغل عليها واحد ورا التاني.' }));
+    } else {
+      chs.forEach(function (c) {
+        var box = el('div', { class: 'ms-item' }, [
+          el('div', { class: 'ms-head' }, [
+            el('span', { class: 'ms-state', text: c.title || 'قناة' }),
+            el('span', { text: 'خلص ' + ar(c.done) + ' · مستني ' + ar(c.waiting) + ' · في الطابور ' + ar(c.queued) + (c.failed ? ' · فشل ' + ar(c.failed) : '') })
+          ])
+        ]);
+        var u = el('div', { class: 'ms-meta' });
+        u.appendChild(msPath(c.url));
+        box.appendChild(u);
+        if (c.capped) box.appendChild(el('div', { class: 'ms-meta', text: 'السقف: ' + ar(c.capped) + ' فيديو في المرة — الباقي بيدخل في دورات بعدها.' }));
+        if (c.paused) {
+          box.appendChild(el('div', { class: 'ms-text', text: 'القناة موقوفة: ' + (c.pauseWhy || 'محاولات فاشلة ورا بعض') }));
+          box.appendChild(el('div', { class: 'ms-actions' }, [
+            el('button', {
+              class: 'btn btn-sm', type: 'button', 'data-marsad': 'resume-channel',
+              onclick: function () {
+                if (!api.marsad || !api.marsad.resumeChannel) return;
+                api.marsad.resumeChannel(c.url).then(function (r) {
+                  if (r && r.ok) { toast('القناة اشتغلت تاني'); marsadRefresh(true); }
+                  else toast((r && r.why) || 'مش قادر أشغّلها');
+                }, function () { toast('مش قادر أشغّلها'); });
+              }
+            }, [document.createTextNode('شغّل القناة تاني')])
+          ]));
+        }
+        chcard.appendChild(box);
+      });
+    }
+    s.appendChild(chcard);
+
+    /* المكتبات: كل مكتبة بكتبها وحالتها */
+    var cats = marsadView.catalogues;
+    var bkcard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'مكتبات كتب' })]);
+    if (!cats || !cats.length) {
+      bkcard.appendChild(el('p', { class: 'hint', text: 'مفيش مكتبات لسه. الصق رابط صفحة فيها كتب بصيغة بي دي إف أو إي بوب، ومرصد بيلاقي ملفات الكتب اللي الصفحة بتشاور عليها.' }));
+    } else {
+      cats.forEach(function (c) {
+        var box = el('div', { class: 'ms-item' }, [
+          el('div', { class: 'ms-head' }, [
+            el('span', { class: 'ms-state', text: c.title || 'مكتبة' }),
+            el('span', { text: 'خلص ' + ar(c.done) + ' · مستني ' + ar(c.waiting) + ' · في الطابور ' + ar(c.queued) + (c.unreadable ? ' · مش مقروء ' + ar(c.unreadable) : '') + (c.failed ? ' · فشل ' + ar(c.failed) : '') })
+          ])
+        ]);
+        var u = el('div', { class: 'ms-meta' });
+        u.appendChild(msPath(c.url));
+        box.appendChild(u);
+        if (c.blocked) box.appendChild(el('div', { class: 'ms-meta', text: 'صفحات مرفوضة: ' + ar(c.blocked) + ' (محتاجة دخول أو الموقع رفض)' }));
+        (c.books || []).filter(function (b) { return b.state === 'unreadable'; }).slice(0, 5).forEach(function (b) {
+          box.appendChild(el('div', { class: 'ms-text', text: 'مش مقروء: ' + (b.title || b.url) + ' — ' + (b.reason || '') }));
+          if (b.pagesRefused && b.pagesRefused.count) {
+            box.appendChild(el('div', { class: 'ms-text', text: 'اتقري منه ' + ar(b.pagesRefused.of - b.pagesRefused.count) + ' صفحة من ' + ar(b.pagesRefused.of) + ' — ' + ar(b.pagesRefused.count) + ' صفحة مش مقروءة اتشالت من الاقتباس: صفحة ' + ar(b.pagesRefused.pages.slice(0, 8).join('، ')) }));
+          }
+        });
+        bkcard.appendChild(box);
+      });
+    }
+    s.appendChild(bkcard);
 
     /* الطابور */
     var qcard = el('div', { class: 'card' }, [el('h2', { text: 'الطابور' })]);
@@ -492,7 +642,7 @@
         var bad = j.state === 'failed';
         var head = el('div', { class: 'ms-head' }, [
           el('span', { class: 'ms-state' + (bad ? ' bad' : ''), text: MARSAD_JOB_AR[j.state] || j.state }),
-          el('span', { text: j.kind === 'url' ? 'رابط' : 'ملف' })
+          el('span', { text: MARSAD_KIND_AR[j.kind] || j.kind })
         ]);
         var row = el('div', { class: 'ms-item', 'data-marsad-job': j.id }, [head]);
         if (j.stage) row.appendChild(el('div', { class: 'ms-meta', text: 'المرحلة: ' + marsadStage(j.stage) }));
@@ -562,15 +712,38 @@
     /* المراجعة: البنود اللي البوابة سايباها لمحمد */
     var rv = marsadView.review;
     var rcard = el('div', { class: 'card' }, [el('h2', { text: 'المراجعة' })]);
+    var gateOn = marsadView.gate === 'closed';
+    rcard.appendChild(el('p', { class: 'hint', text: gateOn
+      ? 'البوابة مقفولة: مفيش بند بيدخل التحليل غير اللي بتقبله هنا.'
+      : 'البوابة مفتوحة (الافتراضي): المادة بتدخل التحليل بمصدرها على طول، من غير ما تستنى موافقتك. الشاشة دي بتوريك اللي دخل منين، والرفض هنا بيشيل بند.' }));
+    /* البوابة الشاملة معناها إن «مفيش قرار» = «مفيش مصادر». الحالة دي بتتقال صريحة، مش بتسيب تحليل فاضي من غير سبب. */
+    /* المادة اللي اتجمعت وكلها مرفوضة ≠ مفيش مادة اتجمعت: الجملتين مختلفتين */
+    if (rv && rv.count && rv.waiting === rv.count && !gateOn) {
+      rcard.appendChild(el('p', { class: 'hint', text: 'المادة اللي اتجمعت كلها مرفوضة منك — مفيش بند بيدخل التحليل دلوقتي.' }));
+    }
+    rcard.appendChild(el('div', { class: 'ms-actions' }, [
+      el('button', {
+        class: 'btn btn-sm', type: 'button', 'data-marsad': 'gate',
+        onclick: function () {
+          if (!api.marsad || !api.marsad.gate) return;
+          api.marsad.gate(!gateOn).then(function (r) {
+            if (r && r.ok) { marsadView.gate = r.reviewGate ? 'closed' : 'open'; toast(r.reviewGate ? 'البوابة اتقفلت: كل بند محتاج قرارك' : 'البوابة اتفتحت: المادة بتدخل بمصدرها على طول'); marsadRefresh(true); }
+          }, function () { toast('مش قادر أغيّر البوابة'); });
+        }
+      }, [document.createTextNode(gateOn ? 'افتح البوابة' : 'اقفل البوابة (راجع كل بند)')])
+    ]));
     if (!rv || !rv.count) {
       rcard.appendChild(el('p', { class: 'hint', text: 'مفيش بند مستني قرار. أي مشهد البوابة تشوفه محتاج تأكيد بيظهر هنا.' }));
     } else {
-      rcard.appendChild(el('p', { class: 'hint', text: 'مستني قرارك: ' + ar(rv.waiting) + ' من ' + ar(rv.count) + '. البند مابيدخلش التحليل غير بقرارك.' }));
+      rcard.appendChild(el('p', { class: 'hint', text: 'مستني قرارك: ' + ar(rv.waiting) + ' من ' + ar(rv.count) + '.' }));
       rv.items.forEach(function (it) {
+        var where = (it.page !== null && it.page !== undefined) ? ('صفحة ' + ar(it.page))
+          : (it.chapter !== null && it.chapter !== undefined) ? ('فصل ' + ar(it.chapter) + (it.paragraph ? ' — مقطع ' + ar(it.paragraph) : ''))
+          : (it.start !== null && it.start !== undefined ? (durTxt(Math.round(it.start * 1000)) + ' → ' + durTxt(Math.round(it.end * 1000))) : 'من غير موضع');
         var head = el('div', { class: 'ms-head' }, [
           el('span', { class: 'ms-state', text: MARSAD_STATE_AR[it.state] || it.state }),
-          el('span', { text: 'مشهد ' + ar(it.scene) }),
-          el('span', { text: durTxt(Math.round(it.start * 1000)) + ' → ' + durTxt(Math.round(it.end * 1000)) })
+          el('span', { text: MARSAD_KIND_AR[it.kind] || 'بند' }),
+          el('span', { text: where })
         ]);
         var box = el('div', { class: 'ms-item', 'data-marsad-item': it.id }, [head]);
         if (it.text) box.appendChild(el('div', { class: 'ms-text', dir: 'auto', text: String(it.text).slice(0, 220) }));
