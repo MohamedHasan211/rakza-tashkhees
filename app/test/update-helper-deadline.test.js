@@ -113,8 +113,12 @@ const fresh = { step: 'swap', label: 'بحط النسخة الجديدة مكا�
 view = U.progressView(fresh, now);
 ok(view.running === true && view.stalled === false && view.stepS === 42, 'الوقت اللي عدّى على الخطوة لازم يطلع بالمظبوط (طلع ' + view.stepS + ')');
 ok(U.progressView(fresh, now + 300000).overtime === true, 'خطوة عدّت السقف الزمني لازم تتعلم overtime');
-const stale = { step: 'swap', label: 'بحط النسخة الجديدة مكانها', at: new Date(now - 30000).toISOString(), step_started_at: new Date(now - 60000).toISOString(), result: '' };
-ok(U.progressView(stale, now).stalled === true, 'نبضة وقفت أكتر من 20 ثانية = المساعد مش شغال، والشاشة لازم تقول وقف');
+const stale = { step: 'swap', label: 'بحط النسخة الجديدة مكانها', at: new Date(now - (U.PROGRESS_STALE_MS + 1000)).toISOString(), step_started_at: new Date(now - 60000).toISOString(), result: '' };
+ok(U.progressView(stale, now).stalled === true, 'نبضة وقفت أكتر من العتبة (' + Math.round(U.PROGRESS_STALE_MS / 1000) + ' ثانية) = المساعد مش شغال، والشاشة لازم تقول وقف');
+/* العتبة لازم تبقى أطول من أطول عملية واحدة في المساعد: بصمة ملف ٨ ميجا.
+   ٢٠ ثانية كانت أقل من كده، فتحديث شغال كان بيبان ميت — ده اللي محمد شافه. */
+ok(U.PROGRESS_STALE_MS >= 60000, 'عتبة "ساكت" لازم تبقى دقيقة على الأقل عشان التحقق من ملف كبير مايبانش موت (طلعت ' + U.PROGRESS_STALE_MS + ' مللي)');
+ok(U.HELPER_BEAT_S > 0 && U.PROGRESS_STALE_MS >= 10 * U.HELPER_BEAT_S * 1000, 'عتبة السكوت لازم تبقى أطول من ١٠ نبضات على الأقل (' + U.HELPER_BEAT_S + ' ثانية للنبية)');
 const done = { step: 'done', label: 'خلص', at: new Date(now).toISOString(), result: 'ok' };
 ok(U.progressView(done, now).running === false && U.progressView(done, now).stalled === false, 'تحديث خلص مابقاش شغال ولا واقف');
 const rolled = { step: 'rollback', label: 'برجّع النسخة القديمة', at: new Date(now).toISOString(), step_started_at: new Date(now).toISOString(), result: 'rollback', failed_step: 'verify_live' };
