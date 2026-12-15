@@ -38,10 +38,19 @@ process.on('SIGTERM', function () {
 });
 process.on('SIGINT', function () { process.emit('SIGTERM'); });
 
+/* النبضة والقلب: الكتابة لو فشلت (ملف مقفول، قرص مليان) ممنوع تقتل العامل.
+   العامل اللي بيموت عشان ملف اتقفل لحظة بيسيب الطابور كله وراه. */
+function safeBeat(state, job) {
+  try { store.heartbeat({ state: state, job: job }); return true; }
+  catch (e) {
+    log({ event: 'heartbeat-failed', code: String((e && (e.cause_code || e.code)) || ''), error: String((e && e.message) || e).slice(0, 200) });
+    return false;
+  }
+}
 const beat = setInterval(function () {
-  if (!stopping) store.heartbeat({ state: currentId ? 'working' : 'idle', job: currentId });
+  if (!stopping) safeBeat(currentId ? 'working' : 'idle', currentId);
 }, 5000);
-store.heartbeat({ state: 'idle', job: null });
+safeBeat('idle', null);
 
 /* قبل أي مرحلة تقيلة: لو الجهاز مشغول، بنستنى ونبطّأ — ومابنفشلش الشغلانة أبدًا.
    بعد ٦ محاولات بنكمّل بالراحة (عشان الشغل مايتجمدش للأبد) ونسجل إننا كمّلنا تحت حمل. */
@@ -660,7 +669,17 @@ async function collectOnce(force) {
   await collectOnce(true);
   for (;;) {
     if (stopping) break;
-    const job = store.nextJob();
+    /* قراءة الطابور: لو فشلت (قفل/ملف مقفول) بنستنى ونحاول تاني — مش بنموت.
+       الشغل اللي في الطابور مش بتاع اللحظة دي، ومش بيتشال مع عملية وقعت. */
+    let job = null;
+    try {
+      job = store.nextJob();
+    } catch (e) {
+      log({ event: 'queue-read-failed', code: String((e && (e.cause_code || e.code)) || ''), error: String((e && e.message) || e).slice(0, 200) });
+      if (ONCE) break;
+      await new Promise(function (r) { setTimeout(r, 500); });
+      continue;
+    }
     if (!job) {
       if (ONCE) break;
       await collectOnce(false);
@@ -671,14 +690,33 @@ async function collectOnce(force) {
       await processJob(job);
       pump();
     } catch (e) {
-      store.updateJob(job.id, { state: 'failed', reason: String(e && e.message || e).slice(0, 400) });
-      log({ event: 'job-failed', job: job.id, reason: String(e && e.message || e).slice(0, 300) });
+      /* تسجيل الفشل نفسه ممكن يفشل (نفس سبب فشل الشغلانة). لازم يبان في السجل
+         بكوده ومحاولاته، وممنوع يقتل العملية: الطابور فيه شغل تاني. */
+      const code = String((e && (e.cause_code || e.code)) || '');
+      const attempts = Number((e && e.attempts) || 0);
+      const patch = {
+        state: 'failed',
+        reason: String((e && e.message) || e).slice(0, 400),
+        code: code || undefined,
+        attempts: attempts || undefined
+      };
+      let recorded = false;
+      try { store.updateJob(job.id, patch); recorded = true; }
+      catch (e2) {
+        log({
+          event: 'job-failed-unrecorded', job: job.id,
+          code: String((e2 && (e2.cause_code || e2.code)) || ''),
+          error: String((e2 && e2.message) || e2).slice(0, 200),
+          why: String((e && e.message) || e).slice(0, 200)
+        });
+      }
+      log({ event: 'job-failed', job: job.id, recorded: recorded, code: code, attempts: attempts, reason: String((e && e.message) || e).slice(0, 300) });
       currentId = null;
       if (ONCE) break;
     }
     if (ONCE) break;
   }
   clearInterval(beat);
-  store.heartbeat({ state: 'stopped', job: null });
+  safeBeat('stopped', null);
   log({ event: 'worker-exited' });
 })();
