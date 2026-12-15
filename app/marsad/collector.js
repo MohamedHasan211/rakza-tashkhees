@@ -118,7 +118,12 @@ function collect(url, opts) {
     if (FFMPEG) args.unshift('--ffmpeg-location', path.dirname(FFMPEG));
 
     const t0 = Date.now();
-    execFile(ytdlp, args, { maxBuffer: 1 << 24, timeout: opts.timeoutMs || 900000 }, function (err, stdout, stderr) {
+    /* المشغّل قابل للاستبدال (زي channel.js): الاختبارات بتحقن دالة وبتشوف الأعلام
+       اللي بتتبعت، بدل ما تعمل سكربت شل — سكربت شل مابيشتغلش على ويندوز. */
+    const run = opts.run || function (a, cb) {
+      execFile(ytdlp, a, { maxBuffer: 1 << 24, timeout: opts.timeoutMs || 900000 }, cb);
+    };
+    run(args, function (err, stdout, stderr) {
       const ms = Date.now() - t0;
       const lines = String(stdout || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
       const file = lines.length ? lines[lines.length - 1] : '';
