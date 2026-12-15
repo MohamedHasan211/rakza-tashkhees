@@ -341,6 +341,7 @@ function progressView(p, nowMs) {
   return {
     step: String(p.step),
     label: String(p.label || stepLabel(p.step)),
+    done: result === 'ok',
     failedStep: String(p.failed_step || ''),
     failedLabel: String(p.failed_label || (p.failed_step ? stepLabel(p.failed_step) : '')),
     result: result,
@@ -371,7 +372,7 @@ function rollbackPlan(state) {
    البرنامج. مفيش مسار واحد بيخرج من غير ملف حالة وبرنامج مفتوح. */
 function helperScript() {
   const ps = [
-    'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log, [string]$Progress, [int]$AppPid = 0, [int]$DeadlineSec = 240, [int]$ExitWaitSec = 60)',
+    'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log, [string]$Progress, [string]$Lock, [int]$AppPid = 0, [int]$DeadlineSec = 240, [int]$ExitWaitSec = 60)',
     "$ErrorActionPreference = 'Stop'",
     '$parent = Split-Path -Parent $Res',
     "$statusFile = Join-Path $parent 'rakza-update-status.json'",
@@ -405,6 +406,8 @@ function helperScript() {
     'function WriteStatus($result, $code, $detail) {',
     '  $o = [ordered]@{ result = $result; code = $code; detail = $detail; at = (Stamp); from = $From; to = $To; step = $script:step; step_label = $script:label; failed_step = $script:failedStep; failed_label = $script:failedLabel; elapsed_s = [int][Math]::Floor(((Get-Date) - $script:t0).TotalSeconds); log = $Log; helper = (Split-Path -Parent $Log) }',
     '  OutJson $statusFile $o',
+    '  # WriteStatus بتتنادى في نهاية كل طريق بس، فالقفل بيتشال هنا مهما كانت النهاية.',
+    '  if ($result) { try { Remove-Item -LiteralPath $Lock -Force -ErrorAction SilentlyContinue } catch {} }',
     '}',
     'function StartApp { try { Start-Process -FilePath $Exe -ErrorAction Stop; Log "app started" } catch { Log ("start failed: " + $_.Exception.Message) } }',
     'function TreeBytes($p) { try { [int64]((Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum) } catch { [int64]0 } }',
@@ -453,7 +456,9 @@ function helperScript() {
     '  else { Log "rollback failed"; Beat "fail" "ROLLBACK_FAILED" $detail; WriteStatus "fail" "ROLLBACK_FAILED" $detail }',
     '  StartApp',
     '}',
+    'function WriteLock { $o = [ordered]@{ app_pid = $AppPid; helper_pid = $PID; at = (Stamp); from = $From; to = $To }; OutJson $Lock $o }',
     "Log 'start'",
+    'WriteLock',
     'Beat "" "" ""',
     'try {',
     "  Step 'wait_exit' 'بستنى البرنامج يقفل'",
@@ -496,9 +501,11 @@ function helperScript() {
     "  Log 'staged verified'",
     "  Step 'backup' 'بنقل النسخة القديمة لـ app_prev'",
     '  Push-Location -LiteralPath $Res',
+    /* نسخة قديمة زيادة: اسم واحد ثابت بدل اسم بالتاريخ. الأسماء بالتاريخ كانت
+       بتسيب ~١٧٠ ميجا في كل تحديث ومحدش بيشيلها. */
     "  if (Test-Path -LiteralPath 'app_prev') {",
-    "    $old = 'app_prev-old-' + (Get-Date).ToString('yyyyMMdd-HHmmss')",
-    "    try { Move-Item -LiteralPath 'app_prev' -Destination $old -ErrorAction Stop; Log ('old app_prev kept as ' + $old) } catch { Log ('rename old app_prev: ' + $_.Exception.Message) }",
+    "    if (Test-Path -LiteralPath 'app_prev-old') { try { Remove-Item -LiteralPath 'app_prev-old' -Recurse -Force -ErrorAction Stop } catch { Log ('remove old app_prev-old: ' + $_.Exception.Message) } }",
+    "    try { Move-Item -LiteralPath 'app_prev' -Destination 'app_prev-old' -ErrorAction Stop; Log 'old app_prev kept as app_prev-old' } catch { Log ('rename old app_prev: ' + $_.Exception.Message) }",
     '  }',
     "  if ((Left) -le 0) { Pop-Location; throw 'deadline' }",
     "  try { Move-Item -LiteralPath 'app' -Destination 'app_prev' -ErrorAction Stop }",
@@ -528,7 +535,12 @@ function helperScript() {
     "  Step 'done' 'خلص'",
     "  Beat 'ok' '' ''",
     "  WriteStatus 'ok' '' ''",
+    '  # ملف التقدّم بيتشال مع النجاح: لو قعد، الشاشة بتقرا آخر نبضة منه وتقول',
+    '  # "التحديث واقف عند خطوة: خلص" — تناقض على الشاشة اللي محمد قعد يبصلها ١٢ ساعة.',
+    '  try { Remove-Item -LiteralPath $Progress -Force -ErrorAction SilentlyContinue } catch {}',
     '  try { Remove-Item -LiteralPath $recover -Force -ErrorAction SilentlyContinue } catch {}',
+    "  try { Get-ChildItem -LiteralPath $Res -Directory -Filter 'app_prev-old*' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } } catch {}",
+    "  try { Get-ChildItem -LiteralPath $Res -Directory -Filter 'app_broken-*' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } } catch {}",
     '  StartApp',
     '  exit 0',
     '} catch {',
@@ -601,6 +613,141 @@ function beginProgress(resourcesDir, info) {
   });
 }
 
+/* ---------- ٤.٦ القفل: تحديث واحد بس في نفس الوقت ---------- */
+/* ملف القفل بيتاخد قبل أي نسخ — يعني قبل كوبي الـ١٧٣ ميجا — وبيتشال آخر حاجة.
+   مش نافذة "نبضة حديثة": النبضة بتتأخر في النسخ الطويل، ولحظة سكوت معناها مساعد
+   تاني يبدأ وينقل نفس الملفات. القفل بيسأل عن العملية نفسها، مش عن الوقت. */
+function lockFile(resourcesDir) {
+  return path.join(path.dirname(resourcesDir), 'rakza-update.lock.json');
+}
+
+function isPidAlive(pid) {
+  const n = Number(pid || 0);
+  if (!n || n <= 0) return false;
+  try { process.kill(n, 0); return true; }
+  catch (e) { return !!(e && e.code === 'EPERM'); }
+}
+
+function readLock(resourcesDir) {
+  try {
+    const f = lockFile(resourcesDir);
+    if (!fs.existsSync(f)) return null;
+    const j = JSON.parse(stripBom(fs.readFileSync(f, 'utf8')));
+    return j && typeof j === 'object' ? j : null;
+  } catch (e) { return null; }
+}
+
+function lockIsLive(lock) {
+  return !!lock && (isPidAlive(lock.app_pid) || isPidAlive(lock.helper_pid));
+}
+
+function acquireLock(resourcesDir, info) {
+  const i = info || {};
+  const file = lockFile(resourcesDir);
+  const rec = {
+    app_pid: Number(i.appPid || 0), helper_pid: 0, at: new Date().toISOString(),
+    from: i.from || '', to: i.to || '', host: os.hostname()
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = fs.openSync(file, 'wx');
+      fs.writeSync(fd, JSON.stringify(rec) + '\n');
+      fs.closeSync(fd);
+      return { ok: true, file: file, lock: rec };
+    } catch (e) {
+      if (e.code !== 'EEXIST') return { ok: false, code: 'LOCK_FAILED', error: 'مش قادر أكتب ملف القفل: ' + e.message };
+      const held = readLock(resourcesDir);
+      if (lockIsLive(held)) {
+        const view = progressView(readProgress(resourcesDir));
+        return {
+          ok: false, code: 'UPDATE_IN_PROGRESS', lock: held,
+          error: 'فيه تحديث شغال دلوقتي' + (view && view.label ? ' — خطوة: ' + view.label + (view.stepS === null ? '' : ' · بقاله ' + view.stepS + ' ثانية') : '') + '. مفيش تحديث تاني بيبدأ قبل ما ده يخلص أو يقف.'
+        };
+      }
+      /* قفل صاحبه مات: بيتشال وبيتاخد مكانه. */
+      try { fs.unlinkSync(file); } catch (e2) {}
+    }
+  }
+  return { ok: false, code: 'LOCK_FAILED', error: 'مش قادر أقفل التحديث — جرّب تاني.' };
+}
+
+function releaseLock(resourcesDir) {
+  try { fs.unlinkSync(lockFile(resourcesDir)); return true; }
+  catch (e) { return false; }
+}
+
+/* الشاشة عند الفتح: مساعد مات في النص أو التبديل ماخلصش. app_prev موجود
+   (النسخة اللي كانت شغالة)، والقفل أو ملف التقدّم بيقولوا إن التحديث ما خلصش،
+   ومفيش عملية شغالة بتعمل تحديث دلوقتي → بنسأله يرجّع النسخة القديمة. */
+function startupRecovery(resourcesDir) {
+  const prevDir = path.join(resourcesDir, 'app_prev');
+  const hasPrev = fs.existsSync(path.join(prevDir, 'package.json'));
+  const lock = readLock(resourcesDir);
+  const live = lockIsLive(lock);
+  const prog = readProgress(resourcesDir);
+  const bad = !!prog && String(prog.result || '') !== 'ok';
+  const needs = hasPrev && !live && (!!lock || bad);
+  return {
+    needs: needs, hasPrev: hasPrev, live: live, lock: lock, progress: prog,
+    appPrev: hasPrev ? prevDir : '', lockFile: lockFile(resourcesDir)
+  };
+}
+
+/* رجوع النسخة القديمة من جوّه البرنامج: بيستنى البرنامج يقفل (بالـPID)، ينقل
+   اللي في app جانباً، يرجّع app_prev مكانه، يشيل القفل والتقدّم، ويفتح. */
+function restoreScript() {
+  const ps = [
+    'param([string]$Res, [string]$Exe, [string]$Status, [string]$Progress, [string]$Lock, [string]$Log, [int]$AppPid = 0, [int]$WaitSec = 60)',
+    "$ErrorActionPreference = 'Stop'",
+    "$app = Join-Path $Res 'app'",
+    "$prev = Join-Path $Res 'app_prev'",
+    "$broken = Join-Path $Res ('app_broken-' + (Get-Date).ToString('yyyyMMdd-HHmmss'))",
+    'function Stamp { (Get-Date).ToUniversalTime().ToString(\'yyyy-MM-ddTHH:mm:ssZ\') }',
+    'function Log($m) { try { Add-Content -LiteralPath $Log -Value ((Stamp) + "  " + $m) -Encoding UTF8 } catch {} }',
+    'function Status($result, $code, $detail) { try { ([ordered]@{ result = $result; code = $code; detail = $detail; at = (Stamp); step = \'restore\'; step_label = \'رجّعنا النسخة القديمة\' } | ConvertTo-Json -Compress) | Set-Content -LiteralPath $Status -Encoding UTF8 } catch {} }',
+    'function StartApp { try { Start-Process -FilePath $Exe -ErrorAction Stop } catch {} }',
+    "Log 'restore start'",
+    'if ($AppPid -gt 0) {',
+    '  $until = (Get-Date).AddSeconds($WaitSec)',
+    '  while ((Get-Date) -lt $until -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 400 }',
+    '}',
+    "if (-not (Test-Path -LiteralPath $prev)) { Log 'no app_prev'; Status 'fail' 'NO_PREV' ''; StartApp; exit 1 }",
+    "try { if (Test-Path -LiteralPath $app) { Move-Item -LiteralPath $app -Destination $broken -ErrorAction Stop } } catch { Log ('move app aside: ' + $_.Exception.Message) }",
+    "try { Move-Item -LiteralPath $prev -Destination $app -ErrorAction Stop } catch { Log ('restore: ' + $_.Exception.Message); Status 'fail' 'RESTORE_FAILED' ''; StartApp; exit 1 }",
+    'try { Remove-Item -LiteralPath $Lock -Force -ErrorAction SilentlyContinue } catch {}',
+    'try { Remove-Item -LiteralPath $Progress -Force -ErrorAction SilentlyContinue } catch {}',
+    "Log 'restored'",
+    "Status 'rollback' 'MANUAL_RESTORE' ''",
+    'StartApp',
+    'exit 0',
+    ''
+  ];
+  return ps.join('\n');
+}
+
+function restorePrevious(resourcesDir, exePath, opts) {
+  const o = opts || {};
+  if (!resourcesDir || path.basename(resourcesDir) !== 'resources') {
+    return { ok: false, code: 'NOT_INSTALLED', error: 'مفيش فولدر resources، فالرجوع اليدوي مش من هنا.' };
+  }
+  const dir = updateWorkDir();
+  const ps1 = path.join(dir, 'restore.ps1');
+  const logFile = path.join(dir, 'restore.log');
+  fs.writeFileSync(ps1, '\uFEFF' + restoreScript(), 'utf8');
+  try {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+      '-File', ps1, '-Res', resourcesDir, '-Exe', exePath, '-Status', statusFile(resourcesDir),
+      '-Progress', progressFile(resourcesDir), '-Lock', lockFile(resourcesDir), '-Log', logFile,
+      '-AppPid', String(Number(o.appPid || 0)), '-WaitSec', '60'],
+      { windowsHide: true, stdio: 'ignore', cwd: dir });
+    child.on('error', function () {});
+    child.unref();
+  } catch (e) {
+    return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل الرجوع فشل: ' + e.message };
+  }
+  return { ok: true, script: ps1, log: logFile };
+}
+
 function apply(opts) {
   const resourcesDir = opts.resourcesDir;
   const exePath = opts.exePath;
@@ -614,48 +761,49 @@ function apply(opts) {
   if (!fs.existsSync(path.join(liveApp, 'package.json'))) {
     return { ok: false, code: 'NO_LIVE_APP', error: 'مفيش فولدر app جوه resources.' };
   }
-  /* تحديث شغال دلوقتي؟ مفيش محاولة تانية فوقه. ده اللي خلّى أربع محاولات
-     في 13 ديسمبر يبقوا أربع مساعدين مستنيين في نفس الوقت. */
-  const running = progressView(readProgress(resourcesDir));
-  if (running && running.running && !running.stalled) {
-    return {
-      ok: false, code: 'UPDATE_IN_PROGRESS',
-      error: 'فيه تحديث شغال دلوقتي — خطوة: ' + running.label + (running.stepS === null ? '' : ' · بقاله ' + running.stepS + ' ثانية') + '. استنى لحد ما يخلص أو يقف.'
-    };
-  }
+  /* القفل قبل أي شغل، وقبل النسخ بالذات: أربع محاولات في 13 ديسمبر بقوا أربع
+     مساعدين بيستنوا على نفس الملفات لأن مافيش حاجة كانت بتقفل. */
+  const lock = acquireLock(resourcesDir, { appPid: opts.appPid, from: fromVersion, to: toVersion });
+  if (!lock.ok) return lock;
+  const unlock = function () { releaseLock(resourcesDir); };
+
   /* مش بننسخ ولا بنقفل البرنامج قبل ما نتأكد من النسخة اللي نزلت بالكامل */
   const v = verifyTree(newAppDir, toVersion || undefined);
-  if (!v.ok) return v;
+  if (!v.ok) { unlock(); return v; }
 
   const helperDir = updateWorkDir();
   const stagedApp = path.join(helperDir, 'app');
+  const logFile = path.join(helperDir, 'update.log');
+  /* التقدّم بيتكتب قبل النسخ: النسخ بياخد وقت، ولازم الشاشة تلاقي حاجة تقولها
+     من أول ثانية، مش بعد ١٧٣ ميجا. */
+  beginProgress(resourcesDir, { from: fromVersion, to: toVersion, appPid: opts.appPid, log: logFile, helper: helperDir });
   try {
     fs.cpSync(newAppDir, stagedApp, { recursive: true });
   } catch (e) {
+    unlock();
     return { ok: false, code: 'COPY_FAILED', error: 'نقل الملفات الجديدة فشل: ' + e.message };
   }
   const again = verifyTree(stagedApp, toVersion || undefined);
   if (!again.ok) {
+    unlock();
     return { ok: false, code: 'STAGED_VERIFY', file: again.file || '', error: 'النسخة اللي اتنسخت مش سليمة: ' + again.error };
   }
   const need = treeBytes(stagedApp) + 64 * 1024 * 1024;
   const free = freeBytes(os.tmpdir());
   if (free !== null && free < need) {
+    unlock();
     return { ok: false, code: 'DISK_SPACE', error: 'مساحة القرص مش كفاية: محتاج ' + Math.ceil(need / 1048576) + ' ميجا فاضي والمتاح ' + Math.floor(free / 1048576) + ' ميجا.' };
   }
   const ps1 = path.join(helperDir, 'update.ps1');
   fs.writeFileSync(ps1, '\uFEFF' + helperScript(), 'utf8');
-  const logFile = path.join(helperDir, 'update.log');
   const progress = progressFile(resourcesDir);
-  /* التقدّم بيتكتب من هنا قبل ما المساعد يشتغل: لو البرنامج قفل والمساعد
-     مات قبل أول سطر، الشاشة لسه عندها حاجة تقولها. */
   beginProgress(resourcesDir, { from: fromVersion, to: toVersion, appPid: opts.appPid, log: logFile, helper: helperDir });
   installRecovery(resourcesDir);
   try {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
       '-File', ps1,
       '-Res', resourcesDir, '-Exe', exePath, '-Staged', stagedApp, '-From', fromVersion, '-To', toVersion,
-      '-Log', logFile, '-Progress', progress, '-AppPid', String(Number(opts.appPid || 0)),
+      '-Log', logFile, '-Progress', progress, '-Lock', lock.file, '-AppPid', String(Number(opts.appPid || 0)),
       '-DeadlineSec', String(SWAP_DEADLINE_S), '-ExitWaitSec', String(APP_EXIT_WAIT_S)],
       /* windowsHide لوحده كان بيوعد بحاجة مش بيعملها: مع detached المساعد بياخد
          console جديد وبيبان أسود على الشاشة. مش detached + windowsHide = مفيش نافذة. */
@@ -667,15 +815,17 @@ function apply(opts) {
           started_at: new Date().toISOString(), from: fromVersion, to: toVersion, app_pid: Number(opts.appPid || 0),
           deadline_s: SWAP_DEADLINE_S, result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), log: logFile, helper: helperDir
         });
-        fs.writeFileSync(progress.replace(/progress\.json$/, 'status.json'),
+        fs.writeFileSync(statusFile(resourcesDir),
           JSON.stringify({ result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), at: new Date().toISOString(), from: fromVersion, to: toVersion, step: 'prepare', step_label: stepLabel('prepare'), elapsed_s: 0, log: logFile, helper: helperDir }) + '\n', 'utf8');
       } catch (e2) {}
+      unlock();
     });
     child.unref();
   } catch (e) {
+    unlock();
     return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل المساعد فشل: ' + e.message };
   }
-  return { ok: true, helperDir: helperDir, log: logFile, progress: progress, deadline_s: SWAP_DEADLINE_S, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
+  return { ok: true, helperDir: helperDir, log: logFile, progress: progress, lock: lock.file, deadline_s: SWAP_DEADLINE_S, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
 }
 
 module.exports = {
@@ -699,6 +849,15 @@ module.exports = {
   writeProgress: writeProgress,
   progressView: progressView,
   beginProgress: beginProgress,
+  lockFile: lockFile,
+  readLock: readLock,
+  lockIsLive: lockIsLive,
+  acquireLock: acquireLock,
+  releaseLock: releaseLock,
+  isPidAlive: isPidAlive,
+  startupRecovery: startupRecovery,
+  restoreScript: restoreScript,
+  restorePrevious: restorePrevious,
   rollbackPlan: rollbackPlan,
   stepLabel: stepLabel,
   STEPS: STEPS,

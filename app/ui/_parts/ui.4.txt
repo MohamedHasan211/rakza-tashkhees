@@ -1985,7 +1985,9 @@
          دلوقتي أو وقف في النص. الشاشة بتقول الخطوة والوقت في الحالتين. */
       if (ust && ust.progress) {
         updateState.progress = ust.progress;
-        if (!ust.progress.result) updProgPoll();
+        /* فيه سجل تقدّم بأي حالة → بنسأل عنه دوريًا. السؤال بيقف لوحده لما السجل
+           يتشال بعد النجاح. */
+        updProgPoll();
       }
       if (ust && ust.status === 'rollback') toast('التحديث الأخير مرجعش صح، فرجّعنا النسخة اللي قبله والبرنامج شغال زي ما كان.');
       else if (ust && ust.status === 'ok') toast('اتحدّث البرنامج لآخر نسخة.');

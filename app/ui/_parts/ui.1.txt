@@ -603,6 +603,10 @@
   function updProgressBlock() {
     var p = updateState.progress;
     if (!p || !p.step) return null;
+    /* سجل نتيجته "نجح" = التحديث خلص. لو رجع من ملف قديم (المساعد مالقاش فرصة
+       يمسحه)، ممنوع يترسم كإنه واقف: ده كان بيسيب كارت "التحديث واقف عند خطوة:
+       خلص" على الشاشة بعد كل تحديث ناجح. */
+    if (p.result === 'ok') return null;
     var stopped = updProgStopped(p);
     var wrap = el('div', { 'data-no-i18n': '1' });
     wrap.appendChild(el('h2', { text: stopped ? 'التحديث وقف' : 'تحديث شغال' }));
@@ -622,9 +626,16 @@
     if (updateState.progTimer) return;
     updateState.progTimer = setInterval(function () {
       api.update.status().then(function (r) {
+        var before = updateState.progress ? (updateState.progress.step + '|' + (updateState.progress.result || '')) : '';
         updateState.progress = (r && r.progress) || null;
+        var after = updateState.progress ? (updateState.progress.step + '|' + (updateState.progress.result || '')) : '';
         var node = document.querySelector('[data-upd-prog]');
         if (node && updateState.progress) node.textContent = updProgLine(updateState.progress);
+        if (!updateState.progress || updateState.progress.result) {
+          clearInterval(updateState.progTimer);
+          updateState.progTimer = null;
+        }
+        if (before !== after && (view === 'home' || view === 'settings')) render();
       }).catch(function () {});
     }, 2000);
   }
