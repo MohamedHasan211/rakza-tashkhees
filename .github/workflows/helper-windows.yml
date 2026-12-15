@@ -1,0 +1,68 @@
+name: Update helper on Windows
+
+# بيتشغّل لوحده على أي دفع لأي فرع (مش على main بس)، وكمان بيتشغّل بإيدك من
+# تاب Actions (workflow_dispatch، ومابياخدش أي مدخلات).
+#
+# مابينشرش أي حاجة: مفيش tag، مفيش release، مفيش رفع ملفات. دوره الوحيد إنه
+# يشغّل مساعد التحديث الحقيقي على ويندوز ويتأكد إنه بيعمل اللي بيقول إنه بيعمله —
+# لحد دلوقتي كل الكلام عنه كان كلام عن نص.
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'app/updater.js'
+      - 'app/main.js'
+      - 'app/ui/_parts/**'
+      - 'app/test/update-*.test.js'
+      - 'app/test/win/**'
+      - 'build/assemble-ui.js'
+      - '.github/workflows/helper-windows.yml'
+  pull_request:
+    paths:
+      - 'app/updater.js'
+      - 'app/main.js'
+      - 'app/ui/_parts/**'
+      - 'app/test/update-*.test.js'
+      - 'app/test/win/**'
+      - 'build/assemble-ui.js'
+      - '.github/workflows/helper-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Assemble ui.js from its parts
+        run: node build/assemble-ui.js
+
+      - name: Update tests (node)
+        shell: pwsh
+        run: |
+          node app/test/update-helper-deadline.test.js
+          node app/test/update-helper-survives.test.js
+          node app/test/update-lock-recovery.test.js
+          node app/test/update-manifest.test.js
+
+      - name: Helper end to end against a dummy install
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File app/test/win/helper-e2e.ps1 -RepoRoot "$env:GITHUB_WORKSPACE"
+
+      - name: Keep the logs when it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: helper-e2e-artifacts
+          path: helper-e2e-artifacts/**
+          if-no-files-found: ignore
