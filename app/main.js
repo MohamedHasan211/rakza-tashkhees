@@ -370,14 +370,24 @@ ipcMain.handle('update:apply', function () {
     exePath: process.execPath,
     newAppDir: pendingUpdate.appDir,
     fromVersion: app.getVersion(),
-    toVersion: pendingUpdate.version
+    toVersion: pendingUpdate.version,
+    /* الـPID بنفسه: المساعد بيستنى العملية دي تقف، مش أي عملية اسمها Rakza.exe */
+    appPid: process.pid
   });
   if (r.ok) setTimeout(function () { app.quit(); }, 400);
   return r;
 });
 
+/* الحالة والتفصيل والتقدّم: الكارت بيعرض آخر نتيجة، ولو فيه تحديث شغال بيعرض
+   الخطوة اللي هو فيها وبقاله قد إيه (rakza-update-progress.json). */
 ipcMain.handle('update:status', function () {
-  return { status: updater.readStatus(appResourcesDir()), detail: updater.readStatusDetail(appResourcesDir()), version: app.getVersion() };
+  return {
+    status: updater.readStatus(appResourcesDir()),
+    detail: updater.readStatusDetail(appResourcesDir()),
+    progress: updater.readProgress(appResourcesDir()),
+    deadline_s: updater.SWAP_DEADLINE_S,
+    version: app.getVersion()
+  };
 });
 
 /* ---------------- تقطيع الفيديو (ffmpeg جوّه الباكدج، مفيش نت) ---------------- */
