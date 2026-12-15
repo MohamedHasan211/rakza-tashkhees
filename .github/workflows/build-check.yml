@@ -1,0 +1,471 @@
+name: Build check (no publish)
+
+# بيلد بيتشغّل على أي فرع أو كوميت، وبيعمل نفس خطوات البيلد الحقيقي:
+# تنزيل إلكترون وwhisper، تجميع ui.js، المانيفست، السويت، تجميع فولدر التطبيق،
+# الـzip، ثم Smoke test على ويندوز واختبار المثبّت من الملف المحلي.
+#
+# الفرق الوحيد عن build-windows.yml: الملف ده **مابينشرش حاجة**.
+# الصلاحية الوحيدة اللي عنده هي contents: read، فمستحيل يعمل release أو tag حتى بالغلط.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'الفرع أو الكوميت اللي هيتشغّل عليه البيلد (مثال: fix/update-helper-deadline)'
+        required: true
+        type: string
+      version:
+        description: 'رقم نسخة داخلي للبناء ده (مش بينشر)'
+        required: false
+        default: '0.0.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Download Electron
+        shell: pwsh
+        run: |
+          curl.exe -L -o electron.zip https://github.com/electron/electron/releases/download/v45.6.2/electron-v45.6.2-win32-x64.zip
+          Expand-Archive -Path electron.zip -DestinationPath Rakza
+
+      - name: Download whisper.cpp binaries
+        shell: pwsh
+        run: |
+          curl.exe -L -o whisper.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+          Expand-Archive -Path whisper.zip -DestinationPath whisper
+
+      - name: Check PowerShell files are UTF-8 with BOM
+        shell: pwsh
+        run: |
+          # ويندوز PowerShell 5.1 بيقرا أي ملف من غير BOM على إنه ANSI، فالعربي بيتبوّظ والسكربت يفشل.
+          $bad = @()
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            $b = [IO.File]::ReadAllBytes($_.FullName)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { $bad += $_.FullName }
+          }
+          if ($bad.Count -gt 0) { throw ("These .ps1 files are not UTF-8 with BOM: " + ($bad -join ', ')) }
+          # النصوص اللي بتتقرا على ويندوز كمان (README وورق الاختبار) لازم BOM
+          foreach ($f in @('build/README.txt','build/اختبر-كذا.md','build/اللي-مستحيل-أختبره.md')) {
+            if (!(Test-Path $f)) { continue }
+            $b = [IO.File]::ReadAllBytes((Resolve-Path $f).Path)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { throw "$f is not UTF-8 with BOM - Windows will show garbled Arabic" }
+          }
+          Write-Host "All .ps1 and text files are UTF-8 with BOM."
+
+      - name: Assemble ui.js from its parts
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: |
+          node build/assemble-ui.js
+          node build/assemble-ui.js --check
+      - name: Write the update manifest
+        # قايمة كل ملف في التطبيق بحجمه وبصمته. التحديث الذاتي بيتحقق منها قبل
+        # التبديل وبعده، بدل ما يتحقق من ٣ ملفات بس ويسيب شاشة مكسورة.
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: |
+          node build/make-manifest.js
+          node build/make-manifest.js --check
+      - name: Run the test suite
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: node app/test/run.js
+      - name: Verify the pack signature matches rules.js
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: node signing/verify-pack.js
+      - name: Download marsad binaries (pinned)
+        shell: pwsh
+        run: |
+          # كل حاجة هنا بإصدار مقفول وبصمة مقفولة، ومفيش "latest" ولا تنزيل وقت التشغيل.
+          # الأرقام دي هي اللي في build/مرصد-بايناريز-للوركفلو.md — لو اختلفت، البيلد يفشل.
+          function Get-Pinned($url, $out, $sha, $label) {
+            Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+            $got = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "$label sha256 mismatch: $got != $sha" }
+            Write-Host "$label sha256 OK: $got"
+          }
+
+          # ---- ffmpeg + ffprobe: نسخة static (مفيش DLLs تضيع) ----
+          $ffZip = Join-Path $env:RUNNER_TEMP 'ffmpeg-static.zip'
+          Get-Pinned 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-11-12-45/ffmpeg-N-129876-gaf226e2171-win64-gpl.zip' $ffZip 'a8c0ed09ca66c3c68203e548974f7d4b2a12f8ffdebf8439487d397dc6aa64f7' 'ffmpeg static zip'
+          $ffDir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Expand-Archive -Path $ffZip -DestinationPath $ffDir -Force
+          New-Item -ItemType Directory -Force vendor/ffmpeg | Out-Null
+          $exe = Get-ChildItem $ffDir -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $probe = Get-ChildItem $ffDir -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          if (-not $exe -or -not $probe) { throw 'ffmpeg.exe or ffprobe.exe was not found in the archive' }
+          Copy-Item $exe.FullName vendor/ffmpeg/ffmpeg.exe -Force
+          Copy-Item $probe.FullName vendor/ffmpeg/ffprobe.exe -Force
+          $ffVer = & vendor/ffmpeg/ffmpeg.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg -version failed (exit $LASTEXITCODE)" }
+          $ffVer | Select-Object -First 1
+          $fpVer = & vendor/ffmpeg/ffprobe.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "ffprobe -version failed (exit $LASTEXITCODE)" }
+          $fpVer | Select-Object -First 1
+
+          # ---- yt-dlp: إصدار مقفول بالتاريخ، ومفيش "latest" ولا تنزيل وقت التشغيل ----
+          New-Item -ItemType Directory -Force vendor/yt-dlp | Out-Null
+          Get-Pinned 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe' (Join-Path $env:RUNNER_TEMP 'yt-dlp.exe') 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5' 'yt-dlp.exe'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'yt-dlp.exe') vendor/yt-dlp/yt-dlp.exe -Force
+          $ytVer = & vendor/yt-dlp/yt-dlp.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "yt-dlp --version failed (exit $LASTEXITCODE)" }
+          $ytVer | Select-Object -First 1
+          Get-ChildItem vendor/yt-dlp | Select-Object Name,Length
+
+          # ---- tesseract: المحرك + بيانات اللغة (عربي وإنجليزي) جوّه الباكدج ----
+          # المصدر مثبّت ببصمة، والمثبّت NSIS فـ7z بيفكّه (مش Inno).
+          $teSetup = Join-Path $env:RUNNER_TEMP 'tesseract-setup.exe'
+          Get-Pinned 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $teSetup 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9' 'tesseract installer'
+
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          if (!(Test-Path $sevenZip)) { $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source }
+          if (!$sevenZip -or !(Test-Path $sevenZip)) { throw '7z.exe was not found on the runner, so the tesseract installer cannot be unpacked' }
+          $teRaw = Join-Path $env:RUNNER_TEMP 'tesseract-raw'
+          Remove-Item $teRaw -Recurse -Force -ErrorAction SilentlyContinue
+          & $sevenZip x -y "-o$teRaw" $teSetup | Select-Object -Last 2
+          if ($LASTEXITCODE -ne 0) { throw "7z could not unpack the tesseract installer (exit $LASTEXITCODE)" }
+
+          New-Item -ItemType Directory -Force vendor/tesseract/tessdata | Out-Null
+          # المانيفست هو العقد: كل ملف لازم يكون موجود وبالبصمة نفسها، وإلا البيلد يفشل
+          $manifest = @(Get-Content 'build/مرصد-tesseract-manifest.txt' | Where-Object { $_ -match '^\s*[0-9a-f]{64}\s+\d+\s+\S+' })
+          if ($manifest.Count -ne 27) { throw "The tesseract manifest should list 27 files, found $($manifest.Count)" }
+          $total = 0
+          foreach ($line in $manifest) {
+            $parts = $line.Trim() -split '\s+'
+            $sha = $parts[0]; $size = [int64]$parts[1]; $name = $parts[2]
+            $src = Get-ChildItem $teRaw -Recurse -File -Filter $name | Where-Object { $_.Length -eq $size } | Select-Object -First 1
+            if (-not $src) { throw "The tesseract installer does not contain $name ($size bytes)" }
+            $got = (Get-FileHash $src.FullName -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "$name sha256 mismatch: $got != $sha" }
+            Copy-Item $src.FullName "vendor/tesseract/$name" -Force
+            $total += $size
+          }
+          if ($total -ne 121408797) { throw "The tesseract engine files total $total bytes, expected 121408797" }
+          Write-Host "tesseract engine: $($manifest.Count) files, $total bytes, every sha256 matched the manifest"
+
+          # بيانات اللغة من tessdata_fast بإصدار مقفول (الأخف اللي بيقرا شاشة بشكل مقبول)
+          $tdBase = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd'
+          Get-Pinned "$tdBase/ara.traineddata" 'vendor/tesseract/tessdata/ara.traineddata' 'e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729' 'ara.traineddata'
+          Get-Pinned "$tdBase/eng.traineddata" 'vendor/tesseract/tessdata/eng.traineddata' '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2' 'eng.traineddata'
+          Get-ChildItem vendor/tesseract/tessdata | Select-Object Name,Length
+          Get-ChildItem vendor/tesseract -File | Measure-Object -Property Length -Sum | Select-Object Count,Sum
+          Get-ChildItem vendor/ffmpeg | Select-Object Name,Length
+
+
+      - name: Prove tesseract reads Arabic on Windows
+        shell: pwsh
+        env:
+          RAKZA_ROOT: ${{ github.workspace }}
+          RAKZA_UI_DIR: app/ui
+        run: |
+          # الحكم النهائي: المحرك اللي هيتشحن لازم يطلّع ara و eng، ويقرا عربي من صورة حقيقية.
+          # لو أي حارس فشل، بنطبع مخرجات tesseract نفسها مش بس إن الحارس فشل.
+          $tess = Join-Path $PWD 'vendor/tesseract/tesseract.exe'
+          if (!(Test-Path $tess)) { throw 'tesseract.exe is not in vendor/tesseract' }
+          $td = Join-Path $PWD 'vendor/tesseract/tessdata'
+          (& $tess --version 2>&1) | Select-Object -First 3
+          $langs = (& $tess --list-langs 2>&1 | Out-String).Trim()
+          Write-Host "tesseract --list-langs said:"
+          Write-Host $langs
+          if ($langs -notmatch '(?m)^\s*ara\s*$') { throw "tesseract --list-langs did not show ara. Actual output: $langs" }
+          if ($langs -notmatch '(?m)^\s*eng\s*$') { throw "tesseract --list-langs did not show eng. Actual output: $langs" }
+          $img = Join-Path $PWD 'app/test/fixtures/arabic-screen.png'
+          if (!(Test-Path $img)) { throw "the Arabic test image is missing: $img" }
+          $out = (& $tess $img stdout -l ara+eng --tessdata-dir $td 2>&1 | Out-String).Trim()
+          $code = $LASTEXITCODE
+          Write-Host "OCR output (exit $code):"
+          Write-Host $out
+          if ($code -ne 0) { throw "tesseract exited $code on the Arabic test image. Actual output: $out" }
+          if ($out -notmatch '[\u0600-\u06FF]') { throw "OCR on the Arabic test image returned no Arabic characters. Actual output: $out" }
+          $words = @($out -split '\s+' | Where-Object { $_ -match '[\u0600-\u06FF]' })
+          if ($words.Count -lt 3) { throw "OCR found only $($words.Count) Arabic words. Actual output: $out" }
+          Write-Host "OCR is real on Windows: $($words.Count) Arabic words."
+          # اختبارات الباني نفسها، بنفس المحرك وبيانات اللغة اللي هتتشحن
+          $env:MARSAD_TESSERACT = $tess
+          $env:TESSDATA_PREFIX = $td
+          node app/test/marsad-ocr-real.test.js
+          if ($LASTEXITCODE -ne 0) { throw "marsad-ocr-real.test.js failed with exit code $LASTEXITCODE" }
+          node app/test/marsad-tessdata-wire.test.js
+          if ($LASTEXITCODE -ne 0) { throw "marsad-tessdata-wire.test.js failed with exit code $LASTEXITCODE" }
+
+      - name: Assemble the app folder
+        shell: pwsh
+        run: |
+          Remove-Item Rakza/resources/default_app.asar -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force Rakza/resources/app/ui | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/whisper | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/llm | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/ffmpeg | Out-Null
+          Copy-Item app/*.js,app/package.json Rakza/resources/app/
+          New-Item -ItemType Directory -Force Rakza/resources/app/marsad | Out-Null
+          Copy-Item app/marsad/* Rakza/resources/app/marsad/ -Recurse -Force
+          if (Test-Path app/marsad-supervisor.js) { Copy-Item app/marsad-supervisor.js Rakza/resources/app/ }
+          Copy-Item app/ui/* Rakza/resources/app/ui/ -Recurse -Force
+          Copy-Item engine.js,library.js Rakza/resources/app/ui/
+          Copy-Item whisper/Release/whisper-cli.exe,whisper/Release/*.dll Rakza/resources/app/vendor/whisper/
+          Copy-Item app/vendor/llm/model.json Rakza/resources/app/vendor/llm/
+          Copy-Item vendor/ffmpeg/ffmpeg.exe,vendor/ffmpeg/ffprobe.exe Rakza/resources/app/vendor/ffmpeg/
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/yt-dlp | Out-Null
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
+          Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
+          Copy-Item vendor/yt-dlp/yt-dlp.exe Rakza/resources/app/vendor/yt-dlp/
+          Copy-Item build/README.txt Rakza/README.txt
+          Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
+          Copy-Item "build/اللي-مستحيل-أختبره.md" "Rakza/اللي-مستحيل-أختبره.md"
+          Rename-Item Rakza/electron.exe Rakza.exe
+          Get-ChildItem Rakza/locales -Filter *.pak | Where-Object { $_.Name -notin @('ar.pak','en-US.pak','en-GB.pak') } | Remove-Item -Force
+          Get-ChildItem Rakza/resources/app/vendor/whisper | Select-Object Name,Length
+      - name: Set the app version to the release tag
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # نسخة البرنامج جوه package.json لازم تساوي رقم النسخة المنشورة بالحرف،
+          # لأن التحديث الذاتي (updater.js: verifyTree) بيرفض أي ملف نسخته مش هي نسخة الـrelease.
+          $ver = "$env:INPUT_VERSION".Trim() -replace '^v',''
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$ver' is not X.Y.Z - the updater would never match it." }
+          # بنستبدل نص النسخة بس، من غير أي إعادة كتابة للملف: أي إعادة تسلسل بتغيّر نهايات السطور
+          # (CRLF لـLF) فتبقى فرق مش مقصود في الملف.
+          $p = 'Rakza/resources/app/package.json'
+          $raw = [IO.File]::ReadAllText($p)
+          $rx = [regex]'"version"\s*:\s*"[^"]*"'
+          if (-not $rx.IsMatch($raw)) { throw "package.json has no version field" }
+          $new = $rx.Replace($raw, '"version": "' + $ver + '"', 1)
+          [IO.File]::WriteAllText($p, $new, (New-Object System.Text.UTF8Encoding($false)))
+          if (-not (Test-Path $p)) { throw "could not write the version into the app package.json" }
+          $got = (Get-Content Rakza/resources/app/package.json -Raw | ConvertFrom-Json).version
+          if ($got -ne $ver) { throw "app package.json version is $got, expected $ver" }
+          Write-Host "app version set to $got"
+
+      - name: Write the update manifest after the version is set
+        # قايمة ملفات التحديث بتتولد من الفولدر اللي هيتشحن نفسه، وبعد ما الإصدار يتغيّر:
+        # لو اتولدت قبله بتسجّل الإصدار القديم وبصمة package.json القديمة، والـupdater
+        # بيرفض النسخة كلها بـ MANIFEST_VERSION.
+        run: |
+          node build/make-manifest.js --app Rakza/resources/app
+          node build/make-manifest.js --app Rakza/resources/app --check
+
+      - name: Verify the package
+        shell: pwsh
+        run: |
+          # القايمة مش مكتوبة بالإيد: بنقراها من index.html نفسه، فأي ملف جديد بيدخل لوحده
+          $html = Get-Content "Rakza/resources/app/ui/index.html" -Raw
+          if ($html -notmatch 'ui\.js') { throw "index.html does not reference ui.js" }
+          $refs = [regex]::Matches($html, '(?:src|href)="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notmatch '^(https?:|data:|#|//)' } | Sort-Object -Unique
+          if ($refs.Count -lt 5) { throw "Could not read the file list from index.html (found $($refs.Count))" }
+          foreach ($f in $refs) {
+            $p = "Rakza/resources/app/ui/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p (referenced in index.html)" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          # البايناريز اللي البرنامج ومرصد بيدوّروا عليها — لازم تكون جوه الباكدج وحجمها > ٠
+          foreach ($f in @(
+            'Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe',
+            'Rakza/resources/app/vendor/ffmpeg/ffprobe.exe',
+            'Rakza/resources/app/vendor/whisper/whisper-cli.exe',
+            'Rakza/resources/app/vendor/yt-dlp/yt-dlp.exe',
+            'Rakza/resources/app/vendor/tesseract/tesseract.exe',
+            'Rakza/resources/app/vendor/tesseract/tessdata/ara.traineddata',
+            'Rakza/resources/app/vendor/tesseract/tessdata/eng.traineddata'
+          )) {
+            if (!(Test-Path $f)) { throw "Missing from the package: $f" }
+            if ((Get-Item $f).Length -eq 0) { throw "Empty file in the package: $f" }
+          }
+          # محرك tesseract بيتشحن مع كل DLLs بتاعته (26) — ناقص واحد = المحور بيموت
+          $tessDlls = @(Get-ChildItem 'Rakza/resources/app/vendor/tesseract' -Filter *.dll)
+          if ($tessDlls.Count -ne 26) { throw "the packaged app has $($tessDlls.Count) tesseract DLLs, expected 26" }
+          $tessBytes = (Get-ChildItem 'Rakza/resources/app/vendor/tesseract' -File -Recurse | Measure-Object -Property Length -Sum).Sum
+          Write-Host "tesseract in the package: engine + $($tessDlls.Count) DLLs + tessdata, $tessBytes bytes"
+          # مرصد جزء من البرنامج: ملفاته لازم تبقى في الباكدج
+          foreach ($f in @('app/marsad-supervisor.js')) {
+            if (Test-Path $f) {
+              $p = "Rakza/resources/app/marsad-supervisor.js"
+              if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+              if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+            } else { throw "Missing from the repo: $f" }
+          }
+          if (!(Test-Path "app/marsad")) { throw "Missing from the repo: app/marsad" }
+          Get-ChildItem app/marsad -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring((Resolve-Path "app/marsad").Path.Length).TrimStart('\')
+            $p = "Rakza/resources/app/marsad/$rel"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          Get-ChildItem app/*.js | ForEach-Object {
+            $p = "Rakza/resources/app/$($_.Name)"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          foreach ($f in @('preload.js','package.json')) {
+            $p = "Rakza/resources/app/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+          }
+          Write-Host "Files referenced by index.html: $($refs -join ', ')"
+          if (!(Test-Path "Rakza/resources/app/vendor/llm/model.json")) { throw "Missing from the package: Rakza/resources/app/vendor/llm/model.json" }
+          if (!(Test-Path "Rakza/Rakza.exe")) { throw "Rakza.exe is missing" }
+          foreach ($f in @('اختبر-كذا.md','اللي-مستحيل-أختبره.md')) {
+            $p = "Rakza/$f"
+            if (!(Test-Path $p)) { throw "Missing from the package: $p" }
+            if ((Get-Item $p).Length -eq 0) { throw "Empty file in the package: $p" }
+          }
+          Get-ChildItem Rakza/resources/app/ui | Select-Object Name,Length
+
+      - name: Set app icon and version info
+        shell: pwsh
+        run: |
+          $b64 = Get-Content build/icon.ico.b64 -Raw
+          [IO.File]::WriteAllBytes("$PWD/build/icon.ico", [Convert]::FromBase64String(($b64 -replace '\s','')))
+          npm init -y | Out-Null
+          npm i resedit --no-audit --no-fund | Out-Null
+          node build/patch-exe.js Rakza/Rakza.exe build/icon.ico
+          if ($LASTEXITCODE -ne 0) { throw "patch-exe.js failed with exit code $LASTEXITCODE" }
+          $fs = [IO.File]::OpenRead("$PWD/Rakza/Rakza.exe")
+          $head = New-Object byte[] 2
+          $fs.Read($head, 0, 2) | Out-Null
+          $fs.Close()
+          if ($head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw "Rakza.exe is not a valid executable after patching" }
+          Get-Item Rakza/Rakza.exe | Select-Object Name,Length
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path Rakza -DestinationPath Rakza-Windows.zip -CompressionLevel Optimal
+          Get-Item Rakza-Windows.zip | Select-Object Name,Length
+          # بصمة الملف: المثبّت بيرفض ينزّل من غيرها
+          $hash = (Get-FileHash Rakza-Windows.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  Rakza-Windows.zip" | Out-File -FilePath Rakza-Windows.zip.sha256 -Encoding ascii -NoNewline
+          Get-Content Rakza-Windows.zip.sha256
+
+      - name: Build the updater archive
+        id: upd
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # التحديث الذاتي بيدوّر على أصل اسمه Rakza-App-<X.Y.Z>.zip (updater.js: ASSET_RE)،
+          # وجواه لازم فولدر app/ في الجذر فيه ui/ui.js وui/index.html وpackage.json،
+          # لأن التحديث بيستبدل فولدر app بس جوه resources. Rakza-Windows.zip بيفضل زي ما هو للتثبيت اليدوي.
+          $ver = "$env:INPUT_VERSION".Trim() -replace '^v',''
+          Compress-Archive -Path Rakza/resources/app -DestinationPath "Rakza-App-$ver.zip" -CompressionLevel Optimal
+          Get-Item "Rakza-App-$ver.zip" | Select-Object Name,Length
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "Rakza-App-$ver.zip").Path)
+          try {
+            $names = $z.Entries | ForEach-Object { $_.FullName }
+            foreach ($need in @('app/package.json','app/ui/ui.js','app/ui/index.html','app/ui-manifest.json')) {
+              if (-not ($names -contains $need)) { throw "Rakza-App-$ver.zip is missing $need" }
+            }
+            $dup = ($names | Where-Object { $_ -eq 'app/package.json' }).Count
+            if ($dup -ne 1) { throw "Rakza-App-$ver.zip has $dup app/package.json entries" }
+            $uiBytes = ($z.Entries | Where-Object { $_.FullName -eq 'app/ui/ui.js' }).Length
+            if ($uiBytes -lt 50000) { throw "app/ui/ui.js inside the updater archive is only $uiBytes bytes" }
+            Write-Host "updater archive is valid: app/ at the root, ui.js $uiBytes bytes"
+          } finally { $z.Dispose() }
+          "name=Rakza-App-$ver.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Verify ffmpeg ships in the app and can cut a clip
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'Rakza-Windows.zip').Path)
+          try {
+            $names = $z.Entries | ForEach-Object { $_.FullName }
+            foreach ($need in @('Rakza/resources/app/vendor/ffmpeg/ffmpeg.exe','Rakza/resources/app/vendor/ffmpeg/ffprobe.exe')) {
+              if (-not ($names -contains $need)) { throw "the packaged app is missing $need" }
+            }
+            Write-Host 'ffmpeg and ffprobe are inside the packaged app.'
+          } finally { $z.Dispose() }
+          $src = Join-Path $env:RUNNER_TEMP 'rakza-src.mp4'
+          $cut = Join-Path $env:RUNNER_TEMP 'rakza-cut.mp4'
+          & vendor/ffmpeg/ffmpeg.exe -hide_banner -loglevel error -f lavfi -i testsrc=duration=2:size=320x240:rate=10 -c:v mpeg4 -y $src
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg could not make a test clip' }
+          & vendor/ffmpeg/ffmpeg.exe -hide_banner -loglevel error -i $src -t 1 -c copy -y $cut
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg could not trim the test clip' }
+          $size = (Get-Item $cut).Length
+          if ($size -le 0) { throw 'ffmpeg produced an empty trimmed file' }
+          Write-Host "ffmpeg trimmed a test clip: $size bytes"
+
+      - name: Smoke test the packaged app
+        shell: pwsh
+        run: |
+          # الاختبار الحقيقي: نفك الـ zip ونشغّل Rakza.exe على ويندوز ونشوف هل بيعيش ولا بيقع.
+          # بيئة السيرفر ممكن تنجح مرة وتفشل مرة، فبنجرب ٣ مرات وبنطبع اللوج كل مرة.
+          $dest = Join-Path $env:RUNNER_TEMP 'smoke'
+          Expand-Archive -Path Rakza-Windows.zip -DestinationPath $dest -Force
+          $exe = Join-Path $dest 'Rakza\Rakza.exe'
+          if (!(Test-Path $exe)) { throw "Rakza.exe is missing after extracting the zip: $exe" }
+          function Show-Logs {
+            $dirs = @((Join-Path $env:APPDATA 'Rakza'), (Join-Path $env:LOCALAPPDATA 'Rakza'))
+            foreach ($d in $dirs) {
+              if (Test-Path $d) {
+                Get-ChildItem $d -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
+                  Write-Host "== $($_.FullName)"
+                  Get-Content $_.FullName -Tail 20
+                }
+              }
+            }
+          }
+          $ok = $false
+          for ($i = 1; $i -le 3; $i++) {
+            Write-Host "Attempt $i of 3 - starting $exe"
+            $p = Start-Process -FilePath $exe -ArgumentList '--disable-gpu' -PassThru
+            Start-Sleep -Seconds 20
+            $p.Refresh()
+            if (-not $p.HasExited) {
+              Write-Host "Attempt $i OK: the app is still running after 20 seconds (pid $($p.Id))."
+              Show-Logs
+              $ok = $true
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              break
+            }
+            Write-Host "Attempt $i FAILED: the app exited within 20 seconds (exit code $($p.ExitCode))."
+            Show-Logs
+            Start-Sleep -Seconds 5
+          }
+          if (-not $ok) {
+            Show-Logs
+            throw "The packaged app crashed on all 3 attempts - this build is not deliverable"
+          }
+
+      - name: Prepare ASCII-named docs for the release assets
+        shell: pwsh
+        run: |
+          # جيت هب بيحوّل الأسماء العربية في أصول النسخة لشرطات («-.-.md»)، فالملف بيوصل باسم مش مفهوم.
+          # بنرفع نسخة باسم إنجليزي؛ الملفات العربية نفسها بتفضل في الباكدج زي ما هي.
+          Copy-Item 'build/اختبر-كذا.md' 'build/test-checklist.md' -Force
+          Copy-Item 'build/اللي-مستحيل-أختبره.md' 'build/what-cannot-be-tested.md' -Force
+          Get-ChildItem build/test-checklist.md,build/what-cannot-be-tested.md | Select-Object Name,Length
+
+      - name: Test the installer from the local build
+        shell: pwsh
+        # المثبّت بيتجرب من الملف اللي اتبنى في نفس الـrun، مش من release.
+        # install.ps1 بياخد -ZipPath و-ShaPath، فمفيش داعي لأي إصدار منشور.
+        run: |
+          $zip = Join-Path $PWD 'Rakza-Windows.zip'
+          $sha = Join-Path $PWD 'Rakza-Windows.zip.sha256'
+          if (!(Test-Path $zip)) { throw 'Rakza-Windows.zip was not built' }
+          if (!(Test-Path $sha)) { throw 'Rakza-Windows.zip.sha256 was not built' }
+          Write-Host ("Windows PowerShell version: " + $PSVersionTable.PSVersion)
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/install.ps1 -ZipPath $zip -ShaPath $sha
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\Rakza.exe'
+          if (!(Test-Path $exe)) { throw "The installer did not put Rakza.exe in $exe" }
+          Start-Sleep -Seconds 20
+          $proc = Get-Process Rakza -ErrorAction SilentlyContinue
+          if (-not $proc) { throw 'The installed app is not running after the installer launched it' }
+          Write-Host "Installer OK: the app installed from the local zip and is running (pid $($proc.Id))."
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
