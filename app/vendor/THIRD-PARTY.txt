@@ -1,0 +1,27 @@
+الأدوات المشحونة مع البرنامج وتراخيصها
+======================================
+
+البرنامج بيشحن أدوات مفتوحة المصدر كبرامج منفصلة (بيتشغّلها كأمر، مش مربوطة في كود البرنامج):
+
+- ffmpeg / ffprobe — https://ffmpeg.org — الترخيص بيعتمد على البناء (LGPL-2.1+ أو GPL-2.0+). النسخة اللي بتتشحن بتتبني من ffmpeg الرسمي، ونص الترخيص بيتبعت معاها.
+- whisper.cpp (whisper-cli) — https://github.com/ggerganov/whisper.cpp — MIT.
+- tesseract — https://github.com/tesseract-ocr/tesseract — Apache-2.0. بيانات اللغة (tessdata) من مشروع tessdata، Apache-2.0.
+- yt-dlp — https://github.com/yt-dlp/yt-dlp — Unlicense.
+- poppler (pdftotext) — https://poppler.freedesktop.org — GPL-2.0-or-later. نص الترخيص في vendor/poppler/LICENSE-GPL-2.0.txt، ولينك المصدر في vendor/poppler/SOURCE.txt.
+
+المكتبات اللي بتتشحن جنب pdftotext.exe (DLL من بناء poppler لويندوز، Release-24.08.0-0).
+كل واحدة ليها ترخيصها المستقل، وكلها تراخيص بتسمح بالتوزيع مع ذكرها:
+- freetype — FreeType Project License (FTL) أو GPL-2.0 — https://freetype.org
+- libpng — libpng License (شبيهة بـzlib) — http://www.libpng.org
+- libtiff — libtiff License (شبيهة بـBSD) — https://libtiff.gitlab.io/libtiff/
+- openjpeg — BSD-2-Clause — https://github.com/uclouvain/openjpeg
+- lcms2 — MIT — https://github.com/mm2/Little-CMS
+- zlib — zlib License — https://zlib.net
+- libjpeg-turbo — BSD-3-Clause وIJG — https://libjpeg-turbo.org
+- libiconv / gettext (لو موجودين في البناء) — LGPL-2.1+ — https://www.gnu.org/software/libiconv/
+- curl (لو موجود في البناء) — curl License (MIT-like) — https://curl.se/docs/copyright.html
+القايمة النهائية هي اللي بيطبعها خطوة البناء (`Get-ChildItem vendor/poppler`)، وبتتكتب مع البصمة في
+vendor/poppler/BUILD.txt وقت البناء — مش تخمين.
+
+كل أداة بتتشحن كملف تنفيذي مستقل في مجلد vendor/<اسم الأداة>، والبرنامج بينادي عليها كعملية منفصلة.
+لأي أداة: مصدر النسخة المشحونة متاح من اللينك اللي فوق، وبنوفّره عند الطلب.
