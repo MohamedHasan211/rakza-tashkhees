@@ -92,18 +92,28 @@ class Store {
       let log = [];
       try { log = JSON.parse(fs.readFileSync(job.artifacts.gate, 'utf8')); } catch (e) { return; }
       log.forEach((d) => {
-        if (d.state !== 'escalate' && d.state !== 'pooled') return;
+        /* البوابة بقت إعداد: المقبول بيظهر هنا كمان عشان محمد يشوف اللي دخل منين،
+           والمرفوض لسه مش بيدخل التحليل ولا بيتعرض كبند شغل. */
+        if (d.state !== 'escalate' && d.state !== 'pooled' && d.state !== 'accepted') return;
         const id = job.id + '#' + d.scene;
         items.push({
           id: id, jobId: job.id, scene: d.scene, start: d.start, end: d.end,
           text: d.text || '', state: d.state, reasons: d.reasons || [],
           source: job.sourceUrl || job.source || '', kind: job.kind || 'local-video',
+          /* موضع البند في مصدره: صفحة في كتاب، فصل ومقطع في كتاب إلكتروني، ثانية في فيديو.
+             مفيش اختراع: اللي مش موجود بيتكتب null. */
+          page: d.page === undefined ? null : d.page,
+          chapter: d.chapter === undefined ? null : d.chapter,
+          paragraph: d.paragraph === undefined ? null : d.paragraph,
           decision: doc.decisions[id] || null
         });
       });
     });
     items.sort((a, b) => (a.jobId + a.scene > b.jobId + b.scene ? 1 : -1));
-    return { count: items.length, waiting: items.filter((x) => !x.decision).length, items: items };
+    /* «مستني قرارك» = البنود اللي البوابة سايباها له (escalate/pooled) ولسه من غير قرار.
+       البنود المقبولة بتظهر في الشاdة للعرض بس — مش مستنية منه حاجة. */
+    const needsHim = items.filter((x) => (x.state === 'escalate' || x.state === 'pooled') && !x.decision);
+    return { count: items.length, waiting: needsHim.length, items: items };
   }
 
   /* القرار = مثال متعلّم عليه: المشهد وتوقيته، النص، أرقام المحاور الخمسة لو موجودة،
@@ -124,6 +134,9 @@ class Store {
       scene: item ? item.scene : null,
       start: item ? item.start : null,
       end: item ? item.end : null,
+      page: item ? (item.page === undefined ? null : item.page) : null,
+      chapter: item ? (item.chapter === undefined ? null : item.chapter) : null,
+      paragraph: item ? (item.paragraph === undefined ? null : item.paragraph) : null,
       text: item ? String(item.text || '').slice(0, 1000) : '',
       state: item ? item.state : null,
       reasons: item ? (item.reasons || []) : [],
