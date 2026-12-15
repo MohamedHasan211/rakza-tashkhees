@@ -221,6 +221,42 @@ jobs:
           node app/test/marsad-tessdata-wire.test.js
           if ($LASTEXITCODE -ne 0) { throw "marsad-tessdata-wire.test.js failed with exit code $LASTEXITCODE" }
 
+      - name: Get poppler (pdftotext for PDF books)
+        shell: pwsh
+        run: |
+          # قراءة كتب PDF بقت على pdftotext من poppler. بينزل هنا وقت البناء وبيتشحن مع البرنامج،
+          # ومعه نص ترخيصه (GPL-2.0) ولينك المصدر لنفس النسخة — شرط توزيعه.
+          $ver = 'Release-24.08.0-0'
+          $zip = 'Release-24.08.0-0.zip'
+          $url = "https://github.com/oschwartz10612/poppler-windows/releases/download/$ver/$zip"
+          Invoke-WebRequest $url -OutFile poppler.zip -UseBasicParsing
+          Expand-Archive poppler.zip -DestinationPath poppler -Force
+          $src = Get-ChildItem poppler -Recurse -Filter pdftotext.exe | Select-Object -First 1
+          if (-not $src) { throw 'pdftotext.exe was not in the poppler archive' }
+          New-Item -ItemType Directory -Force vendor/poppler | Out-Null
+          Copy-Item $src.FullName vendor/poppler/pdftotext.exe -Force
+          Get-ChildItem $src.DirectoryName -Filter *.dll | Copy-Item -Destination vendor/poppler/ -Force
+          # بصمة الأرشيف اللي اتنزّل فعلاً: بيها نعرف بعدين أي بايتس اتشحنت، من غير الاعتماد على اسم النسخة
+          $zipHash = (Get-FileHash poppler.zip -Algorithm SHA256).Hash.ToLower()
+          $pdftotextHash = (Get-FileHash $src.FullName -Algorithm SHA256).Hash.ToLower()
+          $lines = @(
+            'Bundled poppler build',
+            '=====================',
+            ('archive: ' + $zip),
+            ('archive_url: ' + $url),
+            ('archive_sha256: ' + $zipHash),
+            ('pdftotext_sha256: ' + $pdftotextHash),
+            ('built_at: ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')),
+            'files:'
+          )
+          $lines += (Get-ChildItem $src.DirectoryName -Filter *.dll | Select-Object -ExpandProperty Name)
+          $lines += 'pdftotext.exe'
+          Set-Content -Path vendor/poppler/BUILD.txt -Value $lines -Encoding UTF8
+          Copy-Item app/vendor/poppler/LICENSE-GPL-2.0.txt,app/vendor/poppler/SOURCE.txt,app/vendor/poppler/README.txt vendor/poppler/ -Force
+          & vendor/poppler/pdftotext.exe -v
+          if ($LASTEXITCODE -ne 0) { throw 'pdftotext.exe does not run' }
+          Get-ChildItem vendor/poppler | Select-Object Name,Length
+
       - name: Assemble the app folder
         shell: pwsh
         run: |
@@ -242,6 +278,10 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/tesseract | Out-Null
           Copy-Item vendor/tesseract/* Rakza/resources/app/vendor/tesseract/ -Recurse -Force
           Copy-Item vendor/yt-dlp/yt-dlp.exe Rakza/resources/app/vendor/yt-dlp/
+          New-Item -ItemType Directory -Force Rakza/resources/app/vendor/poppler | Out-Null
+          Copy-Item vendor/poppler/* Rakza/resources/app/vendor/poppler/ -Recurse -Force
+          Copy-Item app/vendor/THIRD-PARTY.txt Rakza/resources/app/vendor/THIRD-PARTY.txt
+          Copy-Item app/vendor/THIRD-PARTY.txt Rakza/THIRD-PARTY.txt
           Copy-Item build/README.txt Rakza/README.txt
           Copy-Item "build/اختبر-كذا.md" "Rakza/اختبر-كذا.md"
           Copy-Item "build/اللي-مستحيل-أختبره.md" "Rakza/اللي-مستحيل-أختبره.md"
