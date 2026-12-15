@@ -41,6 +41,10 @@ function findYtdlp() {
 
 function available() { return !!findYtdlp(); }
 
+/* المسار اللي الأداة اتلقت بيه فعلاً. اللي بيستخدم collector لازم ياخده من هنا،
+   مش يفرض إن حد تاني هيوصّله. */
+function path_() { return findYtdlp(); }
+
 function whereToPut() {
   const parts = [];
   const pk = packagedPath();
@@ -51,6 +55,40 @@ function whereToPut() {
 
 function missingMessage() {
   return 'محتاج أداة تنزيل للروابط (yt-dlp). ' + whereToPut() + '. الفيديوهات من جهازك مابتتأثرش.';
+}
+
+/* ملفات الترجمة اللي نزلت جنب الفيديو. العربي أول، والتلقائي بعده، والإنجليزي آخر الحلول.
+   بنرجّع النوع كمان عشان التفريغ يقول من فين جه — مش كل الطرق بنفس الجودة. */
+function findSubs(videoFile) {
+  const base = String(videoFile || '').replace(/\.[^.]+$/, '');
+  const order = [
+    { lang: 'ar', auto: false, kind: 'captions-ar' },
+    { lang: 'ar-orig', auto: true, kind: 'captions-auto-ar' },
+    { lang: 'ar', auto: true, kind: 'captions-auto-ar' },
+    { lang: 'en', auto: false, kind: 'captions-en' },
+    { lang: 'en', auto: true, kind: 'captions-auto-en' }
+  ];
+  for (let i = 0; i < order.length; i++) {
+    const o = order[i];
+    const cands = [base + '.' + o.lang + '.vtt', base + '.' + o.lang + '.srt'];
+    for (let k = 0; k < cands.length; k++) {
+      try {
+        const st = fs.statSync(cands[k]);
+        if (st.isFile() && st.size > 0) return { file: cands[k], lang: o.lang, auto: o.auto, kind: o.kind };
+      } catch (e) {}
+    }
+  }
+  return null;
+}
+
+/* رسالة السبب مش آخر سطرين: yt-dlp بيحط تحذيرات بايثون في الآخر، والسبب الحقيقي
+   في سطر بيبدأ بـERROR:. بناخد سطر السبب لو موجود، وبنرجع لآخر السطور لو مفيش. */
+function reasonLine(stderr, err) {
+  const lines = String(stderr || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  const hit = lines.filter(function (l) { return /^ERROR:/i.test(l); });
+  if (hit.length) return hit[hit.length - 1].replace(/^ERROR:\s*/i, '');
+  const tail = lines.slice(-2).join(' ');
+  return tail || String((err && err.message) || 'من غير رسالة من الأداة');
 }
 
 /* opts: { destDir, timeoutMs, onLine }
@@ -69,27 +107,36 @@ function collect(url, opts) {
     const args = [
       '--no-playlist', '--no-warnings', '--no-progress', '--restrict-filenames',
       '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
+      /* الكابشنز بتنزل مع الفيديو لو موجودة: عربي الأول، وبعده التلقائي، وبعده إنجليزي.
+         التفريغ بموديل بيبقى آخر حل، مش أول حل. */
+      '--write-subs', '--write-auto-subs',
+      '--sub-langs', 'ar.*,ar,en.*,en',
+      '--sub-format', 'vtt/srt/best',
       '--print', 'after_move:filepath',
       '-o', tpl, '--', u
     ];
     if (FFMPEG) args.unshift('--ffmpeg-location', path.dirname(FFMPEG));
 
     const t0 = Date.now();
-    execFile(ytdlp, args, { maxBuffer: 1 << 24, timeout: opts.timeoutMs || 900000 }, function (err, stdout, stderr) {
+    /* المشغّل قابل للاستبدال (زي channel.js): الاختبارات بتحقن دالة وبتشوف الأعلام
+       اللي بتتبعت، بدل ما تعمل سكربت شل — سكربت شل مابيشتغلش على ويندوز. */
+    const run = opts.run || function (a, cb) {
+      execFile(ytdlp, a, { maxBuffer: 1 << 24, timeout: opts.timeoutMs || 900000 }, cb);
+    };
+    run(args, function (err, stdout, stderr) {
       const ms = Date.now() - t0;
       const lines = String(stdout || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
       const file = lines.length ? lines[lines.length - 1] : '';
       if (err) {
-        const tail = String(stderr || err.message || '').split('\n').filter(Boolean).slice(-2).join(' ');
-        return reject(new Error('التنزيل فشل: ' + (tail || 'من غير رسالة من الأداة').slice(0, 240)));
+        return reject(new Error('التنزيل فشل: ' + reasonLine(stderr, err).slice(0, 240)));
       }
       if (!file) return reject(new Error('التنزيل خلص من غير ما يقول اسم الملف — مفيش ملف نكمل بيه.'));
       let st = null;
       try { st = fs.statSync(file); } catch (e) { st = null; }
       if (!st || !st.isFile() || st.size <= 0) return reject(new Error('الأداة قالت إنها نزّلت ملف مش موجود أو فاضي: ' + file));
-      resolve({ file: file, bytes: st.size, ms: ms });
+      resolve({ file: file, bytes: st.size, ms: ms, subs: findSubs(file) });
     });
   });
 }
 
-module.exports = { collect: collect, available: available, missingMessage: missingMessage, whereToPut: whereToPut };
+module.exports = { collect: collect, available: available, path: path_, reasonLine: reasonLine, findSubs: findSubs, missingMessage: missingMessage, whereToPut: whereToPut };

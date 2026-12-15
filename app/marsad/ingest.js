@@ -116,11 +116,32 @@ async function grabFrame(file, at, outPng) {
 
 /* OCR بيرمي لو فشل. رجوع نص فاضي كان بيدّي إحساس إن «مفيش نص على الشاشة»
    وهو في الحقيقة «الأداة مش موجودة». الفشل بيتقال، مش بيتخبّى. */
+/* بيانات اللغة العربية: من غير ara.traineddata tesseract بيعدّي ويكتب نص فاضي،
+   وده بيبان «نجاح» وهو صفر. بنقولها بالاسم قبل ما نشغّل حاجة. */
+function tessdataDir() {
+  const env = process.env.TESSDATA_PREFIX || '';
+  if (env) return env;
+  const res = process.env.RAKZA_RESOURCES || (typeof process.resourcesPath === 'string' ? process.resourcesPath : '');
+  const cands = [];
+  if (res) cands.push(path.join(res, 'app', 'vendor', 'tesseract', 'tessdata'));
+  cands.push(path.join(__dirname, 'vendor', 'tesseract', 'tessdata'));
+  for (let i = 0; i < cands.length; i++) {
+    try { if (fs.statSync(cands[i]).isDirectory()) return cands[i]; } catch (e) {}
+  }
+  return '';
+}
+
 async function ocr(png) {
   /* بيانات اللغة: لو جنب المحرك فيه tessdata بنقول له عليها بالنص.
      من غيرها tesseract بيدوّر في مكانه الافتراضي، ولو ملقاهاش بيقرا بالنجليزي بس. */
+  const dir = tessdataDir();
+  if (dir) {
+    let hasAra = false;
+    try { hasAra = fs.statSync(path.join(dir, 'ara.traineddata')).size > 0; } catch (e) { hasAra = false; }
+    if (!hasAra) throw new Error('بيانات اللغة العربية لـtesseract مش موجودة (ara.traineddata) في ' + dir + ' — القراءة العربية مش هتشتغل');
+  }
   const args = [png, '-', '-l', 'ara+eng'];
-  const dataDir = process.env.TESSDATA_PREFIX || '';
+  const dataDir = dir;
   if (dataDir) args.push('--tessdata-dir', dataDir);
   const r = await run(TESSERACT, args, { timeout: 120000 });
   return r.stdout.replace(/\s+/g, ' ').trim();
@@ -196,7 +217,7 @@ function findCaptionsFor(videoPath) {
 
 module.exports = {
   probe, extractAudio, transcribe, scenes, motion, grabFrame, ocr, buildTimeline,
-  parseCaptions, findCaptionsFor,
+  parseCaptions, findCaptionsFor, tessdataDir,
   killAll,
   config: { FFMPEG, FFPROBE, WHISPER_BIN, WHISPER_MODEL, TESSERACT, SCENE_THRESHOLD, OCR_MAX_FRAMES }
 };

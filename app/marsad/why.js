@@ -4,7 +4,11 @@
 
 function arabicWhy(err) {
   const m = String((err && err.message) || err || '');
+  if (/traineddata|tessdata/i.test(m)) return m; /* الرسالة نفسها بتقول الملف الناقص */
   if (/ENOENT|not found|no such file/i.test(m)) return 'الأداة مش موجودة على الجهاز';
+  /* بحث مجاني بيرد بصفحة تحقق (202 أو صفحة «مش بوت») — ده رفض للطلب مش عطل في البرنامج */
+  if (/\b202\b|bot|captcha|unusual traffic|anomaly|رفض الطلب|صفحة تحقق/i.test(m)) return 'البحث المجاني رفض الطلب (تحقق إنك مش بوت) — مش عطل في البرنامج، والمصادر مش جاية من هنا';
+  if (/Brave.*\b(401|403)\b/i.test(m)) return 'مفتاح البحث المدفوع مرفوض — اتأكد إنه صح وإن الحساب شغال';
   if (/ECONNREFUSED/i.test(m)) return 'الموقع مش رادّ (الاتصال اترفض)';
   if (/ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(m)) return 'مش لاقي عنوان الموقع (النت أو الاسم)';
   if (/ETIMEDOUT|timed? ?out/i.test(m)) return 'الموقع اتأخر وماردّش';

@@ -2,6 +2,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const atomic = require('./atomic');
 
 function nowIso() { return new Date().toISOString(); }
 
@@ -40,10 +41,10 @@ class Store {
     try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; }
   }
 
+  /* الكتابة كلها من atomic.js: قفل حصري + اسم مؤقت فريد. البرنامج والعامل بيكتبوا نفس الملفات،
+     والاسم المؤقت الواحد كان بيخلي كتابة تمسح كتابة (شغلانة تختفي من الطابور من غير سبب). */
   writeJson(p, obj) {
-    const tmp = p + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
-    fs.renameSync(tmp, p); // كتابة ذرّية: مفيش ملف نصه ناقص لو الكهربا قطعت
+    atomic.writeJson(p, obj);
   }
 
   queue() { return this.readJson(this.queuePath, { jobs: [] }); }
@@ -57,7 +58,6 @@ class Store {
   }
 
   addJob(job) {
-    const q = this.queue();
     const id = job.id || ('job-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7));
     const rec = Object.assign({
       id,
@@ -71,8 +71,11 @@ class Store {
       createdAt: nowIso(),
       updatedAt: nowIso()
     }, job, { id });
-    q.jobs.push(rec);
-    this.saveQueue(q);
+    /* الإضافة والكتابة في قفل واحد: قراءة قديمة + كتابة فوقها = شغلانة بتضيع */
+    atomic.updateJson(this.queuePath, { jobs: [] }, function (q) {
+      if (!q.jobs) q.jobs = [];
+      q.jobs.push(rec);
+    });
     return rec;
   }
 
@@ -92,18 +95,28 @@ class Store {
       let log = [];
       try { log = JSON.parse(fs.readFileSync(job.artifacts.gate, 'utf8')); } catch (e) { return; }
       log.forEach((d) => {
-        if (d.state !== 'escalate' && d.state !== 'pooled') return;
+        /* البوابة بقت إعداد: المقبول بيظهر هنا كمان عشان محمد يشوف اللي دخل منين،
+           والمرفوض لسه مش بيدخل التحليل ولا بيتعرض كبند شغل. */
+        if (d.state !== 'escalate' && d.state !== 'pooled' && d.state !== 'accepted') return;
         const id = job.id + '#' + d.scene;
         items.push({
           id: id, jobId: job.id, scene: d.scene, start: d.start, end: d.end,
           text: d.text || '', state: d.state, reasons: d.reasons || [],
           source: job.sourceUrl || job.source || '', kind: job.kind || 'local-video',
+          /* موضع البند في مصدره: صفحة في كتاب، فصل ومقطع في كتاب إلكتروني، ثانية في فيديو.
+             مفيش اختراع: اللي مش موجود بيتكتب null. */
+          page: d.page === undefined ? null : d.page,
+          chapter: d.chapter === undefined ? null : d.chapter,
+          paragraph: d.paragraph === undefined ? null : d.paragraph,
           decision: doc.decisions[id] || null
         });
       });
     });
     items.sort((a, b) => (a.jobId + a.scene > b.jobId + b.scene ? 1 : -1));
-    return { count: items.length, waiting: items.filter((x) => !x.decision).length, items: items };
+    /* «مستني قرارك» = البنود اللي البوابة سايباها له (escalate/pooled) ولسه من غير قرار.
+       البنود المقبولة بتظهر في الشاdة للعرض بس — مش مستنية منه حاجة. */
+    const needsHim = items.filter((x) => (x.state === 'escalate' || x.state === 'pooled') && !x.decision);
+    return { count: items.length, waiting: needsHim.length, items: items };
   }
 
   /* القرار = مثال متعلّم عليه: المشهد وتوقيته، النص، أرقام المحاور الخمسة لو موجودة،
@@ -124,6 +137,9 @@ class Store {
       scene: item ? item.scene : null,
       start: item ? item.start : null,
       end: item ? item.end : null,
+      page: item ? (item.page === undefined ? null : item.page) : null,
+      chapter: item ? (item.chapter === undefined ? null : item.chapter) : null,
+      paragraph: item ? (item.paragraph === undefined ? null : item.paragraph) : null,
       text: item ? String(item.text || '').slice(0, 1000) : '',
       state: item ? item.state : null,
       reasons: item ? (item.reasons || []) : [],
@@ -132,9 +148,7 @@ class Store {
       measured: this.sceneNumbers(job, item ? item.scene : null)
     };
     doc.decisions[itemId] = rec;
-    const tmp = this.reviewPath() + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
-    fs.renameSync(tmp, this.reviewPath());
+    atomic.writeJson(this.reviewPath(), doc);
     return rec;
   }
 
@@ -169,12 +183,13 @@ class Store {
   }
 
   updateJob(id, patch) {
-    const q = this.queue();
-    const i = q.jobs.findIndex(function (j) { return j.id === id; });
-    if (i < 0) return null;
-    q.jobs[i] = Object.assign({}, q.jobs[i], patch, { updatedAt: nowIso() });
-    this.saveQueue(q);
-    return q.jobs[i];
+    const self = this;
+    return atomic.updateJson(this.queuePath, { jobs: [] }, function (q) {
+      const i = (q.jobs || []).findIndex(function (j) { return j.id === id; });
+      if (i < 0) return null;
+      q.jobs[i] = Object.assign({}, q.jobs[i], patch, { updatedAt: nowIso() });
+      return q.jobs[i];
+    });
   }
 
   nextJob() {
@@ -183,11 +198,12 @@ class Store {
   }
 
   addItem(item) {
-    const it = this.items();
     const uniq = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     const rec = Object.assign({ id: 'item-' + uniq, state: 'review', createdAt: nowIso() }, item);
-    it.items.push(rec);
-    this.saveItems(it);
+    atomic.updateJson(this.libraryFile || this.itemsPath, { items: [] }, function (it) {
+      if (!it.items) it.items = [];
+      it.items.push(rec);
+    });
     return rec;
   }
 }

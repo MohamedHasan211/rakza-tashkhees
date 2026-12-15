@@ -22,7 +22,8 @@ cases.forEach(function (c) {
 });
 
 const w = fs.readFileSync(path.join(PATHS.marsadDir, 'worker.js'), 'utf8');
-ok(/arabicWhy\(ocrErrors\[0\]\.why\)/.test(w), 'ملاحظة OCR لسه بتحط الخطأ الخام');
+/* سبب OCR: لو الأداة قالته بالعربي بيتقال زي ما هو، ولو إنجليزي بيتحوّل */
+ok(w.indexOf('arabicWhy(rawWhy)') >= 0 && w.indexOf('u0600') >= 0, 'سبب OCR مش بيفرّق بين العربي والخام');
 const s = fs.readFileSync(path.join(PATHS.marsadDir, 'sources.js'), 'utf8');
 ok(/arabicWhy\(e\)/.test(s), 'سبب فشل الطلب لسه إنجليزي خام');
 /* الـrequire لازم يكون على مستوى الملف: مرة حطيته جوّه try فوقع «arabicWhy is not defined» في شغل حقيقي */

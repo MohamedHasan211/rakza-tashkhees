@@ -73,10 +73,13 @@ const { Store } = require(path.join(PATHS.marsadDir, 'store.js'));
   q.jobs[0].artifacts = { gate: gatePath };
   s.saveQueue(q);
 
+  /* البوابة بقت إعداد مفتوح: المقبول بيظهر في الشاdة كمان (عشان يشوف اللي دخل منين)،
+     بس «مستني قرارك» بيفضل البنود اللي محتاجة قراره بس. */
   const rev = s.review();
-  ok(rev.count === 1, 'عدد البنود المستنية ' + rev.count + ' مش ١');
+  ok(rev.count === 2, 'عدد بنود المراجعة ' + rev.count + ' مش ٢');
   ok(rev.items[0].source === 'https://ex.com/v', 'مصدر البند مش مكتوب');
   ok(rev.items[0].state === 'escalate', 'حالة البند مش زي البوابة');
+  ok(rev.items.some(function (x) { return x.state === 'accepted'; }), 'البند المقبول مش ظاهر في المراجعة');
   ok(rev.waiting === 1, 'مفيش بند مستني');
 
   s.decide(rev.items[0].id, 'accept', 'يدخل');

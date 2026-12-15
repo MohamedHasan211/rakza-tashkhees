@@ -851,7 +851,23 @@ window.RakzaEngine = (function () {
   /* ---------------- تحليل ---------------- */
   function isEmpty(v) { return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length); }
 
-  function analyzeClient(rec, template) {
+  /* ---------------- مادة مرصد في التحليل ----------------
+     الربط نفسه في claim.js (نفس الملف بيتحمّل في المتصفح وفي الاختبارات)، والقاعدة:
+     كلمات الجملة المميزة لازم تكون في جملة المصدر (نصها على الأقل) وأرقامها لازم تطابق.
+     اللي مايعدّيش الشرط بيتكتب «من غير مصدر» ومابيتحسبش — مرجع غلط أخطر من مفيش مرجع. */
+  function attachMarsad(analysis, entries) {
+    if (!analysis) return analysis;
+    var C = (typeof window !== 'undefined' && window.RakzaClaim) ? window.RakzaClaim : null;
+    if (!C) {
+      /* لو الملف مش متحمّل: مفيش مصادر خالص، ومفيش تخمين بالكلمات */
+      analysis.marsad = { available: (entries || []).length, used: 0, statements: 0, unsourced: (analysis.flags || []).map(function (f) { return f.code; }), missing: 'claim.js' };
+      (analysis.flags || []).forEach(function (f) { f.sources = []; f.fromMarsad = false; f.sourceNote = 'من غير مصدر'; });
+      return analysis;
+    }
+    return C.attach(analysis, entries || []);
+  }
+
+  function analyzeClient(rec, template, marsadEvidence) {
     var answers = rec.answers || {};
     var flags = [];
     var req = 0, done = 0, empty = [];
@@ -910,11 +926,14 @@ window.RakzaEngine = (function () {
       dims[d.id] = { name: d.name, total: total, answered: answered, score: total ? Math.round(answered / total * 100) : null };
     });
 
-    return {
+    var out = {
       completion: req ? Math.round(done / req * 100) : 0,
       requiredDone: done, requiredTotal: req,
       flags: flags, dimensions: dims, emptyQuestions: empty
     };
+    /* مادة مرصد بتتعلق بالجمل اللي بتقولها. من غيرها التحليل شغال زي الأول — الربط مش شرط للتحليل. */
+    if (marsadEvidence && marsadEvidence.length) attachMarsad(out, marsadEvidence);
+    return out;
   }
 
   function analyzeAll(clients, template) {
@@ -1042,6 +1061,7 @@ window.RakzaEngine = (function () {
     withoutMoneyQuestions: withoutMoneyQuestions,
     analyzeClient: analyzeClient,
     analyzeAll: analyzeAll,
+    attachMarsad: attachMarsad,
     designStage2: designStage2,
     topKeywords: topKeywords,
     tokens: tokens,
