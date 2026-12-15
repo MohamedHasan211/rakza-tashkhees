@@ -79,33 +79,49 @@ if (calls.length) {
 }
 ok(applied.how === 'test' && applied.helper_pid === 4242, 'apply لازم يقول إزاي شغّل المساعد وبأي PID (عشان السجل يقول الحقيقة)');
 
-/* الـfallback: لو التشغيل عبر WMI مش متاح، لازم يبقى spawn detached — مش spawn عادي */
+/* الـfallback: لو WMI فشل، لازم spawn detached — بنحقن فشل WMI نفسه، مش
+   بنستنتجه من اسم المنصة. على ويندوز الحقيقي WMI بيشتغل، فأي اختبار بيفترض
+   إن platform:'win32' معناها WMI مش متاح بيفشل على ويندوز وبينجح على لينكس —
+   اختبار بيكدب، مش اختبار بيمسك عيب. */
 const sp = [];
 const fb = U.launchHelper(os.tmpdir(), ['-NoProfile', '-File', 'x.ps1'], {
+  platform: 'win32',
+  wmi: function () { throw new Error('WMI blocked'); },
   spawn: function (c, a, o) { sp.push({ c: c, a: a, o: o }); return { on: function () {}, unref: function () {} }; }
 });
-ok(fb && fb.ok === true && fb.how === 'spawn', 'لو التشغيل عبر WMI فشل، لازم يرجع لـspawn (طلع ' + (fb && fb.how) + ')');
+ok(fb && fb.ok === true && fb.how === 'spawn', 'لو WMI فشل، لازم يرجع لـspawn (طلع ' + (fb && fb.how) + ')');
 ok(sp.length === 1 && sp[0].o.detached === true && sp[0].o.stdio === 'ignore', 'الـfallback لازم يبقى detached ومن غير مقابض موروثة');
 
 /* لو WMI نجح، ممنوع spawn كمان: مساعدين على نفس التثبيت أسوأ من واحد فشل */
 const sp2 = [];
 const wmiOk = U.launchHelper(os.tmpdir(), ['-NoProfile', '-File', 'x.ps1'], {
   platform: 'win32',
-  exec: function () { return Buffer.alloc(0); },   /* نجح ومكتبش ملف PID */
+  wmi: function () { return { ok: true, pid: 4242 }; },
   spawn: function (c, a, o) { sp2.push(o); return { on: function () {}, unref: function () {} }; }
 });
-ok(wmiOk && wmiOk.ok === true && wmiOk.how === 'wmi', 'لو WMI نجح، النتيجة لازم تقول wmi (طلعت ' + (wmiOk && wmiOk.how) + ')');
+ok(wmiOk && wmiOk.ok === true && wmiOk.how === 'wmi' && wmiOk.pid === 4242, 'لو WMI نجح، النتيجة لازم تقول wmi وبالـPID (طلعت ' + (wmiOk && wmiOk.how) + '/' + (wmiOk && wmiOk.pid) + ')');
 ok(sp2.length === 0, 'لو WMI نجح، ممنوع يتشغّل مساعد تاني بـspawn (طلع ' + sp2.length + ' مرة)');
 
-/* ولو WMI فشل على ويندوز، لازم يرجع لـspawn detached */
+/* منصة مش ويندوز: spawn على طول، ومن غير ما يحاول WMI أصلاً */
+let wmiTried = 0;
 const sp3 = [];
-const wmiFail = U.launchHelper(os.tmpdir(), ['-NoProfile', '-File', 'x.ps1'], {
-  platform: 'win32',
-  exec: function () { throw new Error('WMI blocked'); },
+const linuxLike = U.launchHelper(os.tmpdir(), ['-NoProfile', '-File', 'x.ps1'], {
+  platform: 'linux',
+  wmi: function () { wmiTried++; return { ok: true, pid: 1 }; },
   spawn: function (c, a, o) { sp3.push(o); return { on: function () {}, unref: function () {} }; }
 });
-ok(wmiFail && wmiFail.ok === true && wmiFail.how === 'spawn', 'لو WMI فشل على ويندوز، لازم يرجع لـspawn (طلع ' + (wmiFail && wmiFail.how) + ')');
-ok(sp3.length === 1 && sp3[0].detached === true, 'الـfallback على ويندوز لازم يبقى detached');
+ok(linuxLike && linuxLike.ok === true && linuxLike.how === 'spawn', 'على منصة مش ويندوز: spawn مباشرة (طلع ' + (linuxLike && linuxLike.how) + ')');
+ok(wmiTried === 0 && sp3.length === 1, 'على منصة مش ويندوز ممنوع يحاول WMI (طلع ' + wmiTried + ' محاولة)');
+
+/* ولو WMI نفسه رفض جوه launchViaWmi (مش من حقن الدالة)، لازم يرجع لـspawn */
+const sp4 = [];
+const viaFail = U.launchHelper(os.tmpdir(), ['-NoProfile', '-File', 'x.ps1'], {
+  platform: 'win32',
+  wmi: function (w, a) { return U.launchViaWmi(w, a, { exec: function () { throw new Error('denied'); } }); },
+  spawn: function (c, a, o) { sp4.push(o); return { on: function () {}, unref: function () {} }; }
+});
+ok(viaFail && viaFail.ok === true && viaFail.how === 'spawn' && sp4.length === 1, 'WMI اللي بيرفض جوه launchViaWmi كمان لازم يودّي للـfallback (طلع ' + (viaFail && viaFail.how) + ')');
+ok(sp4.length === 1 && sp4[0].detached === true, 'الـfallback في الحالة دي كمان لازم يبقى detached');
 
 /* سكربت التشغيل نفسه: Win32_Process.Create من خدمة WMI، ويسجّل الـPID */
 const ls = U.launchScript();
