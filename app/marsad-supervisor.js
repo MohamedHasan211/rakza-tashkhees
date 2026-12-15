@@ -202,6 +202,12 @@ function createSupervisor(opts) {
       state = 'running';
       child = null;
       log('marsad: worker launched how=' + launched.how + ' pid=' + (launched.pid || 0) + ' log=' + logFile);
+      /* على ويندوز، «how=spawn» معناه إن WMI رفض فالعامل اتولد ابن للبرنامج —
+         يعني هيموت معاه. لازم تتقال في السجل صريح، لأن العَرَض اللي محمد هيشوفه
+         هو «مرصد مش موجود لما فتحت تاني»، والسبب لازم يبقى مكتوب قبل كده. */
+      if (process.platform === 'win32' && launched.how === 'spawn') {
+        log('marsad: WMI ماشتغلش — العامل اتولد جوه شجرة البرنامج وهيموت معاه. ده سبب «مرصد مش موجود» بعد القفل.');
+      }
       watch();
     } catch (e) {
       state = 'failed';
