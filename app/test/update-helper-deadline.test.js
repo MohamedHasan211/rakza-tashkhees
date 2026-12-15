@@ -43,6 +43,13 @@ ok(miss.length === 0, 'المساعد ناقصه: ' + miss.join(', '));
 ok(U.SWAP_DEADLINE_S >= 60 && U.SWAP_DEADLINE_S <= 900, 'السقف الزمني لازم يبقى بين دقيقة وربع ساعة (طلع ' + U.SWAP_DEADLINE_S + ')');
 ok(U.APP_EXIT_WAIT_S < U.SWAP_DEADLINE_S, 'الاستنى بتاع قفل البرنامج لازم يبقى جزء من السقف الكلي');
 
+/* ١.٥ — سكربت PowerShell مافيهوش تعليقات JS: سطر يبدأ بـ /* أو // بيتنفذ
+   كأمر في PowerShell، وده بيوقع المساعد في نص التحديث (حصل مرة). */
+const jsComments = ps.split('\n').filter(function (l) { return /^\s*(\/\*|\*\/|\/\/)/.test(l); });
+ok(jsComments.length === 0, 'ممنوع تعليقات JS جوه سكربت PowerShell: ' + jsComments.join(' | '));
+const rsComments = U.restoreScript().split('\n').filter(function (l) { return /^\s*(\/\*|\*\/|\/\/)/.test(l); });
+ok(rsComments.length === 0, 'ممنوع تعليقات JS جوه سكربت الرجوع: ' + rsComments.join(' | '));
+
 /* ٢ — السقف الزمني بيحكم الاستنى فعلاً: الحلقة محدودة بالـPID وبالمدة */
 ok(/while \(\(Get-Date\) -lt \$waitUntil\)[\s\S]{0,500}\(Left\) -le 0/.test(ps),
   'حلقة الاستنى لازم تكون محدودة بالسقف الزمني كمان، مش بس بالوقت المسموح للبرنامج');
@@ -122,9 +129,12 @@ ok(U.readProgress(res) === null, 'ملف تقدّم تالف مايكسرش ال
 const res2 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-busy-')), 'resources');
 fs.mkdirSync(path.join(res2, 'app'), { recursive: true });
 fs.writeFileSync(path.join(res2, 'app', 'package.json'), '{"version":"1.2.44"}\n');
-U.beginProgress(res2, { from: '1.2.44', to: '1.2.48' });
+/* القفل هو اللي بيمنع (مش النبضة): تفاصيله في update-lock-recovery.test.js */
+const held = U.acquireLock(res2, { appPid: process.pid, from: '1.2.44', to: '1.2.48' });
+ok(held.ok === true, 'القفل بيتاخد على مجلد تثبيت فيه app');
 const busy = U.apply({ resourcesDir: res2, exePath: '/nope/Rakza.exe', newAppDir: path.join(os.tmpdir(), 'nope-app'), fromVersion: '1.2.44', toVersion: '1.2.48' });
 ok(busy && busy.ok === false && busy.code === 'UPDATE_IN_PROGRESS', 'تحديث شغال = مفيش محاولة تانية تبدأ (طلع ' + (busy && busy.code) + ')');
+U.releaseLock(res2);
 ok(/UPDATE_IN_PROGRESS/.test(fs.readFileSync(path.join(P.root, 'app', 'updater.js'), 'utf8')), 'الحارس لازم يبقى في updater.js');
 const srcMain = fs.readFileSync(P.mainFile, 'utf8');
 ok(/appPid: process\.pid/.test(srcMain), 'التطبيق لازم يقول للمساعد الـPID بتاعه، مش سيب المساعد يدوّر بالاسم');
