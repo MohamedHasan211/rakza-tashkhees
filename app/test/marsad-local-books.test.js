@@ -139,5 +139,33 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-lb
   ok(fs.existsSync(path.join(root, 'text', job.id, 'gate.json')), 'أثر البوابة مكتوب على القرص');
 }
 
+/* ---------- ٦) PDF من الجهاز: نفس المسار، لو pdftotext موجود ---------- */
+{
+  const { execFileSync } = require('child_process');
+  const { Store } = require(path.join(PATHS.marsadDir, 'store.js'));
+  let hasPdf = false;
+  try { execFileSync('pdftotext', ['-v'], { stdio: 'ignore' }); hasPdf = true; } catch (e) { hasPdf = false; }
+  if (!hasPdf) {
+    console.log('      (pdftotext مش موجود هنا — اختبار PDF من الجهاز بيتخطى، والرانر بيشغّله)');
+  } else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-lb-pdf-'));
+    const rolePath = path.join(dir, 'role.json');
+    fs.writeFileSync(rolePath, JSON.stringify({ name: 'rakza', storage: './data', browserProfile: './prof', collectors: ['books'], measures: [] }));
+    const root = path.join(dir, 'data');
+    const fixture = path.join(PATHS.appDir, 'test', 'fixtures', 'review', 'I2.pdf');
+    const loc = books.copyLocalBook(root, fixture, 'تفسير');
+    ok(loc.format === 'pdf', 'الصيغة اتقريت من الامتداد (pdf)');
+    const job = new Store(root).addJob({
+      kind: 'book', source: loc.file, sourceUrl: loc.file, format: loc.format,
+      category: loc.category, title: loc.title, collected: { file: loc.file, bytes: loc.bytes, format: loc.format }
+    });
+    try { execFileSync(process.execPath, [path.join(PATHS.marsadDir, 'worker.js'), rolePath, 'once'], { stdio: 'pipe', timeout: 120000 }); } catch (e) {}
+    const j = new Store(root).getJob(job.id);
+    ok(j.state === 'done' && j.stage === 'done', 'كتاب PDF من الجهاز خلص (stage=' + j.stage + ')');
+    ok(j.readable === true && j.gate && j.gate.pooled >= 1, 'اتقرا والبوابة حكمت عليه: ' + JSON.stringify(j.gate));
+    ok(j.category === 'تفسير', 'الفئة فضلت مع الشغلانة (' + j.category + ')');
+  }
+}
+
 console.log('marsad-local-books.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
 if (fail) process.exit(1);
