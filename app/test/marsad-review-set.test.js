@@ -20,6 +20,11 @@ let n = 0;
 function ok(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else n++; }
 function read(name) { return pdf.extract(path.join(R, name)); }
 
+/* ٠) الأداة نفسها: لو poppler مش متسطّب على الجهاز، الاختبارات دي بتفشل بصوت عالي
+   بدل ما تنزل بهدوء لاختبارات من غير معنى. */
+const pdftotextBin = pdf.findPdfToText();
+ok(!!pdftotextBin, 'pdftotext مش موجود على الجهاز — الاختبارات دي محتاجة poppler، نصّبه في الـCI (خطوة Get poppler في build-windows.yml)');
+
 /* ١) حرف واحد = حروف كتير: لله. أصغر ملف في المجموعة، وكل كلمة فيه مقلوبة. */
 const allah = read('C_allah.pdf');
 ok(allah.quality.usable === false, 'ملف «لله» عدّى: ' + allah.quality.why);

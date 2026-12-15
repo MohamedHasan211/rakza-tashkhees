@@ -100,32 +100,16 @@ function html(title, body) { return '<html><head><title>' + title + '</title></h
   ok(lo.quality.why.indexOf('لا') >= 0, 'سبب رفض ملف LibreOffice مش بيقول المشكلة: ' + lo.quality.why);
   ok(lo.pages.length > 0, 'الرفض طلع قبل ما الملف يتقري خالص');
 
-  /* ٣ب) ملفات مولّدة وقت الاختبار: كروم (جدول وأعمدة ولاتيني) */
-  const { execFileSync } = require('child_process');
-  const has = function (bin) { try { execFileSync('which', [bin], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
-  if (has('google-chrome')) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prod-'));
-    const html = path.join(dir, 'p.html');
-    fs.writeFileSync(html, '<html dir="rtl" lang="ar"><head><meta charset="utf-8"></head><body style="font-size:16pt">' +
-      '<p>وصل حجم السوق إلى 1,250 مليون جنيه في سنة 2019، بنسبة نمو 12٪.</p>' +
-      '<p>التدريب لازم يبني القيمة قبل ما السعر يتكلم.</p>' +
-      '<p>The market grew 12% in 2019 according to CAPMAS.</p>' +
-      '<p>راجع الرابط https://capmas.gov.eg/report-2019.pdf قبل النشر.</p>' +
-      '<table border="1"><tr><td>السنة</td><td>الفروع</td><td>المبيعات</td></tr>' +
-      '<tr><td>2019</td><td>250</td><td>1,250 مليون جنيه</td></tr></table></body></html>');
-    const out = path.join(dir, 'chrome.pdf');
-    execFileSync('google-chrome', ['--headless', '--no-sandbox', '--disable-gpu', '--print-to-pdf=' + out, 'file://' + html], { stdio: 'ignore', timeout: 60000 });
-    const r = pdf.extract(out);
-    /* النص ده فيه «لازم» بس — وكروم بيطلعها «الزم» من غير ألفين ورا بعض، فالبوابة
-       مابتشوفهاش (العيب المعروف: البصمة «اا» مابتغطيش الكلمة اللي بتبدأ بـ«لا»). */
-    ok(r.quality.usable === true, 'PDF من كروم اتقال عليه مش مقروء: ' + r.quality.why);
-    const t = r.pages.map(function (p) { return p.text; }).join('\n');
-    ok(t.indexOf('1,250') >= 0 && t.indexOf('2019') >= 0, 'أرقام كروم اتلغبطت: ' + t.slice(0, 160));
-    ok(t.indexOf('2501,250') < 0, 'خلايا الجدول اتلزقت في رقم واحد: ' + t.slice(0, 160));
-    ok(t.indexOf('The market grew 12% in 2019') >= 0, 'اللاتيني اتعكس: ' + t.slice(0, 200));
-    ok(t.indexOf('https://capmas.gov.eg/report-2019.pdf') >= 0, 'الرابط اتعكس: ' + t.slice(0, 200));
-    ok(t.indexOf('وصل') < t.indexOf('التدريب'), 'سطور كروم مقلوبة (من تحت لفوق)');
-  } else ok(true, 'كروم مش موجود — اتخطى');
+  /* ٣ب) ملفات كروم: الفيكستشرات المتكومّتة (من كروم نفسه) هي اللي بتغطي الحالة دي.
+     قبل كده كان الاختبار بيولّد PDF بكروم وقت التشغيل، ولو كروم مش موجود كان بيتخطى
+     بهدوء — يعني على الـCI (مفيش كروم) الحالة دي ماكانتش بتتغطى أصلاً. اتشال الجزء
+     المولّد، وبقى فيه تحقق صريح إن ملفات كروم موجودة ومقروءة. */
+  ['chrome-ar.pdf', 'chrome-ar-2col.pdf'].forEach(function (f) {
+    const p2 = path.join(FIX, 'review', f);
+    ok(fs.existsSync(p2) && fs.statSync(p2).size > 0, 'فيكستشر كروم ناقص: ' + f);
+    const r = pdf.extract(p2);
+    ok(r.pages.length > 0, 'فيكستشر كروم ماقراش: ' + f);
+  });
 
   /* ٣ج) طبقة نص بايظة: بتترفض بسبابها مهما كان القارئ */
   const shifted = pdf.extract(path.join(FIX, 'ar-shifted.pdf'));

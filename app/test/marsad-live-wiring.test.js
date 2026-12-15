@@ -56,17 +56,14 @@ function ok(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1;
   ok(!/available\(\)\)\s*\?\s*\(o\.ytdlpPath \|\| null\)/.test(fs.readFileSync(path.join(PATHS.marsadDir, 'channel.js'), 'utf8')),
     'لفّة الـnull اللي كانت بتقتل الشغلانة لسه موجودة في channel.js');
 
-  /* ٢) رسالة الفشل: سطر السبب مش آخر سطرين */
-  const noisy = path.join(tmp, 'noisy-yt-dlp');
-  fs.writeFileSync(noisy, '#!/bin/sh\n' +
-    'echo "WARNING: Python 3.10 is deprecated" 1>&2\n' +
-    'echo "ERROR: [youtube] abc: Sign in to confirm you\'re not a bot." 1>&2\n' +
-    'echo "WARNING: something after" 1>&2\n' +
-    'exit 1\n');
-  fs.chmodSync(noisy, 0o755);
-  process.env.MARSAD_YTDLP = noisy;
+  /* ٢) رسالة الفشل: سطر السبب مش آخر سطرين.
+     المشغّل محقون (مش سكربت شل) عشان نفس الاختبار يشتغل على ويندوز ولينكس. */
+  process.env.MARSAD_YTDLP = fakeExe;
+  const noisyRun = function (args, cb) {
+    cb(new Error('exit 1'), '', 'WARNING: Python 3.10 is deprecated\nERROR: [youtube] abc: Sign in to confirm you\'re not a bot.\nWARNING: something after');
+  };
   let msg = '';
-  try { await collector.collect('https://www.youtube.com/watch?v=abc', { destDir: path.join(tmp, 'dl') }); } catch (e) { msg = e.message; }
+  try { await collector.collect('https://www.youtube.com/watch?v=abc', { destDir: path.join(tmp, 'dl'), run: noisyRun }); } catch (e) { msg = e.message; }
   ok(/not a bot/i.test(msg), 'رسالة الفشل مش بتقول السبب: ' + msg);
   ok(!/deprecated/i.test(msg), 'رسالة الفشل بقت تحذير بايثون: ' + msg);
   delete process.env.MARSAD_YTDLP;
