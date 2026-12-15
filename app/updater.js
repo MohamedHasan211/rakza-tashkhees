@@ -849,28 +849,35 @@ function launchScript() {
 
 /* بيشغّل المساعد ويقول إزاي اشتغل (how): wmi على ويندوز، وإلا spawn detached.
    النتيجة بترجع في apply/restorePrevious عشان السجل يقول الحقيقة. */
+/* تشغيل عبر WMI. دالة لوحدها عشان الاختبار يقدر يحط مكانها واحدة بترمي — من غير
+   ما يستنتج من اسم المنصة إن WMI مش متاح. على ويندوز الحقيقي WMI بيشتغل، فأي
+   اختبار بيفترض العكس بيفشل على ويندوز وبينجح على لينكس، وده اختبار بيكدب. */
+function launchViaWmi(workDir, exeArgs, opts) {
+  const o = opts || {};
+  const execFn = typeof o.exec === 'function' ? o.exec : require('child_process').execFileSync;
+  const full = ['powershell.exe'].concat(exeArgs).map(quoteWinArg).join(' ');
+  const ps1 = path.join(workDir, 'launch.ps1');
+  fs.writeFileSync(ps1, '\uFEFF' + launchScript(), 'utf8');
+  const pidFile = path.join(workDir, 'launch.pid');
+  try { fs.unlinkSync(pidFile); } catch (e) {}
+  execFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
+    '-CommandLine', full, '-PidFile', pidFile], { windowsHide: true, stdio: 'ignore', timeout: 15000 });
+  let pid = 0;
+  try { pid = Number(String(fs.readFileSync(pidFile, 'utf8')).trim() || 0); } catch (e) { pid = 0; }
+  return { ok: true, pid: pid };
+}
+
 function launchHelper(workDir, exeArgs, opts) {
   const o = opts || {};
   const platform = o.platform || process.platform;
   const spawnFn = typeof o.spawn === 'function' ? o.spawn : spawn;
-  const execFn = typeof o.exec === 'function' ? o.exec : require('child_process').execFileSync;
-  const full = ['powershell.exe'].concat(exeArgs).map(quoteWinArg).join(' ');
+  const wmiFn = typeof o.wmi === 'function' ? o.wmi : launchViaWmi;
   if (platform === 'win32') {
-    let started = false;
-    let pid = 0;
-    try {
-      const ps1 = path.join(workDir, 'launch.ps1');
-      fs.writeFileSync(ps1, '\uFEFF' + launchScript(), 'utf8');
-      const pidFile = path.join(workDir, 'launch.pid');
-      try { fs.unlinkSync(pidFile); } catch (e) {}
-      execFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
-        '-CommandLine', full, '-PidFile', pidFile], { windowsHide: true, stdio: 'ignore', timeout: 15000 });
-      started = true;
-      try { pid = Number(String(fs.readFileSync(pidFile, 'utf8')).trim() || 0); } catch (e) { pid = 0; }
-    } catch (e) { started = false; }
+    let started = null;
+    try { started = wmiFn(workDir, exeArgs, { exec: o.exec }); } catch (e) { started = null; }
     /* مهم: لو WMI نجح، ممنوع نرجع لـspawn. مساعدين بيتحركوا على نفس التثبيت في
        نفس اللحظة أسوأ من مساعد واحد فشل. الـfallback بس لما التشغيل نفسه يفشل. */
-    if (started) return { ok: true, how: 'wmi', pid: pid };
+    if (started && started.ok) return { ok: true, how: 'wmi', pid: Number(started.pid || 0) };
   }
   try {
     const child = spawnFn('powershell.exe', exeArgs, helperSpawnOptions({ cwd: o.cwd || workDir }));
@@ -1013,6 +1020,7 @@ module.exports = {
   markHelperGone: markHelperGone,
   helperSpawnOptions: helperSpawnOptions,
   launchHelper: launchHelper,
+  launchViaWmi: launchViaWmi,
   launchScript: launchScript,
   quoteWinArg: quoteWinArg,
   beginProgress: beginProgress,
