@@ -279,7 +279,13 @@ function readStatus(resourcesDir) {
    بالـPID مش بالاسم، ونبضة في ملف تقدّم الشاشة بتقراه وبتقول الخطوة والوقت. */
 const SWAP_DEADLINE_S = 240;       /* أقصى مدة للمساعد كله من أول ما يبدأ لحد آخر ملف حالة */
 const APP_EXIT_WAIT_S = 60;        /* جزء من المدة دي: قد إيه نستنى البرنامج يقفل */
-const PROGRESS_STALE_MS = 20000;   /* النبضة وقفت أكتر من كده والبرنامج شغال = المساعد مش شغال */
+/* العتبة اللي الشاشة بتعتبر بعدها المساعد ساكت. كانت ٢٠ ثانية، وده كان أقل من
+   الوقت اللي بياخده التحقق من ملف كبير: تحديث شغال زي الفل كان بيبان ميت.
+   أطول عملية واحدة في المساعد هي بصمة ملف ٨ ميجا (HASH_LIMIT) — ثواني معدودة
+   على أبطأ قرص، فـ٩٠ ثانية عتبة مريحة. */
+const PROGRESS_STALE_MS = 90000;
+/* النبضة أثناء التحقق بتتكتب كل كام ثانية (بالثواني، للجزء الباور شل). */
+const HELPER_BEAT_S = 3;
 
 const STEPS = [
   { id: 'prepare', label: 'بجهّز مساعد التحديث' },
@@ -353,6 +359,66 @@ function progressView(p, nowMs) {
   };
 }
 
+/* ---------- ٤.٦ الحارس: المساعد اللي مات ---------- */
+/* المساعد بيكتب نبضة كل نص ثانية وهو شغال، وبيكتب ملف حالة في أي نهاية. الحالة
+   الوحيدة اللي بيفضل فيها ساكت من غير حالة: إنه اتقتل أو اتعلّق. ساعتها الشاشة
+   كانت بتفضل تقول "مابقاش يبعت نبضة" للأبد، ومحمد مايعرفش إذا كان شغال ولا ميت،
+   والطريق الوحيد كان Rakza-Recover.bat. الحارس ده بيسأل السؤال الصح: النبضة قديمة
+   + مفيش حالة نهائية + مفيش عملية مساعد حية = المساعد مش موجود. وبيكتب الحالة
+   بنفسه بالكلام اللي بيقول الخطوة الجاية.
+
+   مهم: مساعد حي وساكت (مش بيكتب) مايتقالش عليه ميت — بنسيب الشاشة تقول الحقيقة. */
+function helperGone(resourcesDir, nowMs) {
+  const now = Number(nowMs || Date.now());
+  if (readStatusDetail(resourcesDir)) return null;      /* فيه نتيجة نهائية */
+  const p = readProgress(resourcesDir);
+  if (!p || !p.step) return null;
+  if (String(p.result || '')) return null;              /* المساعد كتب نهاية */
+  const at = Date.parse(String(p.at || ''));
+  if (!isFinite(at)) return null;
+  if (now - at <= PROGRESS_STALE_MS) return null;       /* لسه في وقته */
+  const lock = readLock(resourcesDir);
+  if (lock && isPidAlive(lock.helper_pid)) return null; /* عايش، بس ساكت */
+  return {
+    code: 'HELPER_GONE',
+    step: String(p.step),
+    label: String(p.label || stepLabel(p.step)),
+    silent_s: Math.max(0, Math.round((now - at) / 1000)),
+    helper_pid: lock ? Number(lock.helper_pid || 0) : 0,
+    log: String(p.log || ''),
+    from: String(p.from || ''),
+    to: String(p.to || '')
+  };
+}
+
+function markHelperGone(resourcesDir, nowMs) {
+  const g = helperGone(resourcesDir, nowMs);
+  if (!g) return null;
+  const now = new Date(Number(nowMs || Date.now())).toISOString();
+  const rec = {
+    result: 'fail',
+    code: g.code,
+    detail: 'المساعد ساكت من ' + g.silent_s + ' ثانية ومفيش عملية شغالة' +
+      (g.log ? ' — السجل: ' + g.log : ''),
+    at: now,
+    from: g.from,
+    to: g.to,
+    step: g.step,
+    step_label: g.label,
+    failed_step: g.step,
+    failed_label: g.label,
+    elapsed_s: g.silent_s,
+    log: g.log,
+    helper: ''
+  };
+  try { fs.writeFileSync(statusFile(resourcesDir), JSON.stringify(rec) + '\n', 'utf8'); }
+  catch (e) { return null; }
+  /* القفل اللي صاحبه مات بيتشال، عشان زرار التحديث يشتغل تاني من غير ما حد
+     يمسح ملفات بإيده. */
+  if (!lockIsLive(readLock(resourcesDir))) releaseLock(resourcesDir);
+  return rec;
+}
+
 /* قرار الرجوع: لو app_prev موجود، يبقى النسخة القديمة اتشالت من مكانها، والرجوع
    معناها نشيل اللي في app ونرجّع app_prev. لو مفيش app_prev، مفيش حاجة تترجّع
    ومفيش حاجة تتلمس. الدالة دي هي نفس القاعدة اللي في المساعد، ومكتوبة هنا عشان
@@ -375,6 +441,10 @@ function helperScript() {
     'param([string]$Res, [string]$Exe, [string]$Staged, [string]$From, [string]$To, [string]$Log, [string]$Progress, [string]$Lock, [int]$AppPid = 0, [int]$DeadlineSec = 240, [int]$ExitWaitSec = 60)',
     "$ErrorActionPreference = 'Stop'",
     '$parent = Split-Path -Parent $Res',
+    /* وقت آخر نبضة. التحقق كان بينبض كل ١٠ ملفات، وملف واحد كبير كان بيخلي
+       الشاشة تقول "مابقاش يبعت نبضة" على تحديث شغال. بقى بالوقت مش بالعدد. */
+    ('$script:beatEvery = ' + Number(HELPER_BEAT_S)),
+    '$script:lastBeat = (Get-Date)',
     "$statusFile = Join-Path $parent 'rakza-update-status.json'",
     "$recover = Join-Path $parent 'Rakza-Recover.bat'",
     /* مكان البرنامج الشغال هو resources/app — مش app جنب resources.
@@ -399,8 +469,15 @@ function helperScript() {
     '  catch { Log ("write failed: " + $path + " — " + $_.Exception.Message) }',
     '}',
     'function Beat($result, $code, $detail) {',
+    '  $script:lastBeat = (Get-Date)',
     '  $o = [ordered]@{ step = $script:step; label = $script:label; at = (Stamp); step_started_at = $script:stepStart; started_at = $script:startedAt; from = $From; to = $To; app_pid = $AppPid; deadline_s = $DeadlineSec; result = [string]$result; code = [string]$code; detail = [string]$detail; failed_step = $script:failedStep; failed_label = $script:failedLabel; log = $Log; helper = (Split-Path -Parent $Log) }',
     '  OutJson $Progress $o',
+    '}',
+    /* النبضة بالوقت: كل ما يعدي beatEvery ثانية من غير كتابة، بنكتب. التحقق من
+       ١٣٩ ملف وبصمة ملف ٨ ميجا ممكن ياخدوا وقت أطول من عتبة الشاشة، والملف
+       كان بينبض كل ١٠ ملفات بس — يعني ملف واحد كبير = شاشة تقول المساعد مات. */
+    'function BeatIfDue {',
+    '  if (((Get-Date) - $script:lastBeat).TotalSeconds -ge $script:beatEvery) { Beat "" "" "" }',
     '}',
     'function Step($id, $label) { $script:step = $id; $script:label = $label; $script:stepStart = Stamp; Log ("step " + $id + " — " + $label); Beat "" "" "" }',
     'function WriteStatus($result, $code, $detail) {',
@@ -418,6 +495,7 @@ function helperScript() {
     '  if (-not $man.files) { return $manPath }',
     '  $n = 0',
     '  foreach ($prop in $man.files.PSObject.Properties) {',
+    '    BeatIfDue',
     "    if ((Left) -le 0) { return 'TIMEOUT' }",
     '    $rel = $prop.Name',
     '    $want = $prop.Value',
@@ -426,11 +504,12 @@ function helperScript() {
     '    $len = [int64](Get-Item -LiteralPath $f).Length',
     '    if ($len -ne [int64]$want.size) { return $rel }',
     '    if ($len -le 8388608 -and $want.sha256) {',
+    '      BeatIfDue',
     '      $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()',
     '      if ($h -ne ([string]$want.sha256).ToLower()) { return $rel }',
     '    }',
     '    $n = $n + 1',
-    '    if (($n % 10) -eq 0) { Beat "" "" "" }',
+    '    BeatIfDue',
     '  }',
     "  return ''",
     '}',
@@ -725,6 +804,84 @@ function restoreScript() {
   return ps.join('\n');
 }
 
+/* خيارات تشغيل المساعد، في مكان واحد عشان مايتفرقوش تاني.
+
+   detached:true على ويندوز = عملية بمجموعة عمليات خاصة بيها، مالهاش علاقة بحياة
+   البرنامج اللي شغّلها. stdio:'ignore' = مفيش مقابض موروثة (الـunref لوحده بيسمح
+   لـnode يقفل، ما بيفصلش العملية الابنة عن الأب).
+
+   السبب: ليلة ١٥ ديسمبر ٢٠٢٦، البرنامج قفل ٤٠٠ مللي بعد ما شغّل المساعد، والنبضة
+   وقفت في نفس اللحظة بالظبط: ملف التقدّم فضل عند "بستنى البرنامج يقفل" ومفيش
+   ملف حالة اتكتب، فالبرنامج ما فتحش تاني والنسخة فضلت 1.2.50. */
+function helperSpawnOptions(extra) {
+  return Object.assign({
+    detached: true,
+    windowsHide: true,
+    stdio: 'ignore'
+  }, extra || {});
+}
+
+/* تهيئة وسيط ويندوز: لو فيه مسافة أو علامة تنصيص بيتلف، وإلا بيمرق زي ما هو.
+   مسارات عربية فيها مسافات بتعدّي صح. */
+function quoteWinArg(a) {
+  const s = String(a === undefined || a === null ? '' : a);
+  if (s.length && !/[\s"]/.test(s)) return s;
+  return '"' + s.replace(/(\\*)"/g, function (m, b) { return b + b + '\\"'; }).replace(/(\\+)$/, function (m, b) { return b + b; }) + '"';
+}
+
+/* سكربت التشغيل عبر WMI.
+
+   ليه مش spawn عادي بس؟ لأن البرنامج (Electron) بيموت ٤٠٠ مللي بعد ما يشغّل
+   المساعد، وأي عملية ابن بتتولد منه بتقع معاه لو البرنامج نفسه جوه job object
+   بأمر الإغلاق (kill-on-close) — وده اللي بيحصل مع Chromium. Win32_Process.Create
+   بيتنفّذ جوّه خدمة WMI، فالعملية الجديدة بتتولد من wmiprvse: بره شجرة البرنامج،
+   وبتعيش بعده. لو ده فشل لأي سبب، فيه fallback بـspawn detached تحت. */
+function launchScript() {
+  return [
+    'param([string]$CommandLine, [string]$PidFile)',
+    "$ErrorActionPreference = 'Stop'",
+    '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine }',
+    'if (-not $r -or $r.ReturnValue -ne 0) { throw ("Win32_Process.Create failed: " + $(if ($r) { $r.ReturnValue } else { "no result" })) }',
+    'Set-Content -LiteralPath $PidFile -Value ([string]$r.ProcessId) -Encoding ASCII',
+    ''
+  ].join('\n');
+}
+
+/* بيشغّل المساعد ويقول إزاي اشتغل (how): wmi على ويندوز، وإلا spawn detached.
+   النتيجة بترجع في apply/restorePrevious عشان السجل يقول الحقيقة. */
+function launchHelper(workDir, exeArgs, opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const spawnFn = typeof o.spawn === 'function' ? o.spawn : spawn;
+  const execFn = typeof o.exec === 'function' ? o.exec : require('child_process').execFileSync;
+  const full = ['powershell.exe'].concat(exeArgs).map(quoteWinArg).join(' ');
+  if (platform === 'win32') {
+    let started = false;
+    let pid = 0;
+    try {
+      const ps1 = path.join(workDir, 'launch.ps1');
+      fs.writeFileSync(ps1, '\uFEFF' + launchScript(), 'utf8');
+      const pidFile = path.join(workDir, 'launch.pid');
+      try { fs.unlinkSync(pidFile); } catch (e) {}
+      execFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1,
+        '-CommandLine', full, '-PidFile', pidFile], { windowsHide: true, stdio: 'ignore', timeout: 15000 });
+      started = true;
+      try { pid = Number(String(fs.readFileSync(pidFile, 'utf8')).trim() || 0); } catch (e) { pid = 0; }
+    } catch (e) { started = false; }
+    /* مهم: لو WMI نجح، ممنوع نرجع لـspawn. مساعدين بيتحركوا على نفس التثبيت في
+       نفس اللحظة أسوأ من مساعد واحد فشل. الـfallback بس لما التشغيل نفسه يفشل. */
+    if (started) return { ok: true, how: 'wmi', pid: pid };
+  }
+  try {
+    const child = spawnFn('powershell.exe', exeArgs, helperSpawnOptions({ cwd: o.cwd || workDir }));
+    child.on('error', function () {});
+    child.unref();
+    return { ok: true, how: 'spawn', child: child };
+  } catch (e) {
+    return { ok: false, how: 'none', error: e && e.message ? e.message : String(e) };
+  }
+}
+
 function restorePrevious(resourcesDir, exePath, opts) {
   const o = opts || {};
   if (!resourcesDir || path.basename(resourcesDir) !== 'resources') {
@@ -734,18 +891,18 @@ function restorePrevious(resourcesDir, exePath, opts) {
   const ps1 = path.join(dir, 'restore.ps1');
   const logFile = path.join(dir, 'restore.log');
   fs.writeFileSync(ps1, '\uFEFF' + restoreScript(), 'utf8');
+  const launch = typeof o.launch === 'function' ? o.launch : launchHelper;
+  let started;
   try {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+    started = launch(dir, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
       '-File', ps1, '-Res', resourcesDir, '-Exe', exePath, '-Status', statusFile(resourcesDir),
       '-Progress', progressFile(resourcesDir), '-Lock', lockFile(resourcesDir), '-Log', logFile,
-      '-AppPid', String(Number(o.appPid || 0)), '-WaitSec', '60'],
-      { windowsHide: true, stdio: 'ignore', cwd: dir });
-    child.on('error', function () {});
-    child.unref();
-  } catch (e) {
-    return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل الرجوع فشل: ' + e.message };
+      '-AppPid', String(Number(o.appPid || 0)), '-WaitSec', '60'], { cwd: dir, spawn: o.spawn });
+  } catch (e) { started = { ok: false, error: (e && e.message) || String(e) }; }
+  if (!started || !started.ok) {
+    return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل الرجوع فشل: ' + ((started && started.error) || '') };
   }
-  return { ok: true, script: ps1, log: logFile };
+  return { ok: true, script: ps1, log: logFile, how: started.how };
 }
 
 function apply(opts) {
@@ -799,33 +956,37 @@ function apply(opts) {
   const progress = progressFile(resourcesDir);
   beginProgress(resourcesDir, { from: fromVersion, to: toVersion, appPid: opts.appPid, log: logFile, helper: helperDir });
   installRecovery(resourcesDir);
+  let launchedHow = '';
+  let launchedPid = 0;
   try {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+    const launch = typeof opts.launch === 'function' ? opts.launch : launchHelper;
+    const started = launch(helperDir, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
       '-File', ps1,
       '-Res', resourcesDir, '-Exe', exePath, '-Staged', stagedApp, '-From', fromVersion, '-To', toVersion,
       '-Log', logFile, '-Progress', progress, '-Lock', lock.file, '-AppPid', String(Number(opts.appPid || 0)),
       '-DeadlineSec', String(SWAP_DEADLINE_S), '-ExitWaitSec', String(APP_EXIT_WAIT_S)],
-      /* windowsHide لوحده كان بيوعد بحاجة مش بيعملها: مع detached المساعد بياخد
-         console جديد وبيبان أسود على الشاشة. مش detached + windowsHide = مفيش نافذة. */
-      { windowsHide: true, stdio: 'ignore', cwd: helperDir });
-    child.on('error', function (e) {
+      { cwd: helperDir, spawn: opts.spawn });
+    if (!started || !started.ok) {
+      const why = (started && started.error) || 'مش قادر أشغّل المساعد';
       try {
         writeProgress(resourcesDir, {
           step: 'prepare', label: 'المساعد ماشتغلش', at: new Date().toISOString(), step_started_at: new Date().toISOString(),
           started_at: new Date().toISOString(), from: fromVersion, to: toVersion, app_pid: Number(opts.appPid || 0),
-          deadline_s: SWAP_DEADLINE_S, result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), log: logFile, helper: helperDir
+          deadline_s: SWAP_DEADLINE_S, result: 'fail', code: 'SPAWN_FAILED', detail: String(why), log: logFile, helper: helperDir
         });
         fs.writeFileSync(statusFile(resourcesDir),
-          JSON.stringify({ result: 'fail', code: 'SPAWN_FAILED', detail: String(e && e.message || e), at: new Date().toISOString(), from: fromVersion, to: toVersion, step: 'prepare', step_label: stepLabel('prepare'), elapsed_s: 0, log: logFile, helper: helperDir }) + '\n', 'utf8');
+          JSON.stringify({ result: 'fail', code: 'SPAWN_FAILED', detail: String(why), at: new Date().toISOString(), from: fromVersion, to: toVersion, step: 'prepare', step_label: stepLabel('prepare'), elapsed_s: 0, log: logFile, helper: helperDir }) + '\n', 'utf8');
       } catch (e2) {}
       unlock();
-    });
-    child.unref();
+      return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل المساعد فشل: ' + why };
+    }
+    launchedHow = started.how || '';
+    launchedPid = Number(started.pid || 0);
   } catch (e) {
     unlock();
     return { ok: false, code: 'SPAWN_FAILED', error: 'تشغيل المساعد فشل: ' + e.message };
   }
-  return { ok: true, helperDir: helperDir, log: logFile, progress: progress, lock: lock.file, deadline_s: SWAP_DEADLINE_S, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp) };
+  return { ok: true, helperDir: helperDir, log: logFile, progress: progress, lock: lock.file, deadline_s: SWAP_DEADLINE_S, files: again.files, hashed: again.hashed, bytes: treeBytes(stagedApp), how: launchedHow, helper_pid: launchedPid };
 }
 
 module.exports = {
@@ -848,6 +1009,12 @@ module.exports = {
   readProgress: readProgress,
   writeProgress: writeProgress,
   progressView: progressView,
+  helperGone: helperGone,
+  markHelperGone: markHelperGone,
+  helperSpawnOptions: helperSpawnOptions,
+  launchHelper: launchHelper,
+  launchScript: launchScript,
+  quoteWinArg: quoteWinArg,
   beginProgress: beginProgress,
   lockFile: lockFile,
   readLock: readLock,
@@ -864,6 +1031,7 @@ module.exports = {
   SWAP_DEADLINE_S: SWAP_DEADLINE_S,
   APP_EXIT_WAIT_S: APP_EXIT_WAIT_S,
   PROGRESS_STALE_MS: PROGRESS_STALE_MS,
+  HELPER_BEAT_S: HELPER_BEAT_S,
   treeBytes: treeBytes,
   freeBytes: freeBytes,
   sha256File: sha256File,
