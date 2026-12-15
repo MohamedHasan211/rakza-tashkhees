@@ -308,7 +308,7 @@ function createBooks(opts) {
       const segments = parts.map(function (t, i) {
         return { id: 't' + (i + 1), paragraph: i + 1, text: t.replace(/\s+/g, ' ') };
       });
-      return { format: 'txt', title: '', segments: segments, quality: { ok: true, refusedPages: [] }, locator: 'paragraph' };
+      return { format: 'txt', title: '', segments: segments, quality: { usable: true, ok: true, refusedPages: [] }, locator: 'paragraph' };
     }
     const r = pdf.extract(filePath);
     const segments = [];

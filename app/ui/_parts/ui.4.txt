@@ -542,6 +542,36 @@
         }, function () { toast('مش قادر يفتح ملف'); });
       }
     }, [document.createTextNode('ضيف فيديو من الجهاز')]));
+    /* كتب من الجهاز (1.2.54): ملف واحد أو فولدر كامل. الفئة بتيجي من اسم الفولدر
+       اللي جوه الفولدر المختار؛ الكتب اللي في الجذر بتبقى «غير مصنّف». */
+    addCard.appendChild(el('button', {
+      class: 'btn', type: 'button', 'data-marsad': 'add-book', style: 'margin-top:10px',
+      onclick: function () {
+        if (!api.marsad || !api.marsad.addBook) { toast('مرصد مش متاح في النسخة دي'); return; }
+        api.marsad.addBook().then(function (r) {
+          if (r && r.ok) { toast('دخل ' + ar(r.count) + ' كتاب الطابور' + (r.refused && r.refused.length ? ' · ' + ar(r.refused.length) + ' اترفض' : '')); marsadRefresh(true); }
+          else if (r && r.canceled) { /* المستخدم قفل */ }
+          else { toast((r && (r.why || r.error)) || 'مش قادر يضيف الكتاب'); }
+        }, function () { toast('مش قادر يفتح الملف'); });
+      }
+    }, [document.createTextNode('ضيف كتاب من الجهاز')]));
+    addCard.appendChild(el('button', {
+      class: 'btn', type: 'button', 'data-marsad': 'add-book-folder', style: 'margin-top:10px',
+      onclick: function () {
+        if (!api.marsad || !api.marsad.addBookFolder) { toast('مرصد مش متاح في النسخة دي'); return; }
+        api.marsad.addBookFolder().then(function (r) {
+          if (r && r.ok) {
+            var cats = {};
+            (r.queued || []).forEach(function (q) { cats[q.category] = (cats[q.category] || 0) + 1; });
+            var line = Object.keys(cats).map(function (c) { return c + ' (' + ar(cats[c]) + ')'; }).join(' · ');
+            toast('دخل ' + ar(r.count) + ' كتاب: ' + line);
+            marsadRefresh(true);
+          } else if (r && r.canceled) { /* المستخدم قفل */ }
+          else { toast((r && (r.why || r.error)) || 'مش قادر يقرا الفولدر'); }
+        }, function () { toast('مش قادر يفتح الفولدر'); });
+      }
+    }, [document.createTextNode('ضيف فولدر كتب')]));
+    addCard.appendChild(el('p', { class: 'hint', text: 'الكتب المقروءة: بي دي إف، وإيبَب، ونص عادي. الفولدر بيتقرا بفولدر لكل فئة باسمه، والكتب اللي في الجذر بتبقى «غير مصنّف». أي صيغة تانية لازم تتحوّل للأشكال دي الأول.' }));
 
     var urlInp = el('input', {
       type: 'text', dir: 'ltr', placeholder: 'https://…', 'data-fkey': 'marsad:url',

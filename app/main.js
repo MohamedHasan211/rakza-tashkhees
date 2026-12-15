@@ -1977,6 +1977,57 @@ if (!gotLock) {
     return { ok: true, id: job.id, kind: 'catalogue', sourceUrl: u };
   });
 
+  /* ---------- كتب من الجهاز: ملف واحد أو فولدر كامل ----------
+     الفئة بتيجي من اسم الفولدر جوه الفولدر المختار، زي ما هو مكتوب. الكتب اللي في
+     الجذر بتتحت «غير مصنّف». مفيش تخمين فئة من اسم الكتاب ولا من محتواه — الفولدر
+     هو اللي بيقول. والكتاب بيتنسخ جوه مرصد عشان مايقعش لو الملف الأصلي اتنقل. */
+  function queueLocalBooks(list) {
+    const booksMod = require('./marsad/books');
+    const root = path.join(USER_DIR, 'marsad-data', 'rakza');
+    const queued = [], refused = [];
+    list.forEach(function (it) {
+      try {
+        const local = booksMod.copyLocalBook(root, it.file, it.category);
+        const job = marsadStore.addJob({
+          kind: 'book', source: local.file, sourceUrl: local.file, format: local.format,
+          category: local.category, title: local.title,
+          collected: { file: local.file, bytes: local.bytes, format: local.format }
+        });
+        queued.push({ id: job.id, title: local.title, category: local.category, format: local.format });
+      } catch (e) {
+        refused.push({ file: path.basename(String(it.file || '')), why: String(e && e.message || e) });
+      }
+    });
+    log('marsad: local books queued=' + queued.length + ' refused=' + refused.length);
+    return { ok: queued.length > 0, count: queued.length, queued: queued, refused: refused,
+      why: queued.length ? '' : 'مفيش كتاب اتضاف' };
+  }
+  ipcMain.handle('marsad:add-book', async function (evt, filePath) {
+    if (!marsadStore) return marsadNoStore;
+    const booksMod = require('./marsad/books');
+    let p = filePath;
+    if (!p) {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'اختار كتاب',
+        properties: ['openFile'],
+        filters: [{ name: 'كتب', extensions: ['pdf', 'epub', 'txt'] }]
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+      p = r.filePaths[0];
+    }
+    if (!fs.existsSync(p)) return { ok: false, why: 'الملف مش موجود: ' + p };
+    return queueLocalBooks([{ file: p, category: booksMod.UNCATEGORIZED }]);
+  });
+  ipcMain.handle('marsad:add-book-folder', async function () {
+    if (!marsadStore) return marsadNoStore;
+    const r = await dialog.showOpenDialog(win, { title: 'اختار فولدر كتب', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+    const booksMod = require('./marsad/books');
+    const list = booksMod.scanBookFolder(r.filePaths[0]);
+    if (!list.length) return { ok: false, why: 'مفيش كتب (PDF أو EPUB أو TXT) في الفولدر ده' };
+    return queueLocalBooks(list);
+  });
+
   /* ---------- مادة مرصد اللي تدخل التشخيص ----------
      نفس المصدر اللي شاشة المراجعة بتقرا منه، وكل بند بمرجعه: رابط + دقيقة أو صفحة.
      البوابة إعداد (مفتوحة افتراضياً)، والرفض الصريح بيتحترم في الحالتين. */
@@ -2120,6 +2171,7 @@ if (!gotLock) {
       jobs: (q.jobs || []).map(function (j) {
         return { id: j.id, kind: j.kind, state: j.state, stage: j.stage, reason: j.reason || '', note: j.note || '',
           source: j.sourceUrl || j.source || '', createdAt: j.createdAt,
+          category: j.category || '', title: j.title || '', format: j.format || '',
           done: Object.keys(j.done || {}) };
       })
     };

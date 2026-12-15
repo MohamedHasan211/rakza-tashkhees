@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('rakza', {
     paid: (arg) => ipcRenderer.invoke('marsad:paid', arg),
     fetch: (on) => ipcRenderer.invoke('marsad:fetch', on),
     addCatalogue: (u) => ipcRenderer.invoke('marsad:add-catalogue', u),
+    addBook: (p) => ipcRenderer.invoke('marsad:add-book', p),
+    addBookFolder: () => ipcRenderer.invoke('marsad:add-book-folder'),
     channels: () => ipcRenderer.invoke('marsad:channels'),
     resumeChannel: (u) => ipcRenderer.invoke('marsad:resume-channel', u),
     books: () => ipcRenderer.invoke('marsad:books'),
