@@ -34,6 +34,7 @@ function createSupervisor(opts) {
   }
 
   let child = null;
+  let lastStopCleanup = null;
   let attachedPid = 0;      /* عامل شغال مش ابننا: البرنامج فتح على عامل موجود */
   let state = 'stopped';
   let restarts = 0;
@@ -265,14 +266,42 @@ function createSupervisor(opts) {
       if (l && workerLock.alive(l.pid)) lockPidNow = l.pid;
     } catch (e) { lockPidNow = 0; }
     const pid = child ? child.pid : (attachedPid || lockPidNow);
+    let stopCleanup = null;
     if (pid) {
       try { process.kill(pid, 'SIGTERM'); } catch (e) {}
-      setTimeout(function () { try { process.kill(pid, 'SIGKILL'); } catch (e) {} }, 3000);
+      /* ويندوز ماعندهوش SIGTERM حقيقي: node بيحوّله TerminateProcess، فالعامل بيموت
+         من غير ما يشغّل أي معالج — يعني القفل بيفضل مكتوب باسم عملية ميتة. اللي
+         بيوقف لازم ينضّف بنفسه، ومحدش تاني هيعملها. على لينكس العامل بينضّف نفسه
+         والخطوة دي بتلاقي القفل اتشال خلاص. */
+      const releasedNow = (function () {
+        try { if (!workerLock.alive(pid)) return workerLock.release(dataRoot, pid); } catch (e) {}
+        return false;
+      })();
+      if (releasedNow) log('marsad: stop pid=' + pid + ' · القفل اتشال بيد اللي وقّف');
+      else {
+        stopCleanup = (async function () {
+          const t0 = Date.now();
+          while (Date.now() - t0 < 3000 && workerLock.alive(pid)) await new Promise(function (r) { setTimeout(r, 100); });
+          let forced = false;
+          if (workerLock.alive(pid)) {
+            forced = true;
+            try { process.kill(pid, 'SIGKILL'); } catch (e) {}
+            const t1 = Date.now();
+            while (Date.now() - t1 < 2000 && workerLock.alive(pid)) await new Promise(function (r) { setTimeout(r, 100); });
+          }
+          let removed = false;
+          try { if (!workerLock.alive(pid)) removed = workerLock.release(dataRoot, pid); } catch (e) { removed = false; }
+          const left = (function () { try { return workerLock.readLock(dataRoot); } catch (e) { return null; } })();
+          log('marsad: stop pid=' + pid + (forced ? ' (forced)' : '') + ' · ' +
+            (removed ? 'القفل اتشال بيد اللي وقّف' : (left ? 'القفل لسه موجود — هيتشال في أول تشغيل جديد' : 'القفل كان متشال خلاص')));
+        })();
+      }
     }
     child = null;
     attachedPid = 0;
     state = 'stopped';
     if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+    lastStopCleanup = stopCleanup;
     return status();
   }
 
@@ -306,7 +335,14 @@ function createSupervisor(opts) {
     };
   }
 
-  return { start, stop, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
+  /* stopAsync: نفس stop() بس بترجّع وعد بينتهي لما التنضيف يخلص (القفل يتشال أو
+     يتأكد إنه مش بتاعنا). الاختبارات والـE2E بيستنوها بدل ما يناموا ويأمّلوا. */
+  function stopAsync() {
+    stop();
+    return lastStopCleanup ? lastStopCleanup.then(function () { return status(); }) : Promise.resolve(status());
+  }
+
+  return { start, stop, stopAsync, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
 }
 
 module.exports = { createSupervisor, workerEnvFor: function (base, binEnv, fetchEnabled) { return Object.assign({}, base, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchEnabled === false ? '0' : '1' }); } };

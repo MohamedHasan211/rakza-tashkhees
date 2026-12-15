@@ -88,8 +88,52 @@ function deadPid() {
     const guard = setTimeout(function () { if (done === null) { done = 'timeout'; try { first.kill('SIGKILL'); } catch (e) {} resolve('timeout'); } }, 15000);
     first.on('exit', function (c) { if (done === null) { done = c; clearTimeout(guard); resolve(c); } });
   });
-  ok(firstCode === 0, 'العامل الأول خرج بنظافة على SIGTERM (طلع ' + firstCode + ')');
-  ok(!fs.existsSync(WL.lockPath(root)), 'القفل اتشال بعد خروج العامل');
+  /* على لينكس العامل بيستقبل SIGTERM وبيشيل قفله بنفسه. على ويندوز مفيش SIGTERM
+     حقيقي: node بيحوّله TerminateProcess، فالعامل بيموت قبل ما أي معالج يشتغل —
+     يعني الطلب ده مستحيل على ويندوز، ومش عيب في العامل. الاختبار بيسأل السؤال
+     الصح للمنصة اللي شغال عليها: القفل مش بيمنع التشغيل اللي بعده. */
+  if (process.platform === 'win32') {
+    console.log('      (ويندوز: مفيش SIGTERM حقيقي — العامل مابينضّفش بنفسه، وده متوقع)');
+    ok(WL.running(root).running === false, 'القفل مش محسوب على عامل حي بعد الموت (ويندوز)');
+    const taken = WL.take(root, { role: 'test' });
+    ok(taken.ok === true, 'عامل جديد بياخد القفل مكان الميت من غير ما يتعلّق');
+    WL.release(root, process.pid);
+  } else {
+    ok(firstCode === 0, 'العامل الأول خرج بنظافة على SIGTERM (طلع ' + firstCode + ')');
+    ok(!fs.existsSync(WL.lockPath(root)), 'القفل اتشال بعد خروج العامل');
+  }
+
+  /* ٣ب) الإيقاف من البرنامج: اللي بيوقف هو اللي بيضمن إن القفل مشي — على أي منصة.
+     ده المسار الحقيقي (اقفل مرصد / اقفل راكزا)، وهو اللي لازم يشتغل على ويندوز. */
+  {
+    const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-stop-'));
+    const dataRoot = path.join(userDir, 'marsad-data', 'rakza');
+    fs.mkdirSync(path.join(userDir, 'marsad'), { recursive: true });
+    fs.mkdirSync(dataRoot, { recursive: true });
+    fs.writeFileSync(path.join(userDir, 'settings.json'), JSON.stringify({ marsad: true }));
+    const sup = require(path.join(PATHS.appDir, 'marsad-supervisor.js')).createSupervisor({
+      app: {}, userDir: userDir, appDir: PATHS.appDir, log: function () {}, fetchEnabled: function () { return false; }
+    });
+    sup.start();
+    await new Promise(function (r) { setTimeout(r, 1200); });
+    const held = WL.readLock(dataRoot);
+    ok(held && WL.alive(held.pid), 'المشرف شغّل عامل والقفل معاه (' + (held && held.pid) + ')');
+    await sup.stopAsync();
+    ok(!fs.existsSync(WL.lockPath(dataRoot)), 'بعد الإيقاف مفيش قفل — اللي وقّف نضّف لو العامل ماقدرش');
+    ok(WL.running(dataRoot).running === false, 'ومفيش عامل حي محسوب');
+    const again = WL.take(dataRoot, { role: 'test' });
+    ok(again.ok === true, 'التشغيل اللي بعد الإيقاف مابيتعلّقش على قفل قديم');
+    WL.release(dataRoot, process.pid);
+  }
+
+  /* ٣ج) القفل مابيتشالش بإيد حد تاني */
+  {
+    const root3 = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-foreign-'));
+    fs.writeFileSync(WL.lockPath(root3), process.pid + ':' + Date.now() + ':rakza');
+    const foreign = WL.release(root3, process.pid + 99999);
+    ok(foreign === false, 'حد غريب ماقدرش يشيل القفل');
+    ok(WL.readLock(root3) !== null, 'والقفل فضل مكانه');
+  }
 
   /* ٤) النافذة بتتصل بالعامل الشغال ومابتشغّلش واحد تاني */
   {
