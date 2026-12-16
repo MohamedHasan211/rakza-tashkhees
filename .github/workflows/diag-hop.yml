@@ -1,0 +1,154 @@
+name: diag hop
+
+# تشخيص فقط: التجربة الحقيقية اللي محمد بيعملها — برنامج ١.٢.٥٥ المنشور، وبعدين
+# التحديث من جوه البرنامج نفسه لآخر إصدار منشور، وبياناته تفضل مكانها.
+# مابيغيّرش أي ملف من المنتج، ومابينشرش حاجة، وصلاحية الجوب قراية بس.
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      from_version:
+        description: 'الإصدار المنشور اللي نبدأ منه'
+        required: false
+        default: 'v1.2.55'
+        type: string
+      to_version:
+        description: 'الإصدار اللي لازم التحديث يوصله'
+        required: false
+        default: 'v1.2.56'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  hop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: install the published old version exactly as it ships
+        shell: pwsh
+        env:
+          FROM: ${{ inputs.from_version || 'v1.2.55' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = "$env:FROM".Trim()
+          $root = Join-Path $env:RUNNER_TEMP 'hop'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $base = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$v"
+          Invoke-WebRequest -Uri "$base/Rakza-Windows.zip" -OutFile (Join-Path $root 'Rakza-Windows.zip') -UseBasicParsing -TimeoutSec 900
+          Invoke-WebRequest -Uri "$base/Rakza-Windows.zip.sha256" -OutFile (Join-Path $root 'Rakza-Windows.zip.sha256') -UseBasicParsing -TimeoutSec 120
+          $want = ((Get-Content (Join-Path $root 'Rakza-Windows.zip.sha256') -TotalCount 1) -split '\s+')[0].Trim().ToLower()
+          $got = (Get-FileHash (Join-Path $root 'Rakza-Windows.zip') -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "the published $v zip does not match its published sha256: $got vs $want" }
+          Write-Host "old version verified: $v sha256 $got"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/install.ps1 -ZipPath (Join-Path $root 'Rakza-Windows.zip') -ShaPath (Join-Path $root 'Rakza-Windows.zip.sha256')
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit $LASTEXITCODE" }
+          Get-Process Rakza -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $exe = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\Rakza.exe'
+          if (-not (Test-Path $exe)) { throw "the installer did not put Rakza.exe at $exe" }
+          $res = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\resources'
+          $pv = (Get-Content (Join-Path $res 'app\package.json') -Raw | ConvertFrom-Json).version
+          Write-Host "installed version: $pv"
+          "HOP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "HOP_RESOURCES=$res" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: his data, before the update
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:APPDATA 'rakza'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $file = Join-Path $dir 'rakza-data.json'
+          $seed = @{ marker = 'his data must survive the hop'; records = @(
+            @{ date = '2026-12-10'; platform = 'tiktok'; reach = 2200; likes = 44 },
+            @{ date = '2026-12-11'; platform = 'tiktok'; reach = 2400; likes = 51 }
+          ) } | ConvertTo-Json -Depth 5
+          Set-Content -LiteralPath $file -Value $seed -Encoding utf8
+          Write-Host "data file: $file"
+          Write-Host (Get-Content $file -Raw)
+          $before = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "HOP_DATA=$file" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "HOP_DATA_SHA=$before" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: the in-app update path, driven the way the button drives it
+        shell: pwsh
+        env:
+          FROM: ${{ inputs.from_version || 'v1.2.55' }}
+          TO: ${{ inputs.to_version || 'v1.2.56' }}
+        run: |
+          $js = @'
+          const u = require(process.env.HOP_RESOURCES + '\\app\\updater.js');
+          const cp = require('child_process');
+          const fs = require('fs');
+          const path = require('path');
+          const from = (process.env.FROM || 'v1.2.55').replace(/^v/, '');
+          const to = (process.env.TO || 'v1.2.56').replace(/^v/, '');
+          (async function () {
+            const chk = await u.check({ current: from });
+            console.log('check: ' + JSON.stringify(chk));
+            if (!chk || !chk.ok) { throw new Error('check refused: ' + JSON.stringify(chk)); }
+            const info = chk.update;
+            if (!info) { throw new Error('no update offered for ' + from); }
+            if (String(info.version) !== to) { throw new Error('the latest release is ' + info.version + ', not ' + to); }
+            const dl = await u.download(info, {});
+            console.log('download: ' + JSON.stringify({ ok: dl.ok, bytes: dl.bytes, file: dl.file }));
+            if (!dl.ok) { throw new Error('download failed: ' + JSON.stringify(dl)); }
+            const ex = await u.extract(dl.file);
+            if (!ex.ok) { throw new Error('extract failed: ' + JSON.stringify(ex)); }
+            const appDir = u.findAppDir(ex.dir);
+            const v = u.verifyTree(appDir, info.version);
+            console.log('verify: ' + JSON.stringify({ ok: v.ok, version: v.version, files: v.files, hashed: v.hashed }));
+            if (!v.ok) { throw new Error('the downloaded tree did not verify: ' + JSON.stringify(v)); }
+            const dead = cp.spawnSync(process.execPath, ['-e', '']);
+            const r = u.apply({
+              resourcesDir: process.env.HOP_RESOURCES,
+              exePath: process.env.HOP_EXE,
+              newAppDir: appDir,
+              fromVersion: from,
+              toVersion: v.version,
+              appPid: dead.pid
+            });
+            console.log('apply: ' + JSON.stringify(r));
+            if (!r.ok) { throw new Error('apply refused: ' + JSON.stringify(r)); }
+            const status = u.statusFile(process.env.HOP_RESOURCES);
+            let st = null;
+            for (let i = 0; i < 180; i++) {
+              await new Promise(function (r2) { setTimeout(r2, 1000); });
+              try { st = JSON.parse(fs.readFileSync(status, 'utf8')); } catch (e) { st = null; }
+              if (st && (st.result === 'ok' || st.result === 'fail' || st.result === 'rollback')) break;
+            }
+            console.log('status: ' + JSON.stringify(st));
+            const live = JSON.parse(fs.readFileSync(path.join(process.env.HOP_RESOURCES, 'app', 'package.json'), 'utf8'));
+            console.log('live version now: ' + live.version);
+            const data = fs.readFileSync(process.env.HOP_DATA, 'utf8');
+            console.log('data after the hop: ' + data);
+            if (!st || st.result !== 'ok') { throw new Error('the hop did not finish ok: ' + JSON.stringify(st)); }
+            if (String(live.version) !== to) { throw new Error('the live app is ' + live.version + ', not ' + to); }
+            if (data.indexOf('his data must survive the hop') < 0) { throw new Error('his data did not survive'); }
+            console.log('HOP OK: ' + from + ' -> ' + live.version + ', data intact');
+          })().catch(function (e) { console.log('HOP FAILED: ' + (e && e.stack || e)); process.exit(1); });
+          '@
+          $f = Join-Path $env:RUNNER_TEMP 'hop.js'
+          Set-Content -LiteralPath $f -Value $js -Encoding utf8
+          node $f
+          if ($LASTEXITCODE -ne 0) { throw "the hop failed with exit $LASTEXITCODE" }
+
+      - name: what the app says about itself after the hop
+        if: always()
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\resources\app\package.json'
+          if (Test-Path $pkg) { Write-Host ("installed package.json version: " + (Get-Content $pkg -Raw | ConvertFrom-Json).version) }
+          $status = Join-Path $env:LOCALAPPDATA 'Rakza\Rakza\resources\rakza-update-status.json'
+          if (Test-Path $status) { Write-Host '--- update status ---'; Get-Content $status }
+          $logs = Join-Path $env:LOCALAPPDATA 'Rakza\updates'
+          if (Test-Path $logs) { Get-ChildItem $logs -Recurse -Filter *.log | ForEach-Object { Write-Host ("--- " + $_.FullName + " ---"); Get-Content $_.FullName -Tail 40 } }
+          Get-Process Rakza -ErrorAction SilentlyContinue | Stop-Process -Force
