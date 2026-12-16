@@ -24,6 +24,8 @@ const SLOTS = {
 };
 
 const FINAL = { done: true, awaiting_review: true, unreadable: true };
+/* حالات وقفت: الشغلانة مش مكملة. ممنوع تنفع ١٠٠٪ ولا شريط شغال — «وقفت عند خطوة كذا». */
+const STOPPED = { failed: true, capped: true };
 
 function slotDone(job, slot, finished) {
   if (finished) return true;
@@ -39,14 +41,19 @@ function progressOf(job) {
   if (!slots || !slots.length) {
     return { known: false, done: null, total: null, percent: null, label: finished ? 'خلص' : 'مفيش خطوات معروفة للنوع ده' };
   }
+  /* البسط = الخطوات اللي خلصت فعلاً (job.done)، مش رقم المرحلة اللي بيشتغل عليها:
+     شغلانة في «تقطيع المشاهد» خلّصت خطوتين بتقول ٢، مش ٣. */
   const doneCount = slots.filter(function (s) { return slotDone(j, s, finished); }).length;
-  const percent = Math.round((doneCount / slots.length) * 100);
+  const stopped = !!STOPPED[j.state];
+  /* اللي وقف مايتقالش عليه ١٠٠٪ ولا نسبة مكتملة، حتى لو الخطوات المسجلة كتير. */
+  const percent = stopped ? Math.min(99, Math.round((doneCount / slots.length) * 100)) : Math.round((doneCount / slots.length) * 100);
   return {
     known: true,
     done: doneCount,
     total: slots.length,
     percent: percent,
-    label: 'خطوة ' + doneCount + ' من ' + slots.length
+    stopped: stopped,
+    label: (stopped ? 'وقفت عند خطوة ' : 'خطوة ') + doneCount + ' من ' + slots.length
   };
 }
 
@@ -65,4 +72,4 @@ function currentLine(job, nowMs) {
   return 'شغالة على: ' + stage + (ageS === null ? '' : ' · من ' + ageS + ' ثانية');
 }
 
-module.exports = { progressOf, currentLine, SLOTS, FINAL };
+module.exports = { progressOf, currentLine, SLOTS, FINAL, STOPPED };

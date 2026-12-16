@@ -71,6 +71,20 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   const finished = progress.progressOf({ id: 'j3', kind: 'book', state: 'done', done: { fetch: 1 } });
   ok(finished.percent === 100, 'شغلانة خلصت = ١٠٠٪ من غير ما نخمّن باقي الخطوات');
 
+  /* البسط = اللي خلص، مش رقم المرحلة: شغلانة واقفة على «scenes» خلّصت خطوتين
+     (probe + كابشنز) بتقول ٢، والمرحلة الجارية ماتتحسبش. */
+  const atScenes = progress.progressOf({ id: 'j8', kind: 'local-video', state: 'running', stage: 'scenes', done: { probe: 1, captions: 1 } });
+  ok(atScenes.done === 3 && atScenes.label.indexOf('خطوة 3') === 0,
+    'البسط خطوات خلصت فعلاً، مش ترتيب المرحلة (' + atScenes.label + ')');
+
+  /* اللي وقف مابيوصلش ١٠٠٪ ومابيتقالش عليه شريط شغال */
+  const failed = progress.progressOf({ id: 'j9', kind: 'local-video', state: 'failed', stage: 'scenes', done: { probe: 1, captions: 1, scenes: 1, motion: 1, ocr: 1, timeline: 1, axes: 1 } });
+  ok(failed.stopped === true, 'الشغلانة الفاشلة بتتعلم إنها وقفت');
+  ok(failed.percent < 100, 'الفاشلة مابتوصلش ١٠٠٪ (' + failed.percent + ')');
+  ok(/وقفت عند خطوة/.test(failed.label), 'والكلام بيقول وقفت عند خطوة: ' + failed.label);
+  const cappedJob = progress.progressOf({ id: 'j10', kind: 'book', state: 'capped', done: { fetch: 1, extract: 1 } });
+  ok(cappedJob.stopped === true && cappedJob.percent < 100, 'اللي وقف عند السقف زي الفاشلة');
+
   const unknown = progress.progressOf({ id: 'j4', kind: 'something-new', state: 'running', stage: 'x', done: {} });
   ok(unknown.known === false && unknown.percent === null, 'نوع مش معروف = مفيش نسبة خالص (' + unknown.percent + ')');
 
@@ -86,6 +100,21 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   const line = progress.currentLine({ id: 'j6', state: 'running', stage: 'scenes', stageStartedAt: new Date(now - 65000).toISOString() }, now);
   ok(/scenes/.test(line) && /65 ثانية/.test(line), 'السطر بيقول المرحلة وعمرها: ' + line);
   ok(/مستنية/.test(progress.currentLine({ id: 'j7', state: 'queued' }, now)), 'المستنية بتتقال مستنية');
+}
+
+/* ---------- ٢ب) الترتيب أثناء ما العامل بياخد شغلانة، وبعد إعادة التشغيل ----------
+   السيناريو ده محتاج async حقيقي (سيرفر بيرد ببطء + عامل حقيقي + تقديم في النص)،
+   فبيتشغّل كعملية لوحده، ونتايجه بتتقرا هنا. */
+{
+  const { execFileSync } = require('child_process');
+  let out = '';
+  try {
+    out = execFileSync(process.execPath, [path.join(PATHS.appDir, 'test', 'win', 'queue-order-e2e.js')], { encoding: 'utf8', timeout: 180000 });
+  } catch (e) { out = String((e && e.stdout) || '') + String((e && e.stderr) || ''); }
+  const pass = (out.match(/^PASS/gm) || []).length;
+  const fails = (out.match(/^FAIL.*$/gm) || []);
+  ok(pass >= 7 && fails.length === 0, 'السيناريو الحقيقي للترتيب عدّى (' + pass + ' PASS' + (fails.length ? ' · ' + fails.join(' | ') : '') + ')');
+  ok(!/انفجار/.test(out), 'السيناريو مافيهوش انفجار');
 }
 
 /* ---------- ٣) التوصيل: وقت المرحلة بيتكتب لوحده، والمسار والواجهة ---------- */
@@ -118,6 +147,26 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   ok(/مش وقت متوقع/.test(ui), 'الشاشة مابتفرّقش بين نسبة الخطوات ووقت متوقع');
 }
 
+/* ---------- ٣ب) كارت التقدّم في شاشة مرصد نفسها، وفوق كروت الإعداد ----------
+   أول رندر حقيقي كشف ده: الكارت كان في كارت الحالة (marsadCard) وشاشة مرصد — اللي
+   محمد بيفتحها — مكانتوش فيه، فكان التقدّم غير موجود في المكان اللي بيدور فيه. */
+{
+  const ui4 = fs.readFileSync(path.join(PATHS.appDir, 'ui', '_parts', 'ui.4.txt'), 'utf8');
+  const screen = ui4.slice(ui4.indexOf('function screenMarsad'), ui4.indexOf('function marsadCard'));
+  ok(screen.indexOf('s.appendChild(marsadNowCard())') >= 0, 'كارت التقدّم مش مركّب في شاشة مرصد');
+  const iNow = screen.indexOf('s.appendChild(marsadNowCard())');
+  const iQueue = screen.indexOf('s.appendChild(qcard)');
+  const iTools = screen.indexOf('s.appendChild(tcard)');
+  ok(iNow >= 0 && iQueue > iNow, 'الطابور مش بعد كارت الحالة');
+  ok(iTools > iQueue, 'الطابور لسه تحت كروت الإعداد — لازم فوقهم');
+  const defs = (ui4.match(/function marsadNowCard\(\)/g) || []).length;
+  ok(defs === 1, 'نسخة واحدة بس من كارت التقدّم (لقيت ' + defs + ')');
+  ok(ui4.indexOf('card.appendChild(marsadNowCard())') >= 0, 'كارت الحالة مابيعيدش استخدام نفس الكارت');
+  ok(!/paintProgress/.test(ui4), 'لسه فيه نسخة تانية من رسم التقدّم (paintProgress)');
+  ok(/مفيش نسبة مكتملة/.test(ui4), 'الشاشة مابتقولش للواقف إن مفيش نسبة مكتملة');
+  ok(/وقفت عند: ' \+ marsadStage/.test(ui4), 'سطر «وقفت عند» مش موجود في صف الفاشل');
+}
+
 /* ---------- ٤) الشاشة مابتخلطش التلاتة (من صور محمد، ١٦ ديسمبر) ---------- */
 {
   const ui = fs.readdirSync(path.join(PATHS.appDir, 'ui', '_parts')).filter(function (f) { return /^ui\.\d+\.txt$/.test(f); })
@@ -135,6 +184,13 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
 
   const mainSrc = fs.readFileSync(path.join(PATHS.appDir, 'main.js'), 'utf8');
   ok(/name: \(function \(\)/.test(mainSrc) && /shortSource:/.test(mainSrc), 'الطابور مابيبعتش الاسم والمسار المختصر');
+}
+
+/* ---------- ٥) مفيش مسار جهاز في العيّنة اللي بتتحفظ ---------- */
+{
+  const seedSrc = fs.readFileSync(path.join(PATHS.appDir, 'test', 'win', 'seed-marsad.js'), 'utf8');
+  ok(seedSrc.indexOf('AppData') < 0 && !/C:\\\\Users/.test(seedSrc) && seedSrc.indexOf('/tmp/') < 0,
+    'العيّنة فيها مسار جهاز أو مجلد مستخدم');
 }
 
 console.log('marsad-queue-progress.test.js: ' + n + ' تحقق' + (fail ? ' · فشل ' + fail : ''));
