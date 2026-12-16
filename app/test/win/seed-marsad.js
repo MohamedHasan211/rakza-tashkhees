@@ -50,11 +50,18 @@ function seed() {
   });
 
   /* ملف الجامع اسمه collector.json (مش sources.json) — sources.json سجل أدلة البوابة. */
+  /* نفس شكل الصف في صورة محمد بالحرف: entrepreneur feed، ٦ عناصر في القايمة،
+     والحالة «شغال» ومعاها فشل متسجل من غير وقت — السجل القديم بالظبط. */
   fs.writeFileSync(path.join(root, 'collector.json'), JSON.stringify({
     sources: [
-      { url: 'https://hbrabaric.com/', kind: 'page', state: 'ok', reason: '', lastFetchAt: new Date(Date.now() - 3600 * 1000).toISOString(), tries: 1, items: 6, collected: 0, title: '' },
-      { url: 'https://www.new-edu.com/', kind: 'page', state: 'new', reason: '', lastFetchAt: null, tries: 0, items: 0, collected: 0, title: '' },
-      { url: 'https://www.entrepreneur.com/latest.rss', kind: 'feed', state: 'refused', reason: 'الموقع رفض الطلب (513) — غالبًا حماية من البوتات أو الموقع واقع', lastFetchAt: new Date(Date.now() - 40 * 60 * 1000).toISOString(), tries: 3, items: 0, collected: 0, title: '' }
+      { url: 'https://www.entrepreneur.com/latest.rss', kind: 'feed', state: 'ok', reason: '',
+        lastError: 'فشل الطلب: حصل خطأ تقني — التفاصيل في السجل',
+        lastFetchAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(), tries: 70, items: 6, collected: 0, title: '' },
+      { url: 'https://www.ethos3.com/feed/', kind: 'feed', state: 'ok', reason: '',
+        lastFetchAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(), tries: 12, items: 5, collected: 0, title: '' },
+      { url: 'https://hbrarabic.com/', kind: 'page', state: 'ok', reason: '',
+        lastFetchAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(), tries: 4, items: 0, collected: 1, title: '' },
+      { url: 'https://www.new-edu.com/', kind: 'page', state: 'new', reason: '', lastFetchAt: null, tries: 0, items: 0, collected: 0, title: '' }
     ],
     requests: []
   }, null, 1));

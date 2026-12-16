@@ -2,6 +2,28 @@
    بتشتغل لوحدها، بتسجل نبضة، وبتسجل كل مرحلة خلصت. لو اتقفلت أو وقعت، الشغل يكمل من آخر مرحلة.
    التشغيل: node worker.js <مجلد البيانات> [مرة واحدة|دائم] */
 'use strict';
+/* حارس التحميل: أي انفجار قبل ما نعرف مجلد البيانات (ملف دور ناقص، موديول مش
+   موجود) كان بيموت من غير أي سطر — بالظبط اللي محمد شافه: بدايات من غير سبب.
+   السجل هنا بيتكتب بأقل حاجة ممكنة، قبل أي require تاني. */
+const fsB = require('fs');
+const pathB = require('path');
+const ARG_B = process.argv[2] || '';
+function bootLog(obj) {
+  try {
+    const dir = (ARG_B && /\.json$/.test(ARG_B)) ? pathB.dirname(ARG_B) : (ARG_B || process.cwd());
+    fsB.appendFileSync(pathB.join(dir, 'worker.log'),
+      JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n');
+  } catch (e) {}
+}
+process.on('uncaughtException', function (e) {
+  bootLog({ event: 'worker-boot-crash', kind: 'uncaughtException', error: String((e && e.message) || e).slice(0, 300), stack: String((e && e.stack) || '').slice(0, 1200) });
+  process.exit(1);
+});
+process.on('unhandledRejection', function (e) {
+  bootLog({ event: 'worker-boot-crash', kind: 'unhandledRejection', error: String((e && e.message) || e).slice(0, 300), stack: String((e && e.stack) || '').slice(0, 1200) });
+  process.exit(1);
+});
+
 const path = require('path');
 const { arabicWhy } = require('./why');
 const fs = require('fs');
@@ -74,6 +96,22 @@ function safeBeat(state, job) {
     return false;
   }
 }
+/* الحارس: أي انفجار (استثناء مش متلقّط أو promise اترفض) بيتكتب في السجل قبل
+   الخروج. قبله كان العامل بيموت ويسيب سطر «بدأ» وبس، ومحمد يشوف ٨ بدايات في
+   ثانية من غير سبب واحد — لأن stderr مش متجمّع على كل مسارات التشغيل. */
+function crashLog(kind, e) {
+  try {
+    log({
+      event: 'worker-crash', kind: kind,
+      error: String((e && e.message) || e).slice(0, 300),
+      code: String((e && (e.code || e.cause_code)) || ''),
+      stack: String((e && e.stack) || '').slice(0, 1200)
+    });
+  } catch (e2) {}
+}
+process.on('uncaughtException', function (e) { crashLog('uncaughtException', e); dropLock(); process.exit(1); });
+process.on('unhandledRejection', function (e) { crashLog('unhandledRejection', e); dropLock(); process.exit(1); });
+
 const lockTry = workerLock.take(ROOT, { role: ARG });
 if (!lockTry.ok) {
   /* فيه عامل حي بالفعل: بنطلع بكود 2 وبنقول مين هو، ومابنلمسش الطابور ولا النبضة. */
@@ -683,6 +721,7 @@ async function collectOnce(force) {
     const src = createSources({ root: ROOT, log: log });
     src.seedIfEmpty();
     const sum = await src.cycle({});
+    log({ event: 'collect-done', sources: sum.sources || 0, items: (sum.collected || []).length, failed: sum.failed || 0, refused: sum.refused || 0 });
     const queueNow = store.queue();
     sum.collected.forEach(function (c) {
       /* نفس الملف مابيدخلش مرتين: لو فيه شغلانة بنفس الملف أو بنفس الرابط، بنعديها.
@@ -704,6 +743,7 @@ async function collectOnce(force) {
 (async function main() {
   log({ event: 'worker-started', root: ROOT, once: ONCE, fetch: FETCH_ON });
   pump();
+  log({ event: 'worker-loop', phase: 'first' });
   await collectOnce(true);
   for (;;) {
     if (stopping) break;
@@ -758,4 +798,9 @@ async function collectOnce(force) {
   safeBeat('stopped', null);
   dropLock();
   log({ event: 'worker-exited' });
-})();
+})().catch(function (e) {
+  /* نفس الحارس، للـpromise الرئيسي: مفيش موت صامت. */
+  crashLog('main', e);
+  dropLock();
+  process.exit(1);
+});

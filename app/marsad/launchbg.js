@@ -70,6 +70,7 @@ function spawnOptions(extra) {
   return Object.assign({ detached: true, windowsHide: true, stdio: 'ignore' }, extra || {});
 }
 
+
 function runWmi(workDir, exeArgs, opts) {
   const o = opts || {};
   const execFn = typeof o.exec === 'function' ? o.exec : require('child_process').execFileSync;
