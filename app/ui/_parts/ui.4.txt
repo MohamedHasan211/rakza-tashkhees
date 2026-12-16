@@ -812,7 +812,10 @@
           el('div', { class: 'ms-head' }, [
             el('span', { class: 'ms-state' + (lastBad ? ' bad' : ''), text: unknown ? 'آخر محاولة: مش معروفة' : (lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش')) }),
             el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' }),
-            el('span', { class: 'ms-meta', text: live ? 'بيتقرا دلوقتي' : 'مش بيتقرا دلوقتي' })
+            /* ده نشاط لحظي (فيه شغلانة على المصدر دلوقتي ولا لأ)، مش نتيجة قراءة
+               ومش قدرة. كلمة «مش بيتقرا» جنب «آخر محاولة نجحت» كانت بتتقري كإنها
+               فشل قراءة — فبقى الحقل مسمّى صريح: «دلوقتي: …». */
+            el('span', { class: 'ms-meta', text: 'دلوقتي: ' + (live ? 'بيتقرا' : 'مفيش شغل عليه') })
           ])
         ]);
         /* مصدر نجح قبل كده وفشلت آخر محاولة: الحالتين بيتقالوا، مفيش واحدة بتغطي التانية */
@@ -825,11 +828,20 @@
         box.appendChild(u);
         /* سبب واحد بس، مرة واحدة، وبس لما آخر محاولة تكون فشلت فعلاً */
         var why = (lastBad || unknown) ? String((att && att.why) || x.reason || x.lastError || '') : '';
-        if (why) box.appendChild(el('div', { class: 'ms-text', text: why.slice(0, 180) }));
+        /* الرسالة العامة القديمة («حصل خطأ تقني — التفاصيل في السجل») مابتسمّيش حاجة،
+           والسجل مافيهوش تفاصيل للمحاولة دي. بنقول كده بدل ما نطبعها. */
+        var GENERIC = /^فشل الطلب:\s*حصل خطأ تقني( — التفاصيل في السجل)?$/;
+        if (why) {
+          if (GENERIC.test(why.trim())) {
+            box.appendChild(el('div', { class: 'ms-text', text: 'الخطأ اللي اتسجل رسالة عامة قديمة (مش مسمّاة)، والسجل مافيهوش تفاصيل للمحاولة دي — نوع الخطأ مش معروف.' }));
+          } else {
+            box.appendChild(el('div', { class: 'ms-text', text: why.slice(0, 180) }));
+          }
+        }
 
         var parts = [];
-        if (x.collected) parts.push(ar(x.collected) + (x.collected === 1 ? ' ملف اتجمع' : ' ملفات اتجمعت'));
-        if (x.items) parts.push(ar(x.items) + (x.items === 1 ? ' عنصر في القايمة' : ' عناصر في القايمة'));
+        if (x.collected) parts.push('ملفات محفوظة: ' + ar(x.collected));
+        if (x.items) parts.push('عناصر في القايمة: ' + ar(x.items));
         if (parts.length) box.appendChild(el('div', { class: 'ms-meta', text: parts.join(' · ') }));
         scard.appendChild(box);
       });
