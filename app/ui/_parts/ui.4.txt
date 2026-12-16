@@ -347,6 +347,40 @@
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
 
+  /* «الشغل الحالي» — كارت واحد بيتحط في شاشة مرصد نفسها وفي كارت الحالة.
+     الرقم من الخطوات اللي خلصت فعلاً (marsad/progress.js)، مش من رقم المرحلة
+     اللي بيشتغل عليها. نوع إجماليه مش معروف = مفيش نسبة خالص. */
+  function marsadNowCard() {
+    var card = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'الشغل الحالي' })]);
+    var jobs = marsadView.jobs || [];
+    var run = jobs.filter(function (j) { return j.state === 'running'; })[0];
+    var queued = jobs.filter(function (j) { return j.state === 'queued'; }).length;
+    if (!run) {
+      card.appendChild(el('p', { class: 'hint', text: queued
+        ? ('مفيش شغلانة بتشتغل في اللحظة دي · ' + ar(queued) + ' مستنية في الطابور')
+        : 'مفيش شغل شغال ولا مستني.' }));
+      return card;
+    }
+    var ageS = run.stageStartedAt ? Math.max(0, Math.round((Date.now() - new Date(run.stageStartedAt).getTime()) / 1000)) : null;
+    if (run.name) card.appendChild(el('p', { class: 'ms-text', text: String(run.name).slice(0, 80) }));
+    card.appendChild(el('p', { class: 'hint', text: (MARSAD_KIND_AR[run.kind] || run.kind) + ' · ' +
+      (run.stage ? marsadStage(run.stage) : 'بيبدأ') +
+      (ageS === null ? '' : ' · من ' + ar(ageS) + ' ثانية') +
+      (queued ? ' · ' + ar(queued) + ' مستنية بعدها' : '') }));
+    var pr = run.progress || {};
+    if (pr.stopped) {
+      card.appendChild(el('p', { class: 'hint', text: 'الشغلانة دي وقفت عند خطوة ' + ar(pr.done) + ' من ' + ar(pr.total) + ' · مفيش نسبة مكتملة، واللي بعدها في الطابور.' }));
+    } else if (pr.known && pr.total) {
+      var track = el('div', { class: 'ms-track', style: 'height:8px;background:var(--track);border-radius:6px;overflow:hidden;margin-top:6px' });
+      track.appendChild(el('div', { style: 'height:8px;width:' + Number(pr.percent) + '%;background:var(--ok)' }));
+      card.appendChild(track);
+      card.appendChild(el('p', { class: 'hint', text: 'خطوات خلصت: ' + ar(pr.done) + ' من ' + ar(pr.total) + ' (' + ar(pr.percent) + '٪) — الخطوات اللي خلصت فعلاً في سجل الشغلانة، مش وقت متوقع.' }));
+    } else {
+      card.appendChild(el('p', { class: 'hint', text: 'النوع ده إجمالي خطواته مش معروف، فمفيش نسبة — اللي فوق هو اللي بيحصل دلوقتي.' }));
+    }
+    return card;
+  }
+
   /* بقت بتجيب بس، ومابتـrenderش: أي رسم جوه الجلب بيعمل حلقة لا نهائية
      (رسم → جلب → رسم…) وده بياكل المعالج على جهاز محمد. */
   function marsadModFetch() {
@@ -462,6 +496,75 @@
         tcard.appendChild(el('p', { class: 'hint', text: 'كل الأدوات اللي فوق موجودة.' }));
       }
     }
+    /* الحالة والطابور أول حاجة: محمد بيفتح الشاشة عشان يشوف الشغل ماشي ولا واقف،
+       مش عشان يعدّي على كروت الإعداد الأول. */
+    /* التقدّم فوق الطابور: محمد بيفتح الشاشة دي عشان يعرف الشغل ماشي ولا واقف */
+    s.appendChild(marsadNowCard());
+
+    /* الطابور */
+    var qcard = el('div', { class: 'card' }, [el('h2', { text: 'الطابور' })]);
+    if (!marsadView.jobs.length) {
+      qcard.appendChild(el('p', { class: 'hint', text: 'مفيش شغل في الطابور.' }));
+    } else {
+      /* الترتيب اللي العامل هيقراه: أول الطابور فوق. رقم الدور ظاهر عشان زرار
+         «قدّمه» يبقى ليه معنى — قبل كده كل الصفوف كانت شبه بعضها بمسار مقصوص. */
+      var order = marsadView.jobs;
+      var queuedPos = 0;
+      order.forEach(function (j) {
+        var bad = j.state === 'failed';
+        var pos = '';
+        if (j.state === 'queued') { queuedPos++; pos = '#' + queuedPos; }
+        var head = el('div', { class: 'ms-head' }, [
+          el('span', { class: 'ms-state' + (bad ? ' bad' : ''), text: MARSAD_JOB_AR[j.state] || j.state }),
+          el('span', { text: MARSAD_KIND_AR[j.kind] || j.kind }),
+          el('span', { class: 'ms-meta', text: pos })
+        ]);
+        var row = el('div', { class: 'ms-item', 'data-marsad-job': j.id }, [head]);
+        /* الاسم اللي يتقري: عنوان الكتاب أو اسم الملف — مش المسار الكامل */
+        row.appendChild(el('div', { class: 'ms-text', text: String(j.name || '').slice(0, 80) }));
+        if (j.shortSource) row.appendChild(el('div', { class: 'ms-meta', dir: 'ltr', style: 'text-align:left', text: String(j.shortSource).slice(0, 70) }));
+        if (j.stage && j.state !== 'failed') row.appendChild(el('div', { class: 'ms-meta', text: 'المرحلة: ' + marsadStage(j.stage) }));
+        var prj = j.progress || {};
+        /* السطر الشغال بياخد نفس الرقم بتاع كارت «الشغل الحالي» — مصدر واحد. */
+        if (prj.known && prj.total && j.state === 'running' && !prj.stopped) {
+          row.appendChild(el('div', { class: 'ms-meta', text: 'خطوات خلصت: ' + ar(prj.done) + ' من ' + ar(prj.total) + ' (' + ar(prj.percent) + '٪)' }));
+        }
+        if (bad) {
+          /* الفشل المحفوظ في الطابور محاولة سابقة، مش حالة دلوقتي. الوقت بيقول
+             إمتى، عشان مايتقريش كإنه فشل بيحصل الآن. */
+          row.appendChild(el('div', { class: 'ms-meta', text: 'محاولة سابقة فشلت' + (j.updatedAt ? ' · ' + fmtDate(j.updatedAt) : '') + ' — مش شغل شغال دلوقتي' }));
+          if (j.stage) row.appendChild(el('div', { class: 'ms-meta', text: 'وقفت عند: ' + marsadStage(j.stage) +
+            (prj.known && prj.total ? ' · خلّص ' + ar(prj.done) + ' من ' + ar(prj.total) + ' خطوات · مفيش نسبة مكتملة' : '') }));
+        }
+        if (j.reason) row.appendChild(el('div', { class: 'ms-text', text: String(j.reason).slice(0, 200) }));
+        if (j.note) row.appendChild(el('div', { class: 'ms-meta', text: String(j.note).slice(0, 160) }));
+        /* ترتيب الطابور في إيد محمد: الشغلانة اللي بتشتغل مابتتلمسش — التقديم
+           للدور الجاي بس. */
+        if (j.state === 'queued') {
+          var acts = el('div', { class: 'chips', style: 'margin-top:6px' });
+          if (!j.priority) {
+            acts.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+              api.marsad.prioritize(j.id).then(function (r) {
+                if (r && r.ok) { toast('بقت الدور الجاي'); marsadRefresh(true); }
+                else { toast((r && r.why) || 'مش قادر أقدّمها'); }
+              }, function () { toast('مش قادر أقدّمها'); });
+            } }, [document.createTextNode('قدّمه للدور الجاي')]));
+          } else {
+            acts.appendChild(el('span', { class: 'hint', text: 'مقدَّمة' }));
+          }
+          acts.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+            api.marsad.moveJob(j.id, 'up').then(function () { marsadRefresh(true); }, function () {});
+          } }, [document.createTextNode('↑')]));
+          acts.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () {
+            api.marsad.moveJob(j.id, 'down').then(function () { marsadRefresh(true); }, function () {});
+          } }, [document.createTextNode('↓')]));
+          row.appendChild(acts);
+        }
+        qcard.appendChild(row);
+      });
+    }
+    s.appendChild(qcard);
+
     s.appendChild(tcard);
 
     /* السحب من النت: الحقيقة مكتوبة زي ما هي، والمفتاح في وش الشاشة */
@@ -675,28 +778,6 @@
     }
     s.appendChild(bkcard);
 
-    /* الطابور */
-    var qcard = el('div', { class: 'card' }, [el('h2', { text: 'الطابور' })]);
-    if (!marsadView.jobs.length) {
-      qcard.appendChild(el('p', { class: 'hint', text: 'مفيش شغل في الطابور.' }));
-    } else {
-      marsadView.jobs.slice().reverse().forEach(function (j) {
-        var bad = j.state === 'failed';
-        var head = el('div', { class: 'ms-head' }, [
-          el('span', { class: 'ms-state' + (bad ? ' bad' : ''), text: MARSAD_JOB_AR[j.state] || j.state }),
-          el('span', { text: MARSAD_KIND_AR[j.kind] || j.kind })
-        ]);
-        var row = el('div', { class: 'ms-item', 'data-marsad-job': j.id }, [head]);
-        if (j.stage) row.appendChild(el('div', { class: 'ms-meta', text: 'المرحلة: ' + marsadStage(j.stage) }));
-        var srcLine = el('div', { class: 'ms-meta' });
-        srcLine.appendChild(msPath(j.source));
-        row.appendChild(srcLine);
-        if (j.reason) row.appendChild(el('div', { class: 'ms-text', text: String(j.reason).slice(0, 200) }));
-        if (j.note) row.appendChild(el('div', { class: 'ms-meta', text: String(j.note).slice(0, 160) }));
-        qcard.appendChild(row);
-      });
-    }
-    s.appendChild(qcard);
 
     /* المصادر: مرصد بيجيبها بنفسه. محمد بيقرا بس — مفيش إدخال ولا زرار. */
     var scard = el('div', { class: 'card' }, [el('h2', { text: 'المصادر' })]);
@@ -708,15 +789,26 @@
     } else {
       var okCount = srcs.filter(function (x) { return x.state === 'ok'; }).length;
       var refCount = srcs.filter(function (x) { return x.state === 'refused'; }).length;
-      scard.appendChild(el('p', { class: 'hint', text: 'المصادر: ' + ar(okCount) + ' شغالة · ' + ar(refCount) + ' مرفوضة · ' + ar(srcs.length) + ' في القايمة.' }));
+      /* التلاتة دول حاجات مختلفة، وكانوا بيتقالوا بكلمة واحدة «شغال»:
+         (١) الإعداد: هل مرصد بيقرا المصادر أصلاً (مفتاح السحب) والمصدر في القايمة،
+         (٢) دلوقتي: فيه شغلانة بتشتغل على المصدر ده في اللحظة دي،
+         (٣) آخر محاولة: نجحت ولا فشلت وإمتى وليه. */
+      var fetchOn = marsadView.fetch !== false;
+      scard.appendChild(el('p', { class: 'hint', text: 'السحب من النت: ' + (fetchOn ? 'شغال' : 'مقفول من الإعدادات') + ' · ' + ar(srcs.length) + ' مصدر في القايمة · ' + ar(okCount) + ' آخر محاولة نجحت · ' + ar(refCount) + ' آخر محاولة اترفضت' }));
+      var runningSrcs = (marsadView.jobs || []).filter(function (j) { return j.state === 'running'; }).map(function (j) { return String(j.source || ''); });
       srcs.slice().reverse().forEach(function (x) {
-        var st = x.state === 'refused' ? 'مرفوض' : (x.state === 'ok' ? 'شغال' : 'لسه ما اتقراش');
+        var lastOk = x.state === 'ok';
+        var lastBad = x.state === 'refused';
+        var live = runningSrcs.indexOf(String(x.url)) >= 0;
         var box = el('div', { class: 'ms-item' }, [
           el('div', { class: 'ms-head' }, [
-            el('span', { class: 'ms-state' + (x.state === 'refused' ? ' bad' : ''), text: st }),
-            el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' })
+            el('span', { class: 'ms-state' + (lastBad ? ' bad' : ''), text: lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش') }),
+            el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' }),
+            el('span', { class: 'ms-meta', text: live ? 'بيتقرا دلوقتي' : 'مش بيتقرا دلوقتي' })
           ])
         ]);
+        if (x.lastFetchAt) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة: ' + fmtDate(x.lastFetchAt) + (x.tries ? ' · المحاولة رقم ' + ar(x.tries) : '') }));
+        if (x.reason || x.lastError) box.appendChild(el('div', { class: 'ms-text', text: String(x.reason || x.lastError).slice(0, 180) }));
         var u = el('div', { class: 'ms-meta' });
         u.appendChild(msPath(x.url));
         box.appendChild(u);
@@ -1099,6 +1191,9 @@
     card.appendChild(box);
     var bar = el('div', { class: 'stepbar', style: 'margin-top:8px' });
     card.appendChild(bar);
+
+    /* نفس كارت «الشغل الحالي» اللي في شاشة مرصد — نسخة واحدة، مش اتنين. */
+    card.appendChild(marsadNowCard());
 
     function paint(st) {
       if (!st) { box.lastChild.textContent = 'مرصد مش متاح في النسخة دي'; bar.textContent = ''; return; }

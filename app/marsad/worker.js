@@ -630,15 +630,17 @@ async function processCatalogue(job) {
   try {
     const found = await bk.discover(job.sourceUrl || job.source || '');
     bk.register(found);
-    if (!found.books.length) {
-      const why = found.blocked && found.blocked.length ? found.blocked[0].why : 'مفيش ملفات كتب (PDF أو EPUB) في الصفحة';
-      store.updateJob(job.id, { state: 'done', stage: 'done', note: 'مفيش كتب اتلاقت: ' + why, reason: '' });
-      log({ event: 'catalogue-empty', job: job.id, why: why });
-    } else {
-      store.updateJob(job.id, { state: 'done', stage: 'done', reason: '', catalogueBooks: found.books.length,
-        note: 'اتلاقى ' + found.books.length + ' كتاب في المكتبة، وبيدخلوا الطابور واحد ورا التاني' });
-      log({ event: 'catalogue-found', job: job.id, books: found.books.length, pages: found.visited.length });
-    }
+    /* «مفيش كتب» و«الموقع رفضنا» مش نفس النتيجة: التانية شغلانة فاشلة بسبب
+       المصدر، ولو قلنا عليها «خلص» يبقى إحنا بنكدب على محمد. */
+    const outcome = booksMod.catalogueOutcome(found);
+    store.updateJob(job.id, {
+      state: outcome.state,
+      stage: outcome.state === 'failed' ? (outcome.stage || 'discover') : 'done',
+      reason: outcome.ok ? '' : outcome.reason,
+      note: outcome.note,
+      catalogueBooks: outcome.count
+    });
+    log({ event: outcome.ok ? 'catalogue-done' : 'catalogue-unreachable', job: job.id, books: outcome.count, why: outcome.ok ? '' : outcome.reason });
   } catch (e) {
     store.updateJob(job.id, { state: 'failed', stage: 'discover', reason: String(e && e.message || e).slice(0, 300) });
   }

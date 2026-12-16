@@ -13,6 +13,7 @@
    كنا بنقع بسببه. اللي محتاج الناتج كله (JSON صغير، صورة) بيستخدم runCollect. */
 'use strict';
 const { spawn } = require('child_process');
+const path = require('path');
 
 const TAIL = 2000;
 const MAX_LINE = 64 * 1024;
@@ -124,4 +125,55 @@ function runCollect(cmd, args, opts) {
   });
 }
 
-module.exports = { runLines, runCollect };
+/* runCapture: نفس فكرة runCollect بس للاتنين مع بعض، وبسقف مكتوب لكل واحد.
+   بيستخدمها المكان اللي محتاج الناتج كله وهو صغير بطبيعته (JSON من ffprobe، نص
+   صورة واحدة من tesseract). الفرق عن execFile: مفيش maxBuffer بتاع node، والسقف
+   هنا مكتوب بالبايت ورسالته بتقول الأمر والحد — مش رسالة داخلية مالهاش معنى. */
+function runCapture(cmd, args, opts) {
+  const o = opts || {};
+  const cap = Number(o.capBytes || 8 * 1024 * 1024);
+  const timeoutMs = Number(o.timeout || 0);
+  return new Promise(function (resolve, reject) {
+    let child;
+    try {
+      child = spawn(cmd, args || [], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) { return reject(e); }
+    const out = [], err = [];
+    let outSize = 0, errSize = 0, done = false, timer = null;
+    function finish(e, v) { if (done) return; done = true; if (timer) clearTimeout(timer); if (e) reject(e); else resolve(v); }
+    function collect(bucket, chunk, which) {
+      if (which === 'out') { outSize += chunk.length; if (outSize > cap) return overflow(which); }
+      else { errSize += chunk.length; if (errSize > cap) return overflow(which); }
+      bucket.push(chunk);
+    }
+    function overflow(which) {
+      try { child.kill('SIGKILL'); } catch (e) {}
+      const hint = (args && args.length) ? ' ' + path.basename(String(args[args.length - 1])) : '';
+      const sizeText = cap >= 1048576 ? (Math.round(cap / 1048576) + ' ميجا') : (Math.round(cap / 1024) + ' كيلو');
+      const e = new Error(cmd + hint + ': الـ' + (which === 'out' ? 'stdout' : 'stderr') + ' عدّى ' + sizeText + ' — الأمر ده المفروض مايطبعش بالحجم ده (استخدم runLines)');
+      e.code = 'EOVERFLOW';
+      finish(e);
+    }
+    child.stdout.on('data', function (d) { if (!done) collect(out, d, 'out'); });
+    child.stderr.on('data', function (d) { if (!done) collect(err, d, 'err'); });
+    child.on('error', function (e) { finish(e); });
+    child.on('close', function (code) {
+      if (code === 0) return finish(null, { stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
+      const tail = Buffer.concat(err).toString('utf8').slice(-400);
+      const e = new Error(cmd + ' failed: ' + (tail || ('exit ' + code)));
+      e.code = code;
+      finish(e);
+    });
+    if (timeoutMs > 0) {
+      timer = setTimeout(function () {
+        try { child.kill('SIGKILL'); } catch (e) {}
+        const e = new Error(cmd + ' timeout after ' + timeoutMs + 'ms');
+        e.code = 'ETIMEDOUT';
+        finish(e);
+      }, timeoutMs);
+      if (timer.unref) timer.unref();
+    }
+  });
+}
+
+module.exports = { runLines, runCollect, runCapture };
