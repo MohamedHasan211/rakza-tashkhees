@@ -147,17 +147,44 @@ function runCmd(cmd, args) {
   });
 }
 
+/* فك الضغط: على ويندوز tar.exe الأول (موجود في النظام ومابيفشلش بالسكوت)،
+   وExpand-Archive احتياطي. والأهم: النتيجة بتتحقق من الفولدر نفسه، مش من كود
+   الخروج. Expand-Archive رجّع 0 وهو فاشل (.NET overload) وساب فولدر فاضي على
+   رانر ويندوز حقيقي — «نجح» وهو ماعملش حاجة. */
 async function extract(zipFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-upd-'));
-  let r;
+  const attempts = [];
   if (process.platform === 'win32') {
-    r = await runCmd('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      "Expand-Archive -LiteralPath '" + zipFile.replace(/'/g, "''") + "' -DestinationPath '" + dir.replace(/'/g, "''") + "' -Force"]);
+    attempts.push({ how: 'tar.exe', cmd: 'tar.exe', args: ['-xf', zipFile, '-C', dir] });
+    attempts.push({ how: 'Expand-Archive', cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command',
+      "Expand-Archive -LiteralPath '" + zipFile.replace(/'/g, "''") + "' -DestinationPath '" + dir.replace(/'/g, "''") + "' -Force"] });
   } else {
-    r = await runCmd('unzip', ['-q', '-o', zipFile, '-d', dir]);
+    attempts.push({ how: 'unzip', cmd: 'unzip', args: ['-q', '-o', zipFile, '-d', dir] });
   }
-  if (r.code !== 0) return { ok: false, error: 'فك الضغط فشل: ' + (r.error || ('كود ' + r.code)), dir: dir };
-  return { ok: true, dir: dir };
+  let lastErr = '';
+  for (let i = 0; i < attempts.length; i++) {
+    const a = attempts[i];
+    const r = await runCmd(a.cmd, a.args);
+    const check = checkExtracted(dir);
+    if (r.code === 0 && check.ok) return { ok: true, dir: dir, how: a.how };
+    lastErr = check.ok
+      ? (a.how + ': ' + (r.error || ('كود ' + r.code)))
+      : (a.how + ': ' + check.why);
+    /* فولدر فاضي/ناقص من محاولة فاشلة مايتسابش يلخبط المحاولة اللي بعدها */
+    if (!check.ok) { try { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); } catch (e) {} }
+  }
+  return { ok: false, error: 'فك الضغط فشل — ' + (lastErr || 'سبب مش معروف'), dir: dir };
+}
+
+/* التحقق بعد الفك: الفولدر فيه ملفات فعلاً وفيه app/package.json. من غير الشرطين
+   دول، أي خطوة بعد كده بتشتغل على الهوا. */
+function checkExtracted(dir) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir); } catch (e) { return { ok: false, why: 'الفولدر مش مقروء: ' + (e && e.message) }; }
+  if (!entries.length) return { ok: false, why: 'الفولدر فاضي بعد الفك' };
+  const hasPkg = fs.existsSync(path.join(dir, 'app', 'package.json'));
+  if (!hasPkg) return { ok: false, why: 'مفيش app/package.json جوه الفولدر بعد الفك (' + entries.length + ' عنصر)' };
+  return { ok: true };
 }
 
 function findAppDir(dir) {
@@ -1001,6 +1028,7 @@ module.exports = {
   check: check,
   download: download,
   extract: extract,
+  checkExtracted: checkExtracted,
   findAppDir: findAppDir,
   verifyTree: verifyTree,
   apply: apply,
