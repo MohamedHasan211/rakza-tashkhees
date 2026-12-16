@@ -3,7 +3,10 @@
 'use strict';
 
 function arabicWhy(err) {
-  const m = String((err && err.message) || err || '');
+  /* الكود جزء من الرسالة: خطأ زي Error('boom') مع code=ECONNRESET كان بيتحوّل
+     «خطأ تقني» لأن المطابقة كانت على النص بس. */
+  const code0 = String((err && (err.code || err.cause_code)) || '');
+  const m = (code0 ? code0 + ' ' : '') + String((err && err.message) || err || '');
   if (/traineddata|tessdata/i.test(m)) return m; /* الرسالة نفسها بتقول الملف الناقص */
   if (/ENOENT|not found|no such file/i.test(m)) return 'الأداة مش موجودة على الجهاز';
   /* بحث مجاني بيرد بصفحة تحقق (202 أو صفحة «مش بوت») — ده رفض للطلب مش عطل في البرنامج */

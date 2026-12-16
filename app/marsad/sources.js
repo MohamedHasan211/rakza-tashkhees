@@ -205,6 +205,9 @@ function createSources(opts) {
        لأن `add()` بيكتب الملف بنفسه، ولو كتبنا نسخة قديمة فوقه هنمسح المصادر الجديدة. */
     const updates = {};
     const refusals = [];
+    /* كل محاولة سحب بتتسجل بنتيجتها (نجحت/فشلت وليه). من غير كده، عامل بدأ ومات
+       قبل أي نتيجة كان بيبان كإنه ماعملش حاجة، والسجل مافيهوش سطر يقول إنه حاول. */
+    const attempts = [];
     fs.mkdirSync(mediaDir, { recursive: true });
 
     for (let i = 0; i < doc.sources.length && summary.sources < maxSources; i++) {
@@ -225,6 +228,7 @@ function createSources(opts) {
         /* مصدر كان شغال وفشلت محاولة واحدة (الشبكة قطعت مثلًا) مابيتقلبش «مرفوض»:
            بنسجّل آخر خطأ جنبه، والحالة تفضل زي ما هي. الرفض لللي ماعمرهوش نجح. */
         const why = 'فشل الطلب: ' + arabicWhy(e);
+        attempts.push({ url: src.url, ok: false, why: why });
         const fails = (src.fails || 0) + 1;
         const attempt = { at: now(), ok: false, why: why };
         if (src.state === 'ok') {
@@ -248,6 +252,7 @@ function createSources(opts) {
       }
       if (res.status < 200 || res.status >= 300) {
         const why = 'الموقع رجّع ' + res.status;
+        attempts.push({ url: src.url, ok: false, why: why });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why });
         summary.refused.push({ url: src.url, why: why });
         refusals.push({ url: src.url, why: why, kind: src.kind });
@@ -261,6 +266,7 @@ function createSources(opts) {
         /* نفس الملف مابيتكتبش ولا بيتحط في الطابور مرتين: البصمة اسمها، ولو موجود بنعديه */
         const already = fs.existsSync(dest);
         if (!already) fs.writeFileSync(dest, res.body);
+        attempts.push({ url: src.url, ok: true, why: '' });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', lastError: '', fails: 0, lastAttempt: { at: now(), ok: true, why: '' }, file: dest, collected: (src.collected || 0) + (already ? 0 : 1) });
         if (already) { summary.items++; continue; }
         summary.collected.push({ url: src.url, file: dest, bytes: res.body.length, sha256: crypto.createHash('sha256').update(res.body).digest('hex') });
@@ -272,6 +278,7 @@ function createSources(opts) {
       const isFeed = /(rss|atom|xml)/i.test(res.contentType) || src.kind === 'feed';
       if (isFeed) {
         const items = extractFeedItems(body).slice(0, maxItems);
+        attempts.push({ url: src.url, ok: true, why: '' });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', lastError: '', fails: 0, lastAttempt: { at: now(), ok: true, why: '' }, items: items.length });
         summary.items += items.length;
         for (let k = 0; k < items.length; k++) {
@@ -300,6 +307,7 @@ function createSources(opts) {
         refusals.push({ url: src.url, why: why, kind: src.kind });
         continue;
       }
+      attempts.push({ url: src.url, ok: true, why: '' });
       updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', lastError: '', fails: 0, lastAttempt: { at: now(), ok: true, why: '' }, text: text.slice(0, 500) });
       if (media && !ASSET_EXT.test(media) && addedThisCycle < maxAdds) {
         add({ url: media, kind: 'media', addedBy: 'مرصد (من صفحة)', title: src.title || '' });
@@ -320,6 +328,7 @@ function createSources(opts) {
       else fresh.requests.push({ url: r.url, why: r.why, kind: r.kind, at: now(), tries: 1 });
     });
     writeAll(fresh);
+    attempts.forEach(function (a) { log({ event: 'fetch-attempt', url: a.url, ok: a.ok, why: a.why || '' }); });
     log({ event: 'collect-cycle', sources: summary.sources, items: summary.items, collected: summary.collected.length, refused: summary.refused.length });
     return summary;
   }
