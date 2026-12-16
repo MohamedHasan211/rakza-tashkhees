@@ -227,6 +227,30 @@ function createSupervisor(opts) {
      أسوأ من حاجة بتعترف إنها ماتت. */
   let watchTimer = null;
   let lastRestartAt = 0;
+
+  /* آخر سطر كتبه العامل. الغرض: إعادة التشغيل نفسها متغطيش سبب الموت.
+     لما العامل يموت بعد «بدأ» ويفضل الحارس يعيد تشغيله كل ١٠ ثواني، السجل كان
+     بيتملى بدايات وخلاص. السطر ده بيقول: المحاولة رقم كام، وآخر حاجة العامل
+     قالها، وهل «بدأ ومقالش نتيجة» (وده بالظبط اللي محمد شافه). */
+  function lastWorkerLine() {
+    try {
+      const p = path.join(dataRoot, 'worker.log');
+      const lines = fs.readFileSync(p, 'utf8').trim().split('\n');
+      const o = JSON.parse(lines[lines.length - 1] || '{}');
+      return { event: String(o.event || ''), pid: o.pid || 0, ts: o.ts || '' };
+    } catch (e) { return null; }
+  }
+  function noteRespawn(n, why) {
+    const last = lastWorkerLine();
+    const silent = !!(last && last.event === 'worker-started');
+    try {
+      fs.appendFileSync(path.join(dataRoot, 'worker.log'), JSON.stringify({
+        ts: new Date().toISOString(), pid: process.pid, event: 'supervisor-respawn',
+        attempt: n, why: why || '', prevEvent: last ? last.event : '', prevPid: last ? last.pid : 0, silent: silent
+      }) + '\n');
+    } catch (e) {}
+    log('marsad: إعادة تشغيل ' + n + ' · آخر سطر من العامل: ' + (last ? last.event + (silent ? ' (بدأ ومقالش نتيجة)' : '') : 'مفيش'));
+  }
   function watch() {
     if (watchTimer) return;
     watchTimer = setInterval(function () {
@@ -250,6 +274,7 @@ function createSupervisor(opts) {
         lastRestartAt = Date.now();
         state = 'restarting';
         log('marsad: worker is gone, restart ' + restarts + ' of 3');
+        noteRespawn(restarts, 'watchdog');
         setTimeout(function () { if (!stopping) { state = 'stopped'; start(); } }, 3000);
       } catch (e) {}
     }, 5000);

@@ -15,6 +15,8 @@ let n = 0, fail = 0;
 function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
 
 const WORKER = path.join(PATHS.marsadDir, 'worker.js');
+/* الغلاف برّه app/ — العامل نفسه مافيهوش أي حقن عطل. */
+const WRAPPER = path.join(PATHS.appDir, '..', 'test', 'win', 'worker-crash-wrapper.js');
 function fixture(role) {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-crash-'));
   fs.mkdirSync(path.join(t, 'marsad'), { recursive: true });
@@ -22,9 +24,9 @@ function fixture(role) {
   fs.writeFileSync(path.join(t, 'marsad', 'role.json'), JSON.stringify(role));
   return t;
 }
-function run(t, env) {
+function run(t, env, script) {
   try {
-    execFileSync(process.execPath, [WORKER, path.join(t, 'marsad', 'role.json'), 'once'],
+    execFileSync(process.execPath, [script || WORKER, path.join(t, 'marsad', 'role.json'), 'once'],
       { encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env, env || {}) });
   } catch (e) { /* الخروج بغير صفر هو المتوقع في حالات العطل */ }
   /* انفجار التحميل بيتكتب جنب ملف الدور (قبل ما نعرف مجلد البيانات)، وانفجار
@@ -37,7 +39,7 @@ function run(t, env) {
 /* ---------- ١) انفجار وقت التحميل: ملف دور ناقص ---------- */
 {
   const t = fixture({ name: 'rakza', storage: '../marsad-data/rakza', collectors: [], measures: [] });
-  const log = run(t, { RAKZA_WORKER_FAULT: '1' });
+  const log = run(t);
   ok(/worker-boot-crash/.test(log), 'انفجار وقت التحميل ماسجّلش سطر: ' + log.slice(0, 120));
   ok(/browserProfile|الدور ناقص/.test(log), 'سبب انفجار التحميل مش مكتوب');
   ok(/"stack"/.test(log), 'مفيش stack — السبب مش هيتعرف');
@@ -47,10 +49,31 @@ function run(t, env) {
 /* ---------- ٢) انفجار في الشغل بعد ما العامل بدأ ---------- */
 {
   const t = fixture({ name: 'rakza', storage: '../marsad-data/rakza', browserProfile: '../marsad-browser/rakza', collectors: [], measures: [] });
-  const log = run(t, { RAKZA_WORKER_FAULT: '1' });
+  const log = run(t, null, WRAPPER);
   ok(/worker-started/.test(log), 'العامل مابدأش أصلاً');
   ok(/worker-crash/.test(log), 'انفجار بعد البداية ماسجّلش سطر');
-  ok(/عطل محقون|worker-crash/.test(log) && /"stack"/.test(log), 'سبب الانفجار مش مكتوب');
+  ok(/عطل من الغلاف|worker-crash/.test(log) && /"stack"/.test(log), 'سبب الانفجار مش مكتوب');
+}
+
+/* ---------- ٣) إعادة تشغيل الحارس مابتغطيش سبب الموت ---------- */
+{
+  const sup = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
+  ok(/supervisor-respawn/.test(sup), 'إعادة التشغيل مش بتتسجل جنب سجل العامل');
+  ok(/prevEvent/.test(sup) && /silent/.test(sup), 'سطر إعادة التشغيل مش بيقول آخر حاجة العامل قالها');
+  ok(/started ومقالش نتيجة|بدأ ومقالش نتيجة/.test(sup), 'الحالة «بدأ ومقالش نتيجة» مش مسمّاة');
+  const w = fs.readFileSync(WORKER, 'utf8');
+  ok(/event: 'worker-loop'/.test(w), 'مفيش سطر يقول إن العامل وصل للحلقة');
+  /* ممنوع أي حقن عطل في البايتات اللي محمد بيسطّبها */
+  const appFiles = [];
+  (function walk(d) {
+    fs.readdirSync(d).forEach(function (f) {
+      const p2 = path.join(d, f);
+      if (fs.statSync(p2).isDirectory()) { if (f !== 'node_modules' && f !== 'test') walk(p2); return; }
+      if (/\.js$/.test(f)) appFiles.push(p2);
+    });
+  })(PATHS.appDir);
+  const armed = appFiles.filter(function (f) { return /RAKZA_WORKER_FAULT/.test(fs.readFileSync(f, 'utf8')); });
+  ok(armed.length === 0, 'حقن عطل لسه في كود التطبيق: ' + armed.join(', '));
 }
 
 /* ---------- ٣) نتيجة لكل محاولة سحب ---------- */

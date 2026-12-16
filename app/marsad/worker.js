@@ -742,10 +742,8 @@ async function collectOnce(force) {
 
 (async function main() {
   log({ event: 'worker-started', root: ROOT, once: ONCE, fetch: FETCH_ON });
-  /* حقن عطل للاختبار بس: يثبت إن الانفجار بيتسجل قبل الخروج. مش بيتفعّل غير
-     لو RAKZA_WORKER_FAULT=1. */
-  if (process.env.RAKZA_WORKER_FAULT === '1') throw new Error('عطل محقون للاختبار');
   pump();
+  log({ event: 'worker-loop', phase: 'first' });
   await collectOnce(true);
   for (;;) {
     if (stopping) break;
