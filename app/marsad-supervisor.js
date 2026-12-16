@@ -158,11 +158,22 @@ function createSupervisor(opts) {
     return { running: !!(r && r.running), pid: (r && r.holder && r.holder.pid) || 0, heartbeat: hb, fresh: !!(hb && hb.fresh) };
   }
 
+  let lastLaunchAt = 0;
   function start() {
     startReadings();
     if (!enabled()) { state = 'off'; log('marsad: مقفولة من الإعدادات'); record('disabled', 'مقفولة من الإعدادات'); return status(); }
     if (!fs.existsSync(workerScript)) { state = 'failed'; lastError = 'worker.js مش موجود'; log('marsad: ' + lastError); return status(); }
     if (child) return status();
+    /* حارس التشغيل المتكرر: start() كانت بتولّد عامل جديد كل ما تتنادى وهي مش
+       متصلة — و`child` دايمًا null بعد التشغيل، فالحارس ده مكانش موجود. النتيجة
+       اللي شفناها في سجله: ٨ عمليات في أقل من ثانية، كل واحدة بتاخد القفل وتقوم
+       تموت، والسجل يتملى بدايات. أي نداء تاني خلال ٣ ثواني من تشغيل سابق بيتسجل
+       ومابيولّدش عملية — أطول من أي نبضة، وأقصر من دورة الحارس (٥ ثواني). */
+    if (Date.now() - lastLaunchAt < 3000) {
+      state = 'starting';
+      log('marsad: start اتنادى تاني بعد ' + Math.round((Date.now() - lastLaunchAt) / 1000) + ' ث — مفيش تشغيل جديد');
+      return status();
+    }
     const at = attached();
     if (at.running) {
       attachedPid = at.pid;
@@ -203,6 +214,7 @@ function createSupervisor(opts) {
         return status();
       }
       startedAt = new Date().toISOString();
+      lastLaunchAt = Date.now();
       state = 'running';
       child = null;
       log('marsad: worker launched how=' + launched.how + ' pid=' + (launched.pid || 0) + ' log=' + path.join(dataRoot, 'worker.log'));

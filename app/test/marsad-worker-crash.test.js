@@ -66,6 +66,9 @@ function run(t, env, script) {
   const supSrc = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
   ok(/supervisor-kill/.test(supSrc), 'القتل من البرنامج مابيتسجلش في سجل العامل');
   ok(/targetPid/.test(supSrc), 'سطر القتل مش بيقول مين اتقتل');
+  /* حارس التشغيل المتكرر: من غير كده كل نداء start() بيولّد عملية جديدة */
+  ok(/lastLaunchAt/.test(supSrc) && /lastLaunchAt < 3000/.test(supSrc), 'مفيش حارس ضد التشغيل المتكرر');
+  ok(/مفيش تشغيل جديد/.test(supSrc), 'التشغيل المكرر مابيتسجلش');
   /* ممنوع أي حقن عطل في البايتات اللي محمد بيسطّبها */
   const appFiles = [];
   (function walk(d) {
