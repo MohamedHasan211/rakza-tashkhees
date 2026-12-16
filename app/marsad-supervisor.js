@@ -307,6 +307,15 @@ function createSupervisor(opts) {
     const pid = child ? child.pid : (attachedPid || lockPidNow);
     let stopCleanup = null;
     if (pid) {
+      /* القتل بيتسجل في سجل العامل نفسه. على ويندوز SIGTERM = TerminateProcess،
+         فالعامل مابيكتبش ولا سطر — ومن غير السطر ده، «العامل مات» و«إحنا قتلناه»
+         بيبانوا نفس الحاجة. */
+      try {
+        fs.appendFileSync(path.join(dataRoot, 'worker.log'), JSON.stringify({
+          ts: new Date().toISOString(), pid: process.pid, event: 'supervisor-kill',
+          targetPid: pid, signal: 'SIGTERM', why: 'stop من البرنامج'
+        }) + '\n');
+      } catch (e) {}
       try { process.kill(pid, 'SIGTERM'); } catch (e) {}
       /* ويندوز ماعندهوش SIGTERM حقيقي: node بيحوّله TerminateProcess، فالعامل بيموت
          من غير ما يشغّل أي معالج — يعني القفل بيفضل مكتوب باسم عملية ميتة. اللي

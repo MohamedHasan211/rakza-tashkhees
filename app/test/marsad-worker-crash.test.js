@@ -63,6 +63,9 @@ function run(t, env, script) {
   ok(/started ومقالش نتيجة|بدأ ومقالش نتيجة/.test(sup), 'الحالة «بدأ ومقالش نتيجة» مش مسمّاة');
   const w = fs.readFileSync(WORKER, 'utf8');
   ok(/event: 'worker-loop'/.test(w), 'مفيش سطر يقول إن العامل وصل للحلقة');
+  const supSrc = fs.readFileSync(path.join(PATHS.appDir, 'marsad-supervisor.js'), 'utf8');
+  ok(/supervisor-kill/.test(supSrc), 'القتل من البرنامج مابيتسجلش في سجل العامل');
+  ok(/targetPid/.test(supSrc), 'سطر القتل مش بيقول مين اتقتل');
   /* ممنوع أي حقن عطل في البايتات اللي محمد بيسطّبها */
   const appFiles = [];
   (function walk(d) {
@@ -74,6 +77,19 @@ function run(t, env, script) {
   })(PATHS.appDir);
   const armed = appFiles.filter(function (f) { return /RAKZA_WORKER_FAULT/.test(fs.readFileSync(f, 'utf8')); });
   ok(armed.length === 0, 'حقن عطل لسه في كود التطبيق: ' + armed.join(', '));
+}
+
+/* ---------- ٢ب) مهلة كاملة لكل طلب، وسطر قبل الطلب ---------- */
+{
+  const http = require(path.join(PATHS.marsadDir, 'http.js'));
+  const t0 = Date.now();
+  http.get('http://10.255.255.1/x', { timeoutMs: 1000 }).then(function () {
+    ok(false, 'طلب على عنوان ميت رجع نجاح');
+  }, function (e) {
+    const ms = Date.now() - t0;
+    ok(ms < 6000, 'المهلة الكاملة ماشتغلتش (' + ms + 'ms)');
+    ok(/المهلة الكاملة/.test(String(e.message)), 'سبب المهلة مش مكتوب: ' + e.message);
+  });
 }
 
 /* ---------- ٣) نتيجة لكل محاولة سحب ---------- */
@@ -91,6 +107,10 @@ function run(t, env, script) {
     get: async function () { throw Object.assign(new Error('boom'), { code: 'ECONNRESET' }); }
   });
   src.cycle({}).then(function () {
+    const start = events.filter(function (e) { return e.event === 'fetch-start'; });
+    ok(start.length === 1, 'مفيش سطر قبل الطلب (' + start.length + ') — الوقفة مش هتبان');
+    ok(events.indexOf(start[0]) < events.findIndex(function (e) { return e.event === 'fetch-attempt'; }),
+      'سطر البداية مش قبل النتيجة');
     const att = events.filter(function (e) { return e.event === 'fetch-attempt'; });
     ok(att.length === 1, 'مفيش سطر نتيجة للمحاولة (' + att.length + ')');
     ok(att[0] && att[0].ok === false && /اتقطع/.test(att[0].why), 'نتيجة المحاولة مش بتقول فشلت وليه');

@@ -12,6 +12,9 @@ const atomic = require('./atomic');
 function nowIso() { return new Date().toISOString(); }
 function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
 
+/* مهلة كل طلب: سقف زمني كامل (DNS + اتصال + هيدرز + جسم)، مش «سكون» بس. */
+const FETCH_DEADLINE_MS = 20000;
+
 const MEDIA_EXT = /\.(mp4|webm|mov|m4v|mkv|m4a|mp3)(\?|$)/i;
 /* صور وأصول مش مصادر: الفيد بيحط صور كـ«link» في بعض الأحيان، وده كان بيملا القايمة بالصور */
 const ASSET_EXT = /\.(jpg|jpeg|png|gif|webp|svg|ico|css|js|woff2?|ttf)(\?|$)/i;
@@ -223,7 +226,10 @@ function createSources(opts) {
         continue;
       }
       let res;
-      try { res = await get(src.url); }
+      /* السطر ده قبل الطلب نفسه: عامل واقف على طلب بيبان في السجل، مش بيختفي.
+         قبل كده كان السطر بيتكتب بعد ما الدورة تخلص، فالوقفة مكانتوش باينة. */
+      log({ event: 'fetch-start', url: src.url, deadlineMs: FETCH_DEADLINE_MS });
+      try { res = await get(src.url, { timeoutMs: FETCH_DEADLINE_MS }); }
       catch (e) {
         /* مصدر كان شغال وفشلت محاولة واحدة (الشبكة قطعت مثلًا) مابيتقلبش «مرفوض»:
            بنسجّل آخر خطأ جنبه، والحالة تفضل زي ما هي. الرفض لللي ماعمرهوش نجح. */
