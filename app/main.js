@@ -2163,8 +2163,28 @@ if (!gotLock) {
     } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
+  /* ترتيب الطابور بإيد محمد: قدّمه للدور الجاي، أو حرّكه خطوة لفوق/لتحت */
+  ipcMain.handle('marsad:prioritize', function (evt, id) {
+    if (!marsadStore) return marsadNoStore;
+    try {
+      const j = marsadStore.prioritize(String(id || ''));
+      if (!j) return { ok: false, why: 'الشغلانة مش في الطابور' };
+      log('marsad: job prioritized ' + j.id);
+      return { ok: true, job: { id: j.id, state: j.state } };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('marsad:move-job', function (evt, id, dir) {
+    if (!marsadStore) return marsadNoStore;
+    try {
+      const j = marsadStore.moveJob(String(id || ''), dir === 'up' ? 'up' : 'down');
+      if (!j) return { ok: false, why: 'الشغلانة مش في الطابور المستني' };
+      return { ok: true };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
   ipcMain.handle('marsad:queue', function () {
     if (!marsadStore) return marsadNoStore;
+    const progress = require('./marsad/progress');
     const q = marsadStore.queue();
     return {
       ok: true,
@@ -2172,6 +2192,20 @@ if (!gotLock) {
         return { id: j.id, kind: j.kind, state: j.state, stage: j.stage, reason: j.reason || '', note: j.note || '',
           source: j.sourceUrl || j.source || '', createdAt: j.createdAt,
           category: j.category || '', title: j.title || '', format: j.format || '',
+          name: (function () {
+            if (j.title) return String(j.title);
+            const src = String(j.sourceUrl || j.source || '');
+            try { return path.basename(decodeURIComponent(src)); } catch (e) { return path.basename(src); }
+          })(),
+          shortSource: (function () {
+            const src = String(j.sourceUrl || j.source || '');
+            if (/^https?:\/\//i.test(src)) { try { const u = new URL(src); return u.hostname + u.pathname.slice(0, 40); } catch (e) { return src.slice(0, 60); } }
+            const parts = src.split(/[\\/]/).filter(Boolean);
+            return parts.slice(-2).join('\\');
+          })(),
+          updatedAt: j.updatedAt || j.createdAt || null,
+          priority: !!j.priorityAt, stageStartedAt: j.stageStartedAt || null,
+          progress: progress.progressOf(j),
           done: Object.keys(j.done || {}) };
       })
     };

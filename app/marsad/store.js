@@ -226,12 +226,52 @@ class Store {
   }
 
   updateJob(id, patch) {
-    const self = this;
     return safeUpdate(this.queuePath, { jobs: [] }, function (q) {
       const i = (q.jobs || []).findIndex(function (j) { return j.id === id; });
       if (i < 0) return null;
-      q.jobs[i] = Object.assign({}, q.jobs[i], patch, { updatedAt: nowIso() });
-      return q.jobs[i];
+      const prev = q.jobs[i];
+      const next = Object.assign({}, prev, patch, { updatedAt: nowIso() });
+      /* كل ما المرحلة تتغيّر، وقت بدايتها بيتكتب هنا — في مكان واحد، عشان محدش
+         ينسى. الشاشة بتحسب منه «من إمتى وهو في المرحلة دي»، وده اللي بيفرّق بين
+         «شغال» و«واقف على مرحلة». */
+      if (patch && patch.stage !== undefined && patch.stage !== prev.stage) next.stageStartedAt = nowIso();
+      q.jobs[i] = next;
+      return next;
+    });
+  }
+
+  /* ---------- ترتيب الطابور بإيد محمد ----------
+     الترتيب هو ترتيب المصفوفة نفسها، والعامل بياخد أول «queued» فيها. التقديم
+     بيتحط في أول الطابور المستني، ومابيلمسش الشغلانة اللي بتشتغل دلوقتي: القطع
+     في نص الشغل معناه شغل ضايع، ومحمد طلب «الدور الجاي» مش «اقتل اللي شغال». */
+  prioritize(id) {
+    return safeUpdate(this.queuePath, { jobs: [] }, function (q) {
+      const jobs = q.jobs || [];
+      const i = jobs.findIndex(function (j) { return j.id === id; });
+      if (i < 0) return null;
+      if (jobs[i].state !== 'queued') return jobs[i];
+      const job = jobs.splice(i, 1)[0];
+      job.priorityAt = nowIso();
+      const firstQueued = jobs.findIndex(function (j) { return j.state === 'queued'; });
+      if (firstQueued < 0) jobs.push(job); else jobs.splice(firstQueued, 0, job);
+      q.jobs = jobs;
+      return job;
+    });
+  }
+
+  /* تحريك خطوة لفوق أو لتحت بين الشغلانات المستنية بس — بيتبدّل مع الجار المستني */
+  moveJob(id, dir) {
+    return safeUpdate(this.queuePath, { jobs: [] }, function (q) {
+      const jobs = q.jobs || [];
+      const i = jobs.findIndex(function (j) { return j.id === id; });
+      if (i < 0 || jobs[i].state !== 'queued') return null;
+      const step = dir === 'up' ? -1 : 1;
+      let j2 = i + step;
+      while (j2 >= 0 && j2 < jobs.length && jobs[j2].state !== 'queued') j2 += step;
+      if (j2 < 0 || j2 >= jobs.length) return jobs[i];
+      const tmp = jobs[i]; jobs[i] = jobs[j2]; jobs[j2] = tmp;
+      q.jobs = jobs;
+      return jobs[j2];
     });
   }
 
