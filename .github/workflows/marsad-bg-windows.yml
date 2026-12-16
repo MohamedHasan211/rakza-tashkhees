@@ -60,6 +60,10 @@ jobs:
         run: |
           node app/test/win/bg-e2e.js --books 3 --delay 1200 --out "$env:GITHUB_WORKSPACE\bg-e2e-out"
 
+      - name: Reorder the queue while a worker is claiming a job
+        shell: pwsh
+        run: node app/test/win/queue-order-e2e.js
+
       - name: Upload the evidence
         if: always()
         uses: actions/upload-artifact@v4
