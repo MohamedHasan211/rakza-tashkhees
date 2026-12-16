@@ -102,8 +102,21 @@ jobs:
             console.log('download: ' + JSON.stringify({ ok: dl.ok, bytes: dl.bytes, file: dl.file }));
             if (!dl.ok) { throw new Error('download failed: ' + JSON.stringify(dl)); }
             const ex = await u.extract(dl.file);
+            console.log('extract: ' + JSON.stringify({ ok: ex.ok, dir: ex.dir, error: ex.error || '' }));
             if (!ex.ok) { throw new Error('extract failed: ' + JSON.stringify(ex)); }
-            const appDir = u.findAppDir(ex.dir);
+            try { console.log('extracted top level: ' + JSON.stringify(fs.readdirSync(ex.dir).slice(0, 12))); } catch (e) { console.log('readdir failed: ' + e.message); }
+            console.log('zip bytes: ' + fs.statSync(dl.file).size);
+            let appDir = u.findAppDir(ex.dir);
+            if (!appDir) {
+              const probe = path.join(ex.dir, 'probe');
+              const out = cp.spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                "Expand-Archive -LiteralPath '" + dl.file + "' -DestinationPath '" + probe + "' -Force"], { encoding: 'utf8' });
+              console.log('manual Expand-Archive exit ' + out.status + ' stderr: ' + String(out.stderr || '').slice(0, 600));
+              try { console.log('probe top level: ' + JSON.stringify(fs.readdirSync(probe).slice(0, 12))); } catch (e) { console.log('probe readdir failed: ' + e.message); }
+              const out2 = cp.spawnSync('tar.exe', ['-tf', dl.file], { encoding: 'utf8' });
+              console.log('tar -tf first lines: ' + String(out2.stdout || '').split('\n').slice(0, 5).join(' | ') + ' (exit ' + out2.status + ')');
+              appDir = u.findAppDir(ex.dir) || u.findAppDir(probe);
+            }
             const v = u.verifyTree(appDir, info.version);
             console.log('verify: ' + JSON.stringify({ ok: v.ok, version: v.version, files: v.files, hashed: v.hashed }));
             if (!v.ok) { throw new Error('the downloaded tree did not verify: ' + JSON.stringify(v)); }
