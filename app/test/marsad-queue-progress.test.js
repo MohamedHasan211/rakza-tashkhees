@@ -175,7 +175,7 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   ok(/السحب من النت:/.test(ui), 'حالة الإعداد (السحب) مش ظاهرة لوحدها');
   ok(/آخر محاولة نجحت/.test(ui) && /آخر محاولة فشلت/.test(ui), 'نتيجة آخر محاولة مش مكتوبة كحقيقة تاريخية');
   ok(/بيتقرا دلوقتي/.test(ui) && /مش بيتقرا دلوقتي/.test(ui), 'الحالة اللحظية للمصدر مش منفصلة');
-  ok(/آخر محاولة: ' \+ fmtDate\(x\.lastFetchAt\)/.test(ui) || /fmtDate\(x\.lastFetchAt\)/.test(ui), 'وقت آخر محاولة مش ظاهر');
+  ok(/fmtDate\(at\)/.test(ui) && /x\.lastAttempt/.test(ui), 'وقت آخر محاولة مش ظاهر من آخر محاولة نفسها');
   /* الطابور: اسم مفهوم + رقم الدور + مسار مختصر + وقت المحاولة الفاشلة */
   ok(/text: String\(j\.name \|\| ''\)/.test(ui), 'الصف مابيعرضش اسم مفهوم');
   ok(/queuedPos/.test(ui), 'مفيش رقم دور ظاهر في الطابور');

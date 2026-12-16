@@ -17,7 +17,12 @@ function arabicWhy(err) {
   if (/HTTP Error (\d{3})/i.test(m)) return 'الموقع رجّع ' + m.match(/HTTP Error (\d{3})/i)[1];
   if (/too many redirects/i.test(m)) return 'الموقع بيلف في تحويلات كتير';
   if (/maxBytes|too big|large/i.test(m)) return 'الملف أكبر من الحد المسموح';
-  return 'حصل خطأ تقني — التفاصيل في السجل';
+  if (/Parse Error|Expected HTTP|invalid response|HPE_INVALID/i.test(m)) return 'رد الموقع مش مفهوم (مش صفحة ولا فيد)';
+  if (/aborted|premature close|ECONNABORTED/i.test(m)) return 'الاتصال اتقطع قبل ما يخلص';
+  /* خطأ مش معروف: بنسمّي الكود اللي جاي من النظام بدل «خطأ تقني» الفاضي، عشان
+     محمد يشوف نوع المشكلة من غير ما يفتح السجل. الكود مش شرح، لكنه اسم. */
+  const code = String((err && err.code) || '').trim() || (m.match(/\b(E[A-Z]{2,}|ERR_[A-Z_]+)\b/) || [])[1] || '';
+  return code ? ('حصل خطأ تقني (' + code + ') — التفاصيل في السجل') : 'حصل خطأ تقني — التفاصيل في السجل';
 }
 
 module.exports = { arabicWhy: arabicWhy };

@@ -787,33 +787,46 @@
     } else if (!srcs.length) {
       scard.appendChild(el('p', { class: 'hint', text: 'مفيش مصادر لسه. مرصد بيضيفها بنفسه من اللي بيشوفه، ومحمد مالوش دور هنا.' }));
     } else {
-      var okCount = srcs.filter(function (x) { return x.state === 'ok'; }).length;
-      var refCount = srcs.filter(function (x) { return x.state === 'refused'; }).length;
+      /* العدّاد من آخر محاولة، زي الصفوف — مش من الحالة العامة، وإلا السطر فوق
+         يخالف اللي تحته تاني. */
+      var okCount = srcs.filter(function (x) { return x.lastAttempt ? x.lastAttempt.ok === true : x.state === 'ok'; }).length;
+      var refCount = srcs.filter(function (x) { return x.lastAttempt ? x.lastAttempt.ok === false : x.state === 'refused'; }).length;
+      var unkCount = srcs.filter(function (x) { return x.lastAttempt && x.lastAttempt.ok === null; }).length;
       /* التلاتة دول حاجات مختلفة، وكانوا بيتقالوا بكلمة واحدة «شغال»:
          (١) الإعداد: هل مرصد بيقرا المصادر أصلاً (مفتاح السحب) والمصدر في القايمة،
          (٢) دلوقتي: فيه شغلانة بتشتغل على المصدر ده في اللحظة دي،
          (٣) آخر محاولة: نجحت ولا فشلت وإمتى وليه. */
       var fetchOn = marsadView.fetch !== false;
-      scard.appendChild(el('p', { class: 'hint', text: 'السحب من النت: ' + (fetchOn ? 'شغال' : 'مقفول من الإعدادات') + ' · ' + ar(srcs.length) + ' مصدر في القايمة · ' + ar(okCount) + ' آخر محاولة نجحت · ' + ar(refCount) + ' آخر محاولة اترفضت' }));
+      scard.appendChild(el('p', { class: 'hint', text: 'السحب من النت: ' + (fetchOn ? 'شغال' : 'مقفول من الإعدادات') + ' · ' + ar(srcs.length) + ' مصدر في القايمة · ' + ar(okCount) + ' آخر محاولة نجحت · ' + ar(refCount) + ' آخر محاولة فشلت' + (unkCount ? ' · ' + ar(unkCount) + ' مش معروفة' : '') }));
       var runningSrcs = (marsadView.jobs || []).filter(function (j) { return j.state === 'running'; }).map(function (j) { return String(j.source || ''); });
       srcs.slice().reverse().forEach(function (x) {
-        var lastOk = x.state === 'ok';
-        var lastBad = x.state === 'refused';
+        /* الحقيقة الواحدة: آخر محاولة. مش الحالة العامة (state) — مصدر شغال فشلت
+           محاولته الأخيرة كان بيطلع «نجحت» فوق و«فشلت» تحت في نفس الصف (صورته). */
+        var att = x.lastAttempt || null;
+        /* ok === null معناها الترتيب مش معروف (سجل قديم): بنقول كده، مش بنخترع نتيجة */
+        var unknown = !!(att && att.ok === null);
+        var lastOk = att ? att.ok === true : x.state === 'ok';
+        var lastBad = att ? att.ok === false : x.state === 'refused';
         var live = runningSrcs.indexOf(String(x.url)) >= 0;
         var box = el('div', { class: 'ms-item' }, [
           el('div', { class: 'ms-head' }, [
-            el('span', { class: 'ms-state' + (lastBad ? ' bad' : ''), text: lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش') }),
+            el('span', { class: 'ms-state' + (lastBad ? ' bad' : ''), text: unknown ? 'آخر محاولة: مش معروفة' : (lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش')) }),
             el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' }),
             el('span', { class: 'ms-meta', text: live ? 'بيتقرا دلوقتي' : 'مش بيتقرا دلوقتي' })
           ])
         ]);
-        if (x.lastFetchAt) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة: ' + fmtDate(x.lastFetchAt) + (x.tries ? ' · المحاولة رقم ' + ar(x.tries) : '') }));
-        if (x.reason || x.lastError) box.appendChild(el('div', { class: 'ms-text', text: String(x.reason || x.lastError).slice(0, 180) }));
+        /* مصدر نجح قبل كده وفشلت آخر محاولة: الحالتين بيتقالوا، مفيش واحدة بتغطي التانية */
+        if (unknown) box.appendChild(el('div', { class: 'ms-meta', text: 'السجل فيه فشل متسجل من غير وقت، فمش معروف هو قبل آخر نجاح ولا بعده — والوقت اللي تحت هو وقت آخر نجاح' }));
+        else if (lastBad && x.state === 'ok') box.appendChild(el('div', { class: 'ms-meta', text: 'المصدر ده نجح قبل كده — اللي فشل هي المحاولة الأخيرة بس' }));
+        var at = (att && att.at) || x.lastFetchAt;
+        if (at) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة: ' + fmtDate(at) + (x.tries ? ' · المحاولة رقم ' + ar(x.tries) : '') }));
         var u = el('div', { class: 'ms-meta' });
         u.appendChild(msPath(x.url));
         box.appendChild(u);
-        if (x.reason) box.appendChild(el('div', { class: 'ms-text', text: x.reason }));
-        if (x.lastError) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة فشلت: ' + x.lastError }));
+        /* سبب واحد بس، مرة واحدة، وبس لما آخر محاولة تكون فشلت فعلاً */
+        var why = (lastBad || unknown) ? String((att && att.why) || x.reason || x.lastError || '') : '';
+        if (why) box.appendChild(el('div', { class: 'ms-text', text: why.slice(0, 180) }));
+
         var parts = [];
         if (x.collected) parts.push(ar(x.collected) + (x.collected === 1 ? ' ملف اتجمع' : ' ملفات اتجمعت'));
         if (x.items) parts.push(ar(x.items) + (x.items === 1 ? ' عنصر في القايمة' : ' عناصر في القايمة'));
