@@ -12,8 +12,18 @@ function get(url, opts) {
   const maxBytes = opts.maxBytes || (8 * 1024 * 1024);
   const timeoutMs = opts.timeoutMs || 15000;
   const maxRedirects = opts.maxRedirects === undefined ? 3 : opts.maxRedirects;
-  return new Promise(function (resolve, reject) {
+  return new Promise(function (resolveRaw, rejectRaw) {
     let hops = 0;
+    let settled = false;
+    let deadlineTimer = null;
+    const done = function (err, val) {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) { clearTimeout(deadlineTimer); deadlineTimer = null; }
+      if (err) rejectRaw(err); else resolveRaw(val);
+    };
+    const resolve = function (v) { done(null, v); };
+    const reject = function (e) { done(e); };
     function go(u) {
       let parsed;
       try { parsed = new URL(u); } catch (e) { return reject(new Error('رابط مش صالح: ' + u)); }
@@ -46,9 +56,18 @@ function get(url, opts) {
           });
         });
       });
-      req.setTimeout(timeoutMs, function () { req.destroy(); reject(new Error('الطلب خد وقت أطول من ' + Math.round(timeoutMs / 1000) + ' ثانية')); });
-      req.on('error', function (e) { reject(new Error('فشل الطلب: ' + String(e && e.message || e))); });
+      req.setTimeout(timeoutMs, function () { req.destroy(); done(new Error('الطلب خد وقت أطول من ' + Math.round(timeoutMs / 1000) + ' ثانية')); });
+      req.on('error', function (e) { done(new Error('فشل الطلب: ' + String(e && e.message || e))); });
       req.end();
+      /* سقف زمني كامل: setTimeout بتاع السوكيت بيقيس السكون بس، فسيرفر بيرسل
+         بايت كل شوية أو DNS واقف بيخلي الطلب يفضل مفتوح للأبد — والعامل يبان
+         كإنه مات من غير سبب. المهلة دي بتقفل الطلب مهما حصل. */
+      const deadline = setTimeout(function () {
+        try { req.destroy(); } catch (e) {}
+        done(new Error('الطلب عدّى المهلة الكاملة (' + Math.round(timeoutMs / 1000) + ' ثانية)'));
+      }, timeoutMs + 1000);
+      deadlineTimer = deadline;
+      if (deadline.unref) deadline.unref();
     }
     go(url);
   });
