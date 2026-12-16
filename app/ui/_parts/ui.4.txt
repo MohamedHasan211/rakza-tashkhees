@@ -374,7 +374,7 @@
       var track = el('div', { class: 'ms-track', style: 'height:8px;background:var(--track);border-radius:6px;overflow:hidden;margin-top:6px' });
       track.appendChild(el('div', { style: 'height:8px;width:' + Number(pr.percent) + '%;background:var(--ok)' }));
       card.appendChild(track);
-      card.appendChild(el('p', { class: 'hint', text: 'خطوة ' + ar(pr.done) + ' من ' + ar(pr.total) + ' (' + ar(pr.percent) + '٪) — الخطوات اللي خلصت فعلاً في سجل الشغلانة، مش وقت متوقع.' }));
+      card.appendChild(el('p', { class: 'hint', text: 'خطوات خلصت: ' + ar(pr.done) + ' من ' + ar(pr.total) + ' (' + ar(pr.percent) + '٪) — الخطوات اللي خلصت فعلاً في سجل الشغلانة، مش وقت متوقع.' }));
     } else {
       card.appendChild(el('p', { class: 'hint', text: 'النوع ده إجمالي خطواته مش معروف، فمفيش نسبة — اللي فوق هو اللي بيحصل دلوقتي.' }));
     }
@@ -527,7 +527,7 @@
         var prj = j.progress || {};
         /* السطر الشغال بياخد نفس الرقم بتاع كارت «الشغل الحالي» — مصدر واحد. */
         if (prj.known && prj.total && j.state === 'running' && !prj.stopped) {
-          row.appendChild(el('div', { class: 'ms-meta', text: 'خطوة ' + ar(prj.done) + ' من ' + ar(prj.total) + ' (' + ar(prj.percent) + '٪)' }));
+          row.appendChild(el('div', { class: 'ms-meta', text: 'خطوات خلصت: ' + ar(prj.done) + ' من ' + ar(prj.total) + ' (' + ar(prj.percent) + '٪)' }));
         }
         if (bad) {
           /* الفشل المحفوظ في الطابور محاولة سابقة، مش حالة دلوقتي. الوقت بيقول

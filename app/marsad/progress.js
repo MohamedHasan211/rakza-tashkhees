@@ -53,7 +53,7 @@ function progressOf(job) {
     total: slots.length,
     percent: percent,
     stopped: stopped,
-    label: (stopped ? 'وقفت عند خطوة ' : 'خطوة ') + doneCount + ' من ' + slots.length
+    label: (stopped ? 'وقفت عند خطوة ' : 'خطوات خلصت: ') + doneCount + ' من ' + slots.length
   };
 }
 

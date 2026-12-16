@@ -63,7 +63,7 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   ok(p1.known === true && p1.total === 8, 'الفيديو المحلي: ٨ خطوات معروفة (' + p1.total + ')');
   ok(p1.done === 3, 'خلص probe + captions (بياخدوا مكان audio/transcribe) + scenes الجارية لأ — طلع ' + p1.done);
   ok(p1.percent === 38, 'النسبة من الخطوات: ٣ من ٨ = ٣٨٪ (' + p1.percent + ')');
-  ok(/خطوة 3 من 8/.test(p1.label), 'الكلام بيقول الخطوة والإجمالي: ' + p1.label);
+  ok(/خطوات خلصت: 3 من 8/.test(p1.label), 'الكلام بيقول الخطوة والإجمالي: ' + p1.label);
 
   const p2 = progress.progressOf({ id: 'j2', kind: 'local-video', state: 'running', stage: 'scenes', done: { probe: 1, audio: 1, transcribe: 1 } });
   ok(p2.done === 3, 'مسار التفريغ (audio+transcribe) بياخد نفس عدد خطوات مسار الكابشنز — النسبة ماتتغيرش عشان الملف كان معاه ترجمة');
@@ -74,7 +74,7 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   /* البسط = اللي خلص، مش رقم المرحلة: شغلانة واقفة على «scenes» خلّصت خطوتين
      (probe + كابشنز) بتقول ٢، والمرحلة الجارية ماتتحسبش. */
   const atScenes = progress.progressOf({ id: 'j8', kind: 'local-video', state: 'running', stage: 'scenes', done: { probe: 1, captions: 1 } });
-  ok(atScenes.done === 3 && atScenes.label.indexOf('خطوة 3') === 0,
+  ok(atScenes.done === 3 && atScenes.label.indexOf('خطوات خلصت: 3') === 0,
     'البسط خطوات خلصت فعلاً، مش ترتيب المرحلة (' + atScenes.label + ')');
 
   /* اللي وقف مابيوصلش ١٠٠٪ ومابيتقالش عليه شريط شغال */
