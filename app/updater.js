@@ -182,8 +182,12 @@ function checkExtracted(dir) {
   let entries = [];
   try { entries = fs.readdirSync(dir); } catch (e) { return { ok: false, why: 'الفولدر مش مقروء: ' + (e && e.message) }; }
   if (!entries.length) return { ok: false, why: 'الفولدر فاضي بعد الفك' };
-  const hasPkg = fs.existsSync(path.join(dir, 'app', 'package.json'));
-  if (!hasPkg) return { ok: false, why: 'مفيش app/package.json جوه الفولدر بعد الفك (' + entries.length + ' عنصر)' };
+  /* نفس قاعدة findAppDir بالظبط: الفك مقبول لو فيه app/package.json أو
+     package.json في الجذر. قاعدة أضيق من اللي البرنامج بيشتغل بيها كانت هترفض
+     فكّ سليم وتوقف تحديث شغال. */
+  if (!findAppDir(dir)) {
+    return { ok: false, why: 'مفيش app/package.json ولا package.json جوه الفولدر بعد الفك (' + entries.length + ' عنصر)' };
+  }
   return { ok: true };
 }
 

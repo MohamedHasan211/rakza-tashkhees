@@ -30,6 +30,14 @@ function ok(c, m) { if (c) n++; else { fail++; console.log('FAIL: ' + m); } }
   const r3 = U.checkExtracted(full);
   ok(r3.ok === true, 'فولدر كامل اترفض: ' + JSON.stringify(r3));
 
+  /* نفس قاعدة findAppDir: package.json في الجذر مقبول كمان — قاعدة أضيق من
+     اللي البرنامج بيشتغل بيها كانت هترفض فك سليم. */
+  const flat = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-x-'));
+  fs.writeFileSync(path.join(flat, 'package.json'), '{"name":"rakza"}');
+  const r4 = U.checkExtracted(flat);
+  ok(r4.ok === true, 'فولدر package.json في جذره اترفض: ' + JSON.stringify(r4));
+  ok(U.findAppDir(flat) === flat, 'findAppDir وcheckExtracted مش على نفس القاعدة');
+
   /* الفك الحقيقي على زيبر حقيقي: نجاح لازم يرجّع how، وفشل لازم يرجّع سبب مسمّى */
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-z-'));
   fs.mkdirSync(path.join(src, 'app'));
