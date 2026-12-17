@@ -396,6 +396,9 @@
     }
     if (w.wanted === false) off.push('مرصد مقفول بإيدك من الأيقونة');
     off.push(last ? ('آخر سطر في سجل العامل: ' + last) : 'سجل العامل فاضي — مابدأش ولا مرة');
+    /* السبب اللي العامل وقع بيه: «وقعت» لوحدها طريق مسدود */
+    if (w.lastCrash) off.push('السبب: ' + String(w.lastCrash).slice(0, 120));
+    else if (w.lastError) off.push('السبب: ' + String(w.lastError).slice(0, 120));
     if (w.staleLockPid) off.push('فيه قفل قديم لعملية ميتة وهيتشال في أول تشغيل');
     off.push('شغّله من كارت مرصد تحت');
     p.textContent = off.join(' · ');

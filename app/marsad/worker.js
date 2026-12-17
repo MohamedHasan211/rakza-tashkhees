@@ -8,6 +8,30 @@
 const fsB = require('fs');
 const pathB = require('path');
 const ARG_B = process.argv[2] || '';
+
+/* ---------- الماسورة المقفولة مش سبب لموت العامل ----------
+   على ويندوز العامل بيتشغّل من WMI/PowerShell، وstdout بتاعه ممكن يكون ماسورة
+   قفلها اللي شغّله (أو مقبض مش صالح). الكتابة على ماسورة مقفولة مابتطلعش
+   استثناء متزامن: بتطلع حدث 'error' على الـstream، وNode بيرميه
+   uncaughtException ويقتل العملية. ده بالظبط اللي في سجل محمد: EPIPE عند
+   worker.js:64 قبل أول سطر شغل، ثمان مرات في يومين، والمشرف استسلم بعد تلات
+   محاولات — والمصادر والطابور قعدوا ساكتين لأن العامل ماعاش لحد ما يكتب حاجة.
+   الحل: نسمع الحدث ونبلعه، والكتابة تبقى محروسة، والسجل على الملف هو الأصل. */
+function isStreamError(e) {
+  const code = String((e && (e.code || e.cause_code)) || '');
+  return code === 'EPIPE' || code === 'EBADF' || code === 'ERR_STREAM_DESTROYED' ||
+    code === 'ERR_STREAM_WRITE_AFTER_END' || /broken pipe/i.test(String((e && e.message) || ''));
+}
+function ignoreStreamErrors(stream) {
+  if (!stream || typeof stream.on !== 'function') return;
+  try { stream.on('error', function () {}); } catch (e) {}
+}
+ignoreStreamErrors(process.stdout);
+ignoreStreamErrors(process.stderr);
+function writeSafe(stream, text) {
+  if (!stream || stream.destroyed || stream.writableEnded) return false;
+  try { stream.write(text); return true; } catch (e) { return false; }
+}
 function bootLog(obj) {
   try {
     const dir = (ARG_B && /\.json$/.test(ARG_B)) ? pathB.dirname(ARG_B) : (ARG_B || process.cwd());
@@ -16,6 +40,8 @@ function bootLog(obj) {
   } catch (e) {}
 }
 process.on('uncaughtException', function (e) {
+  /* فشل كتابة على ماسورة/مقبض مش سبب لموت العملية: بيتسجل وبس، والشغل يكمل. */
+  if (isStreamError(e)) { bootLog({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
   bootLog({ event: 'worker-boot-crash', kind: 'uncaughtException', error: String((e && e.message) || e).slice(0, 300), stack: String((e && e.stack) || '').slice(0, 1200) });
   process.exit(1);
 });
@@ -61,7 +87,9 @@ let lockHeld = false;
 const LOG_FILE = path.join(ROOT, 'worker.log');
 function log(obj) {
   const line = JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid }, obj)) + '\n';
-  try { process.stdout.write(line); } catch (e) {}
+  /* stdout ممكن يكون ماسورة مقفولة (شوف أول الملف). الكتابة محروسة، واللي
+     بيفشل فيها مابيوقفش السجل على الملف ولا الشغل. */
+  writeSafe(process.stdout, line);
   try {
     try {
       if (fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
@@ -109,8 +137,14 @@ function crashLog(kind, e) {
     });
   } catch (e2) {}
 }
-process.on('uncaughtException', function (e) { crashLog('uncaughtException', e); dropLock(); process.exit(1); });
-process.on('unhandledRejection', function (e) { crashLog('unhandledRejection', e); dropLock(); process.exit(1); });
+process.on('uncaughtException', function (e) {
+  if (isStreamError(e)) { log({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
+  crashLog('uncaughtException', e); dropLock(); process.exit(1);
+});
+process.on('unhandledRejection', function (e) {
+  if (isStreamError(e)) { log({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
+  crashLog('unhandledRejection', e); dropLock(); process.exit(1);
+});
 
 const lockTry = workerLock.take(ROOT, { role: ARG });
 if (!lockTry.ok) {

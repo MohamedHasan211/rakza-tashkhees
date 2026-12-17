@@ -244,13 +244,35 @@ function createSupervisor(opts) {
      لما العامل يموت بعد «بدأ» ويفضل الحارس يعيد تشغيله كل ١٠ ثواني، السجل كان
      بيتملى بدايات وخلاص. السطر ده بيقول: المحاولة رقم كام، وآخر حاجة العامل
      قالها، وهل «بدأ ومقالش نتيجة» (وده بالظبط اللي محمد شافه). */
+  /* آخر سطر كتبه العامل. الغرض: إعادة التشغيل نفسها متغطيش سبب الموت.
+     بنقرا الملفين: سجل مجلد البيانات (كل حاجة بعد التحميل) وسجل مجلد الدور
+     (انفجارات التحميل، اللي بتتكتب جنب role.json لأن العامل لسه مايعرفش مجلد
+     البيانات). من غير التاني، «وقع قبل ما يبدأ» بيبان كإنه مافيش سبب. */
+  function workerLogFiles() {
+    return [path.join(dataRoot, 'worker.log'), path.join(userDir, 'marsad', 'worker.log')];
+  }
   function lastWorkerLine() {
-    try {
-      const p = path.join(dataRoot, 'worker.log');
-      const lines = fs.readFileSync(p, 'utf8').trim().split('\n');
-      const o = JSON.parse(lines[lines.length - 1] || '{}');
-      return { event: String(o.event || ''), pid: o.pid || 0, ts: o.ts || '' };
-    } catch (e) { return null; }
+    let best = null;
+    workerLogFiles().forEach(function (p) {
+      try {
+        const lines = fs.readFileSync(p, 'utf8').trim().split('\n');
+        const o = JSON.parse(lines[lines.length - 1] || '{}');
+        const ts = new Date(o.ts || 0).getTime();
+        if (!o.event) return;
+        if (!best || ts >= best.ts) best = { event: String(o.event || ''), pid: o.pid || 0, ts: o.ts || '', tsMs: ts, error: String(o.error || ''), file: p };
+      } catch (e) { /* الملف مش موجود أو مقطوع: بيتعدى */ }
+    });
+    return best;
+  }
+  /* سبب الموت بكلام: من آخر سطر، لو السطر نفسه سبب. اللي مش سبب (زي
+     worker-started) بيرجع فاضي — مفيش اختراع. */
+  function deathReason() {
+    const last = lastWorkerLine();
+    if (!last) return '';
+    if (last.event === 'worker-boot-crash') return 'العامل وقع قبل ما يبدأ: ' + String(last.error || '').slice(0, 140);
+    if (last.event === 'worker-crash') return 'العامل وقع وهو شغال: ' + String(last.error || '').slice(0, 140);
+    if (last.event === 'stream-write-failed') return 'الكتابة على مخرج العملية فشلت: ' + String(last.error || '').slice(0, 140);
+    return '';
   }
   function noteRespawn(n, why) {
     const last = lastWorkerLine();
@@ -278,14 +300,22 @@ function createSupervisor(opts) {
         if (restarts > 0 && Date.now() - lastRestartAt > 600000) restarts = 0;
         if (restarts >= 3) {
           state = 'failed';
-          lastError = 'العامل وقف ٣ مرات في ١٠ دقايق — وقفت المحاولة';
+          /* السبب الحقيقي بيتقال، مش «٣ مرات» وبس: آخر سطر في سجل العامل هو
+             اللي بيقول ليه وقع. من غيره، «وقعت» في التربيز طريق مسدود. */
+          const why = deathReason();
+          lastError = 'العامل وقف ٣ مرات في ١٠ دقايق — وقفت المحاولة' + (why ? ' · ' + why : '');
+          record('failed', lastError);
           log('marsad: ' + lastError);
           return;
         }
         restarts++;
         lastRestartAt = Date.now();
         state = 'restarting';
-        log('marsad: worker is gone, restart ' + restarts + ' of 3');
+        /* السبب بيتسجل من أول إعادة تشغيل، مش عند الاستسلام بس */
+        const rWhy = deathReason();
+        if (rWhy) lastError = rWhy;
+        record('restart', rWhy || 'العامل مش موجود');
+        log('marsad: worker is gone, restart ' + restarts + ' of 3' + (rWhy ? ' · ' + rWhy : ''));
         noteRespawn(restarts, 'watchdog');
         setTimeout(function () { if (!stopping) { state = 'stopped'; start(); } }, 3000);
       } catch (e) {}

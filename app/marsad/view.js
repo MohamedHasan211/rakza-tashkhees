@@ -34,6 +34,13 @@ const LOG_SCAN_LINES = 4000;
 
 /* آخر سطور سجل العامل، الأحدث الأول. الملف بيتقرا من آخره: العامل بيكتب فيه
    من غير سقف، وقراءة الملف كله كل ما الشاشة تتحدّث مش مناسبة. */
+/* سجل التحميل بيتكتب جنب role.json (مجلد الدور)، مش في مجلد البيانات: العامل
+   بيكتبه قبل ما يعرف مجلد البيانات أصلاً. الاتنين بيتقروا، والأحدث هو اللي بيتقال —
+   من غير كده «وقع قبل ما يبدأ» بيبان كإنه مفيش سبب. */
+function bootLogPath(root) {
+  return path.resolve(String(root || ''), '..', '..', 'marsad', 'worker.log');
+}
+
 function logLines(root) {
   const file = path.join(String(root || ''), 'worker.log');
   let buf = '';
@@ -59,8 +66,13 @@ function logLines(root) {
 }
 
 function lastLogLine(root) {
-  const ls = logLines(root);
-  return ls.length ? ls[0] : null;
+  const a = logLines(root);
+  const b = logLines(path.resolve(String(root || ''), '..', '..', 'marsad'));
+  const newest = function (x, y) {
+    if (!x) return y; if (!y) return x;
+    return new Date(y.ts || 0).getTime() >= new Date(x.ts || 0).getTime() ? y : x;
+  };
+  return newest(a.length ? a[0] : null, b.length ? b[0] : null);
 }
 
 /* سبب المحاولة من السجل: بنبص على سطور المحاولة اللي العامل بيكتبها بنفسه
@@ -140,7 +152,10 @@ function workerState(root, status) {
     lastEvent: last ? String(last.event || '') : '',
     lastTs: last ? String(last.ts || '') : '',
     lastPid: last ? Number(last.pid || 0) : 0,
-    logPath: path.join(String(root || ''), 'worker.log')
+    /* السبب اللي العامل مات بيه (لو آخر سطر سبب). الشاشة بتقوله بدل «وقع» وبس. */
+    lastCrash: (last && /crash|stream-write-failed/.test(String(last.event || ''))) ? String(last.error || '') : '',
+    logPath: path.join(String(root || ''), 'worker.log'),
+    bootLogPath: bootLogPath(root)
   };
 }
 
