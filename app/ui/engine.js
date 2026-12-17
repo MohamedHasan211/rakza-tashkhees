@@ -857,6 +857,11 @@ window.RakzaEngine = (function () {
      اللي مايعدّيش الشرط بيتكتب «من غير مصدر» ومابيتحسبش — مرجع غلط أخطر من مفيش مرجع. */
   function attachMarsad(analysis, entries) {
     if (!analysis) return analysis;
+    entries = entries || [];
+    if (!analysis.marsad) analysis.marsad = { available: entries.length, used: 0, statements: 0, unsourced: [], missing: null };
+    /* مفيش مادة خالص: بنكتب available: 0 وبنسيب الإشارات زي ما هي (من غير sources)
+       — «اتسأل ومالقاش» ≠ «مااتسألش»، ومفيش مصدر بيتعلّق من غير مادة. */
+    if (!entries.length) return analysis;
     var C = (typeof window !== 'undefined' && window.RakzaClaim) ? window.RakzaClaim : null;
     if (!C) {
       /* لو الملف مش متحمّل: مفيش مصادر خالص، ومفيش تخمين بالكلمات */
@@ -932,7 +937,9 @@ window.RakzaEngine = (function () {
       flags: flags, dimensions: dims, emptyQuestions: empty
     };
     /* مادة مرصد بتتعلق بالجمل اللي بتقولها. من غيرها التحليل شغال زي الأول — الربط مش شرط للتحليل. */
-    if (marsadEvidence && marsadEvidence.length) attachMarsad(out, marsadEvidence);
+    /* غياب مرصد بيتكتب available: 0 — قبل كده الحقل كان بيختفي، فمش ممكن تفرّق
+       بين «اتسأل ومالقاش» و«مااتسألش». */
+    attachMarsad(out, marsadEvidence || []);
     return out;
   }
 

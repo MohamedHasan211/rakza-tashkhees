@@ -1750,6 +1750,8 @@
     }
     var marsadItems = window.__marsadEvidence || [];
     var a = Engine.analyzeClient(rec, template(), marsadItems);
+    /* آخر تحليل بالمعاه: التقرير الداخلي بيقراه عشان يربط كل حكم بمصاديره (أو يقول إنه من غير مصدر) */
+    window.__lastAnalysis = a;
     /* الأحكام بتيجي من مكتبة القواعد (RakzaRules.analyze) مش من analyzeClient.
        مفيش حكم = مفيش تحليل: الشاشة بتقول الناقص بدل ما ترسم نتيجة فاضية. */
     var Rg = analysisOf(rec);

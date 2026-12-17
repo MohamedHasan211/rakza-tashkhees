@@ -276,7 +276,10 @@ window.RakzaTraining = (function () {
       };
     }
 
-    var capRec = opts.capability || ctx.capability || null;
+    /* المحوّل: لو مفيش سجل قياس مكتوب بإيد، بنبنيه من التشخيص (أحكام + اختبار + مرصد).
+       السجل المحسوب معلَّم `computedFrom: 'diagnosis'` عشان يبان إنه محسوب مش مكتوب. */
+    var capRec = opts.capability || ctx.capability
+      || ((CAP && CAP.fromDiagnosis) ? CAP.fromDiagnosis((R && R.verdicts) || [], opts.testPct || null, (R && R.marsad) || null) : null);
     var cap = null;
     var capWhy = null;
     if (!CAP) capWhy = 'no_core';
@@ -382,6 +385,16 @@ window.RakzaTraining = (function () {
           var row = cap.rows.filter(function (x) { return x.id === id; })[0];
           return row ? row.name : id;
         }).join('، ') + ' — محتاجة قياس عشان تدخل الخطة.');
+      }
+      /* المصدر بيتقال صريح: السجل محسوب من التشخيص ولا مكتوب بإيد، وأنهي سطور من غير دليل */
+      if (capRec && capRec.computedFrom === 'diagnosis') {
+        coreNotes.push('سجل القياس محسوب من التشخيص (أحكام + اختبار + مرصد)، مش مكتوب بإيد.');
+        var noEv = (cap.rows || []).filter(function (r) { return r.noAngoff; }).map(function (r) { return r.name; });
+        if (noEv.length) {
+          coreNotes.push('قدرات من غير بند مرصد مستقل على مؤشراتها (مفيش سقف، فمش محسوبة): ' + noEv.join('، ') +
+            ' — محتاجة مصدر مستقل مربوط بالمؤشر عشان تتحسب.');
+        }
+        if (capRec.marsad && capRec.marsad.available === 0) coreNotes.push('مرصد: اتسأل ومالقاش مادة (available ٠) — مش إنه مااتسألش.');
       }
     } else {
       coreNotes.push('الخطة مش محسوبة: ' + (CAP ? CAP.why(capWhy) : 'النواة الحسابية مش محمّلة.'));

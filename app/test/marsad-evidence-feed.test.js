@@ -128,7 +128,9 @@ const entries = [
 const plain = E.analyzeClient(rec, tpl);
 const withEv = E.analyzeClient(rec, tpl, entries);
 ok(plain.flags.length > 0, 'مفيش إشارات في التحليل الأساسي');
-ok(plain.marsad === undefined, 'التحليل من غير مادة بيقول إن فيه مادة');
+/* غياب المادة بقى مكتوب available: 0 مش الحقل يختفي (١٧ ديسمبر) —
+   عشان يتفرّق بين «اتسأل ومالقاش» و«مااتسألش». */
+ok(plain.marsad && plain.marsad.available === 0, 'التحليل من غير مادة مابيقولش available ٠: ' + JSON.stringify(plain.marsad));
 ok(plain.flags.every(function (f) { return f.sources === undefined; }), 'إشارة من غير مادة طلع لها مصدر');
 ok(withEv.marsad && withEv.marsad.available === 2, 'ملخص مرصد مش موجود في التحليل');
 const sourced = withEv.flags.filter(function (f) { return f.sources && f.sources.length; });

@@ -75,6 +75,7 @@
       var best = null;
       var seen = {};
       list.forEach(function (e) {
+        if (e && (e.rejected === true || e.state === 'rejected')) return;   /* المرفوض عمره ما بيدخل */
         var key = norm(e.text || '');
         var j = judge(claim, e.text || '');
         if (!j.ok) return;
