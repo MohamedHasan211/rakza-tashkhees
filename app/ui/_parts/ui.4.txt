@@ -331,7 +331,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], worker: null, sourcesHeader: '', sourcesSummary: null, channels: null, catalogues: null, evidence: null, gate: 'open', discovery: null, browser: null, loaded: false };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], worker: null, sourcesHeader: '', sourcesSummary: null, progress: '', order: [], channels: null, catalogues: null, evidence: null, gate: 'open', discovery: null, browser: null, loaded: false };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -460,7 +460,7 @@
     if (marsadView.loaded && !force) return Promise.resolve();
     if (api.marsad.modState) marsadModFetch();
     var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
-    var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; marsadView.worker = r.worker || marsadView.worker; marsadView.sourcesHeader = r.header || ''; marsadView.sourcesSummary = r.summary || null; } }, function () {});
+    var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; marsadView.worker = r.worker || marsadView.worker; marsadView.sourcesHeader = r.header || ''; marsadView.sourcesSummary = r.summary || null; marsadView.progress = r.progress || ''; marsadView.order = r.order || []; } }, function () {});
     var q = api.marsad.queue().then(function (r) { if (r && r.ok) { marsadView.jobs = r.jobs || []; marsadView.worker = r.worker || marsadView.worker; } }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
     if (api.marsad.fetch) api.marsad.fetch().then(function (r) { if (r && r.ok) marsadView.fetch = r.fetch; }, function () {});
@@ -859,6 +859,8 @@
     var scard = el('div', { class: 'card' }, [el('h2', { text: 'المصادر' })]);
     /* حالة العامل فوق المصادر: «لسه ما اتحاولتش» ومعاه عامل واقف مش نفس الحكاية */
     scard.appendChild(marsadWorkerLine());
+    /* «دلوقتي»: الخطوة الحقيقية اللي العامل عليها، من progress.json — مفيش مؤشر بيلف */
+    if (marsadView.progress) scard.appendChild(el('p', { class: 'hint', text: String(marsadView.progress) }));
     var srcs = marsadView.sources;
     if (!srcs) {
       scard.appendChild(el('p', { class: 'hint', text: 'حالة المصادر مش متاحة دلوقتي.' }));
@@ -876,6 +878,16 @@
          (٣) آخر محاولة: نجحت ولا فشلت وإمتى وليه. */
       var fetchOn = marsadView.fetch !== false;
       scard.appendChild(el('p', { class: 'hint', text: String(marsadView.sourcesHeader || ('السحب من النت: ' + (fetchOn ? 'شغال' : 'مقفول من الإعدادات') + ' · ' + ar(srcs.length) + ' مصدر في القايمة')) }));
+      /* اللي بعد كده في الدورة: الترتيب الفعلي من الـcursor، مش رقم مخترع */
+      var ordList = (marsadView.order || []).slice(0, 6);
+      if (ordList.length) {
+        var ordTxt = ordList.map(function (o) {
+          var host = '';
+          try { host = new URL(o.url).hostname.replace(/^www\./, ''); } catch (e) { host = String(o.url).slice(0, 30); }
+          return '#' + ar(o.pos) + ' ' + host;
+        }).join(' · ');
+        scard.appendChild(el('p', { class: 'ms-meta', text: 'الدور الجاي: ' + ordTxt }));
+      }
       var runningSrcs = (marsadView.jobs || []).filter(function (j) { return j.state === 'running'; }).map(function (j) { return String(j.source || ''); });
       srcs.slice().reverse().forEach(function (x) {
         /* الحقيقة الواحدة: آخر محاولة. مش الحالة العامة (state) — مصدر شغال فشلت
@@ -937,6 +949,29 @@
           if (rep.op) det.push('العملية: ' + String(rep.op));
           box.appendChild(el('div', { class: 'ms-meta', text: det.join(' · ') }));
         }
+
+        /* دوره في الدورة الجاية، ووصل إيه للتشخيص */
+        var posBits = [];
+        if (x.queuePos) posBits.push('دور #' + ar(x.queuePos) + ' في الدورة الجاية');
+        posBits.push('وصل للتشخيص: ' + ar(x.landed || 0) + ((x.landed || 0) ? ' شغلانة' : ' — المصدر ده مابيوصلش حاجة دلوقتي'));
+        box.appendChild(el('div', { class: 'ms-meta', text: posBits.join(' · ') }));
+        if (x.priorityAt) box.appendChild(el('div', { class: 'ms-meta', text: 'مقدَّم بإيدك' }));
+        /* التحكم: قدّمه، وشيله/رجّعه — والاتنين عكسيين */
+        var acts = el('div', { class: 'chips', style: 'margin-top:6px' });
+        if (x.dropped) {
+          box.appendChild(el('div', { class: 'ms-meta', text: 'مشغول من الشاشة — الدورة بتتخطاه' }));
+          acts.appendChild(el('button', { class: 'btn btn-sm', type: 'button', onclick: function () {
+            api.marsad.sourceDrop(x.url, false).then(function (r) { toast(r && r.ok ? 'رجع للقايمة' : ((r && r.why) || 'مش قادر')); marsadRefresh(true); }, function () { toast('مش قادر'); });
+          } }, [document.createTextNode('رجّعه')]));
+        } else {
+          acts.appendChild(el('button', { class: 'btn btn-sm', type: 'button', onclick: function () {
+            api.marsad.sourcePrioritize(x.url).then(function (r) { toast(r && r.ok ? 'بقى أول الدورة الجاية' : ((r && r.why) || 'مش قادر')); marsadRefresh(true); }, function () { toast('مش قادر'); });
+          } }, [document.createTextNode('عاجل')]));
+          acts.appendChild(el('button', { class: 'btn btn-sm', type: 'button', onclick: function () {
+            api.marsad.sourceDrop(x.url, true).then(function (r) { toast(r && r.ok ? 'اتشال من القايمة' : ((r && r.why) || 'مش قادر')); marsadRefresh(true); }, function () { toast('مش قادر'); });
+          } }, [document.createTextNode('شيله')]));
+        }
+        box.appendChild(acts);
 
         var parts = [];
         if (x.collected) parts.push('ملفات محفوظة: ' + ar(x.collected));

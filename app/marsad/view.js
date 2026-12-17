@@ -245,6 +245,41 @@ function sourcesHeader(opts) {
   return bits.join(' · ');
 }
 
+/* سطر «دلوقتي»: من progress.json اللي العامل بيكتبه وقت كل خطوة. لو العامل
+   واقف بيقول كده؛ ولو مستني بيقول مستني إيه؛ ولو بيشتغل بيقول الخطوة والمصدر
+   وعمرها. مفيش نسبة مئوية هنا لأنها مش من خطوات حقيقية. */
+/* العمر بالكلام: «من ٤ ثواني» مش «من 4213 مللي». الدالة دي كانت في سطر الدورة اللي
+   مابقاش في الشجرة، وسطر «دلوقتي» بيستعملها. */
+function agoText(ms) {
+  if (ms === null || ms === undefined) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 90) return arNum(s) + ' ثانية';
+  const m = Math.round(s / 60);
+  if (m < 90) return arNum(m) + ' دقيقة';
+  const h = Math.round(m / 60);
+  if (h < 48) return arNum(h) + ' ساعة';
+  return arNum(Math.round(h / 24)) + ' يوم';
+}
+
+const PHASE_AR = { robots: 'بيتحقق من robots.txt', fetch: 'بيقرا الصفحة', parse: 'بيقرأ اللي رجع', idle: 'خلص دورة' };
+function progressLine(root, worker, nowMs) {
+  const t = Number(nowMs) || Date.now();
+  if (!worker || !worker.alive) return 'مفيش خطوة شغالة — العامل واقف، فمفيش حاجة بتتقدم';
+  let p = null;
+  try { p = JSON.parse(fs.readFileSync(path.join(String(root || ''), 'progress.json'), 'utf8')); } catch (e) { p = null; }
+  if (!p || !p.phase) return 'العامل شغال ومفيش خطوة مسجلة لسه';
+  if (p.phase === 'idle') {
+    const next = p.nextCycleAt ? new Date(p.nextCycleAt).getTime() : null;
+    if (next && next > t) return 'مستني دورة الجمع الجاية بعد ' + agoText(next - t) + ' — مش واقف، بيستنى دوره';
+    return 'خلص دورة وبيرتاح لحد الدورة الجاية';
+  }
+  const age = p.at ? Math.max(0, t - new Date(p.at).getTime()) : null;
+  const bits = ['دلوقتي: ' + (PHASE_AR[p.phase] || p.phase)];
+  if (p.url) { try { bits.push(new URL(p.url).hostname.replace(/^www\./, '')); } catch (e) { bits.push(String(p.url).slice(0, 40)); } }
+  if (age !== null) bits.push('من ' + agoText(age));
+  return bits.join(' · ');
+}
+
 /* المصادر: نفس الشكل القديم (sources/requests) + worker + report على كل صف. */
 function sourcesView(opts) {
   const o = opts || {};
@@ -255,10 +290,21 @@ function sourcesView(opts) {
   const src = o.sources || createSources({ root: root });
   const d = src.list();
   const running = (o.jobs || []).filter(function (j) { return j.state === 'running'; }).map(function (j) { return String(j.source || ''); });
-  const sources = (d.sources || []).map(function (rec) {
+  /* ترتيب الدورة الفعلي: من الـcursor ولفّة على القايمة. ده اللي بيخلي «اللي
+     بعد كده» و«عاجل» ليهم معنى — الترتيب هو ترتيب المصفوفة، مش رقم مخترع. */
+  const all = d.sources || [];
+  const cur = Number(d.cursor) || 0;
+  const order = all.slice(cur).concat(all.slice(0, cur)).filter(function (x) { return x.dropped !== true; });
+  const posOf = {};
+  order.forEach(function (x, i) { posOf[x.url] = i + 1; });
+  const jobs = o.jobs || [];
+  const sources = all.map(function (rec) {
     return Object.assign({}, rec, {
       report: sourceReport(root, rec, nowMs),
-      live: running.indexOf(String(rec.url)) >= 0
+      live: running.indexOf(String(rec.url)) >= 0,
+      queuePos: posOf[rec.url] || null,
+      /* «وصل للتشخيص»: كام شغلانة اتولدت من المصدر ده. صفر = بيقرا ومابيوصلش حاجة. */
+      landed: jobs.filter(function (j) { return j && j.collectedFrom === rec.url; }).length
     });
   });
   const summary = { total: sources.length, ok: 0, fail: 0, unknown: 0, skipped: 0, never: 0 };
@@ -274,7 +320,9 @@ function sourcesView(opts) {
   /* التقسيم لازم يطلع مساوي للعدد — ده اللي بيمنع عدّاد مستحيل على الشاشة */
   summary.partitioned = (summary.ok + summary.fail + summary.unknown + summary.skipped + summary.never) === summary.total;
   const header = sourcesHeader({ summary: summary, fetchOn: o.fetchOn });
-  return { ok: true, worker: worker, sources: sources, requests: d.requests || [], summary: summary, header: header };
+  return { ok: true, worker: worker, sources: sources, requests: d.requests || [], summary: summary, header: header,
+    progress: progressLine(root, worker, nowMs),
+    order: order.slice(0, 20).map(function (x) { return { url: x.url, pos: posOf[x.url] }; }) };
 }
 
 function shortSource(src) {
@@ -370,5 +418,6 @@ module.exports = {
   sourceReport: sourceReport,
   jobReport: jobReport,
   sourcesView: sourcesView,
+  progressLine: progressLine,
   queueView: queueView
 };

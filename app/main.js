@@ -2247,6 +2247,29 @@ if (!gotLock) {
   const modOff = { ok: false, why: 'خط التعديل مش متاح في النسخة دي' };
 
   /* المصادر: قراءة بس لمحمد — مفيش إدخال ولا زرار */
+  /* «عاجل»: المصدر بيتحط في أول الدورة الجاية. الترتيب هو ترتيب المصفوفة
+     زي الطابور بالظبط، فاللي محمد قدّمه بيتقرا أول واحد. */
+  ipcMain.handle('marsad:source-prioritize', function (evt, url) {
+    try {
+      const { createSources } = require('./marsad/sources');
+      const rec = createSources({ root: MARSAD_DATA_ROOT }).prioritize(String(url || ''));
+      if (!rec) return { ok: false, why: 'المصدر مش في القايمة' };
+      log('marsad: source prioritized ' + rec.url);
+      return { ok: true, source: { url: rec.url, priorityAt: rec.priorityAt } };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
+  /* شيل مصدر (عكسي): السجل بيفضل وبيتوسم، والدورة بتتخطاه بسطر مكتوب. */
+  ipcMain.handle('marsad:source-drop', function (evt, url, on) {
+    try {
+      const { createSources } = require('./marsad/sources');
+      const rec = createSources({ root: MARSAD_DATA_ROOT }).drop(String(url || ''), on !== false);
+      if (!rec) return { ok: false, why: 'المصدر مش في القايمة' };
+      log('marsad: source ' + (rec.dropped ? 'dropped' : 'restored') + ' ' + rec.url);
+      return { ok: true, source: { url: rec.url, dropped: rec.dropped === true } };
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
+
   ipcMain.handle('marsad:sources', function () {
     try {
       const view = require('./marsad/view');

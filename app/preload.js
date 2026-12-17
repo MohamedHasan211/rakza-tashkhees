@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld('rakza', {
     timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId),
     axes: (jobId) => ipcRenderer.invoke('marsad:axes', jobId),
     sources: () => ipcRenderer.invoke('marsad:sources'),
+    sourcePrioritize: (u) => ipcRenderer.invoke('marsad:source-prioritize', u),
+    sourceDrop: (u, on) => ipcRenderer.invoke('marsad:source-drop', u, on),
     modState: () => ipcRenderer.invoke('marsad:mod-state'),
     modList: () => ipcRenderer.invoke('marsad:mod-list'),
     modEnable: (on) => ipcRenderer.invoke('marsad:mod-enable', on),

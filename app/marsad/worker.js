@@ -762,6 +762,15 @@ const COLLECT_EVERY_MS = parseInt(process.env.MARSAD_COLLECT_EVERY_MS || String(
 /* السحب الذاتي من النت: لو الإعداد قافله، مفيش خلاصات ولا دورات جمع ولا إعادة بذر.
    الشغلانة اللي محمد بيضيفها بنفسه (فيديو/قناة/كتاب) لسه بتشتغل — دي طلبه هو، مش سحب ذاتي. */
 const FETCH_ON = process.env.MARSAD_FETCH !== '0';
+
+/* خطوة حقيقية بتتكتب وقت حصولها. الشاشة بتقرا الملف ده وبتقول اسم الخطوة
+   والمصدر ووقت بدايتها — مفيش مؤشر بيلف ولا نسبة من الساعة. */
+const PROGRESS_FILE = path.join(ROOT, 'progress.json');
+function writeProgress(p) {
+  try {
+    atomic.writeJson(PROGRESS_FILE, Object.assign({ at: new Date().toISOString(), pid: process.pid }, p || {}));
+  } catch (e) { /* كتابة الخطوة ممنوع توقف الدورة */ }
+}
 let lastCollectAt = 0;
 async function collectOnce(force) {
   if (!FETCH_ON) { log({ event: 'collect-off', why: 'السحب من النت مقفول من الإعدادات' }); return null; }
@@ -770,7 +779,7 @@ async function collectOnce(force) {
   lastCollectAt = now;
   try {
     const { createSources } = require('./sources');
-    const src = createSources({ root: ROOT, log: log });
+    const src = createSources({ root: ROOT, log: log, progress: writeProgress });
     src.seedIfEmpty();
     const sum = await src.cycle({});
     log({ event: 'collect-done', sources: sum.sources || 0, looked: sum.looked || 0, items: sum.items || 0, failed: sum.failed || 0, refused: (sum.refused || []).length, skipped: (sum.skipped || []).length });
@@ -785,6 +794,8 @@ async function collectOnce(force) {
       const j = store.addJob({ kind: 'local-video', source: c.file, collectedFrom: c.url, sourceUrl: c.url });
       log({ event: 'collected-enqueued', job: j.id, file: c.file, bytes: c.bytes });
     });
+    /* مستني إمتى: ده رقم محسوب من الفاصل مش من الساعة */
+    writeProgress({ phase: 'idle', nextCycleAt: new Date(lastCollectAt + COLLECT_EVERY_MS).toISOString() });
     return sum;
   } catch (e) {
     log({ event: 'collect-failed', error: String(e && e.message || e).slice(0, 200) });

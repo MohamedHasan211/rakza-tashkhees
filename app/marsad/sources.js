@@ -30,6 +30,9 @@ function createSources(opts) {
   const get = opts.get || httpMod.get;
   const log = opts.log || function () {};
   const now = opts.now || nowIso;
+  /* خطوة حقيقية بتتقال وقت حصولها: العامل بيكتبها في progress.json، والشاشة
+     بتقراها. مفيش مؤشر بيلف ولا نسبة مخترعة — اسم الخطوة والمصدر ووقت بدايتها. */
+  const step = typeof opts.progress === 'function' ? opts.progress : function () {};
 
   /* آخر محاولة = الحقيقة اللي الشاشة بتعرضها. الحالة (state) بتقول صحة المصدر
      بشكل عام، وممكن تفضل 'ok' بعد محاولة فاشلة واحدة عشان مصدر شغال مايتقلبش
@@ -105,6 +108,34 @@ function createSources(opts) {
     if (MEDIA_EXT.test(url)) return 'media';
     if (/\.(xml|rss|atom)(\?|$)/i.test(url) || /\/feeds?\//i.test(url)) return 'feed';
     return 'page';
+  }
+
+  /* «عاجل»: المصدر بيتحط في المكان اللي الدورة الجاية هتبدأ منه (الـcursor)،
+     فبيتقرا أول واحد. الترتيب هو ترتيب المصفوفة — نفس قاعدة الطابور. */
+  function prioritize(url) {
+    const u = String(url || '');
+    return atomic.updateJson(file, { sources: [], requests: [], cursor: 0 }, function (doc) {
+      const list = doc.sources || [];
+      const i = list.findIndex(function (s) { return s.url === u; });
+      if (i < 0) return null;
+      const rec = list.splice(i, 1)[0];
+      rec.priorityAt = now();
+      const at = Math.min(Number(doc.cursor) || 0, list.length);
+      list.splice(at, 0, rec);
+      doc.sources = list;
+      return rec;
+    });
+  }
+  /* شيل مصدر (عكسي): السجل بيفضل، بيتوسم dropped، والدورة بتتخطاه بسطر مكتوب. */
+  function drop(url, on) {
+    const u = String(url || '');
+    return atomic.updateJson(file, { sources: [], requests: [], cursor: 0 }, function (doc) {
+      const rec = (doc.sources || []).filter(function (s) { return s.url === u; })[0];
+      if (!rec) return null;
+      rec.dropped = on !== false;
+      rec.droppedAt = rec.dropped ? now() : null;
+      return rec;
+    });
   }
 
   function noteRequest(url, why, kind) {
@@ -266,6 +297,13 @@ function createSources(opts) {
       updates[src.url] = Object.assign({}, updates[src.url], { lastLookedAt: seenAt });
       /* وقفة متعمَّدة (المصدر رافضنا) أو تأجيل بعد عطل مؤقت — الاتنين بيتكتبوا
          بوقتهم وسببهم، والفرق بينهم واضح في السطر. */
+      if (src.dropped === true) {
+        const skipWhy = 'مشغول من الشاشة بإيدك — مش بيتقرا';
+        updates[src.url] = Object.assign({}, updates[src.url], { lastSkip: { at: seenAt, why: skipWhy, kind: 'dropped' } });
+        summary.skipped.push({ url: src.url, why: skipWhy });
+        skips.push({ url: src.url, why: skipWhy });
+        continue;
+      }
       const parked = src.state === 'refused' && src.park === true && (src.tries || 0) > 3;
       const retryAt = src.nextTryAt ? new Date(src.nextTryAt).getTime() : 0;
       if (parked || (retryAt && retryAt > Date.now())) {
@@ -278,6 +316,7 @@ function createSources(opts) {
         continue;
       }
       attempted[src.url] = true;
+      step({ phase: 'robots', url: src.url, at: now(), startedAt: seenAt });
       const robots = await robotsFor(src.url);
       let pathname = '/';
       try { pathname = new URL(src.url).pathname; } catch (e) {}
@@ -293,6 +332,7 @@ function createSources(opts) {
       let res;
       /* السطر ده قبل الطلب نفسه: عامل واقف على طلب بيبان في السجل، مش بيختفي.
          قبل كده كان السطر بيتكتب بعد ما الدورة تخلص، فالوقفة مكانتوش باينة. */
+      step({ phase: 'fetch', url: src.url, at: now(), startedAt: now() });
       log({ event: 'fetch-start', url: src.url, deadlineMs: FETCH_DEADLINE_MS });
       try { res = await get(src.url, { timeoutMs: FETCH_DEADLINE_MS }); }
       catch (e) {
@@ -319,6 +359,7 @@ function createSources(opts) {
         continue;
       }
       summary.sources++;
+      step({ phase: 'parse', url: src.url, at: now(), startedAt: now() });
       updates[src.url] = Object.assign({}, updates[src.url], { lastFetchAt: now(), tries: (src.tries || 0) + 1 });
       const wall = loginWall(res);
       if (wall) {
@@ -406,6 +447,7 @@ function createSources(opts) {
         try { add({ url: f, kind: 'feed', addedBy: 'مرصد (من صفحة)' }); summary.items++; addedThisCycle++; } catch (e) {}
       });
     }
+    step({ phase: 'idle', url: '', at: now(), done: true });
     const fresh = readAll();
     /* محاولة حقيقية بتمسح أثر التخطّي القديم: الصف بيقول آخر حاجة حصلت فعلاً. */
     Object.keys(attempted).forEach(function (u) { if (updates[u]) updates[u].lastSkip = null; });
@@ -425,7 +467,7 @@ function createSources(opts) {
     return summary;
   }
 
-  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, _internals: { extractFeedItems: extractFeedItems, extractFeedUrls: extractFeedUrls, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
+  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, prioritize: prioritize, drop: drop, _internals: { extractFeedItems: extractFeedItems, extractFeedUrls: extractFeedUrls, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
 }
 
 module.exports = { createSources: createSources, MEDIA_EXT: MEDIA_EXT };
