@@ -285,12 +285,21 @@ function readStatusDetail(resourcesDir) {
       const j = JSON.parse(stripBom(fs.readFileSync(f, 'utf8')));
       const result = String(j.result || '').trim();
       if (result !== 'ok' && result !== 'fail' && result !== 'rollback') return null;
-      return { result: result, code: String(j.code || ''), detail: String(j.detail || ''), at: String(j.at || ''), from: String(j.from || ''), to: String(j.to || '') };
+      /* الخطوة اللي المساعد وقف عندها مكتوبة في السجل (step/step_label) وكانت
+         بتتشال هنا، فالكارت من غير كود كان يقول «السبب مش معروف» والسجل فيه
+         الخطوة. وبنسيب failed_step/failed_label كمان: على طريق الرجوع الـstep
+         بيبقى rollback/restore واللي فشل فعلاً هو الـfailed_step.
+         الليبل بيتقري من السجل، ولو مش موجود بيتترجم من STEPS عشان الكارت
+         مايعرضش معرّف إنجليزي زي swap مكان الكلام العربي. */
+      const stepText = function (id, given) { return String(given || '') || (id ? stepLabel(id) : ''); };
+      const step = String(j.step || '');
+      const failedStep = String(j.failed_step || '');
+      return { result: result, code: String(j.code || ''), detail: String(j.detail || ''), at: String(j.at || ''), from: String(j.from || ''), to: String(j.to || ''), step: step, step_label: stepText(step, j.step_label), failed_step: failedStep, failed_label: stepText(failedStep, j.failed_label) };
     }
     const old = legacyStatusFile(resourcesDir);
     if (fs.existsSync(old)) {
       const txt = stripBom(fs.readFileSync(old, 'utf8')).trim();
-      if (txt === 'ok' || txt === 'fail' || txt === 'rollback') return { result: txt, code: '', detail: '', at: '', from: '', to: '' };
+      if (txt === 'ok' || txt === 'fail' || txt === 'rollback') return { result: txt, code: '', detail: '', at: '', from: '', to: '', step: '', step_label: '', failed_step: '', failed_label: '' };
     }
     return null;
   } catch (e) { return null; }

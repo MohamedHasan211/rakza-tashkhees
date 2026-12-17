@@ -662,16 +662,30 @@
     MOVE_STAGED_FAILED: 'مش قادر أحط النسخة الجديدة مكانها',
     ROLLBACK_FAILED: 'مش قادر أرجّع النسخة القديمة',
     HELPER_ERROR: 'مساعد التحديث وقع في خطأ',
-    HELPER_GONE: 'مساعد التحديث مابقاش شغال (اتقتل أو اتعلّق) والتحديث ماخلصش'
+    HELPER_GONE: 'مساعد التحديث مابقاش شغال (اتقتل أو اتعلّق) والتحديث ماخلصش',
+    /* الأربعة دي كانت بتطلع إنجليزي خام على الشاشة: المساعد (استرجاع يدوي)
+       والبرنامج بيكتبوهم فعلاً، والقاموس ماكانش فيهم كلمة عربية. */
+    MANUAL_RESTORE: 'رجّعنا النسخة القديمة باسترجاع يدوي',
+    NO_PREV: 'مفيش نسخة قديمة محفوظة أرجّع لها',
+    RESTORE_FAILED: 'الرجوع للنسخة القديمة فشل',
+    SPAWN_FAILED: 'مساعد التحديث ماشتغلش'
   };
   function updWhy(d) {
     if (!d) return 'السبب مش معروف';
     var code = d.code || (typeof d === 'string' ? d : '');
     var why = UPD_WHY[code] || (code ? code : '');
     /* من غير كود: بنقول الخطوة اللي وقف عندها بدل «السبب مش معروف». الخطوة
-       موجودة في السجل (step/step_label)، وسكوتها كان بيسيب محمد مش عارف حاجة. */
+       موجودة في السجل (step/step_label)، وسكوتها كان بيسيب محمد مش عارف حاجة.
+       ولو الحالة وقفت على الرجوع (rollback/restore) فالخطوة دي هي خطوة الرجوع
+       مش اللي فشلت: المساعد بيكتب اللي فشلت في failed_step/failed_label. */
     if (!why) {
-      var st = d.step_label || d.step || '';
+      var stId = d.step || '';
+      var stLabel = d.step_label || '';
+      if ((stId === 'rollback' || stId === 'restore') && d.failed_step) {
+        stId = d.failed_step;
+        stLabel = d.failed_label || d.failed_step;
+      }
+      var st = stLabel || stId;
       why = st ? ('وقف عند خطوة: ' + st) : 'السبب مش معروف (مفيش كود ولا خطوة في السجل)';
     }
     if (d.detail) why += ' (' + d.detail + ')';
