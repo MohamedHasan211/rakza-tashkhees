@@ -1026,19 +1026,19 @@
                 bulk.running = true;
                 render();
                 var ids = pendingItems.map(function (it) { return it.id; });
-                var okN = 0, failedN = 0;
+                var okN = 0, failedN = 0, saved = [];
                 var chain = Promise.resolve();
                 ids.forEach(function (id) {
                   chain = chain.then(function () {
                     return api.marsad.decide(id, 'accept').then(function (r) {
-                      if (r && r.ok) okN++; else failedN++;
+                      if (r && r.ok) { okN++; saved.push({ id: id, at: (r.decision && r.decision.at) || null }); } else failedN++;
                     }, function () { failedN++; });
                   });
                 });
                 chain.then(function () {
                   bulk.running = false;
                   bulk.open = false;
-                  bulk.result = { ok: okN, total: ids.length, failed: failedN };
+                  bulk.result = { ok: okN, total: ids.length, failed: failedN, saved: saved, undone: null };
                   toast('اتقبل ' + ar(okN) + ' من ' + ar(ids.length) + (failedN ? ' · ' + ar(failedN) + ' ماتحفظوش' : ''));
                   marsadRefresh(true);
                 });
@@ -1053,10 +1053,37 @@
         rcard.appendChild(bulkBox);
       }
       if (bulk.result) {
-        rcard.appendChild(el('p', { class: 'ms-meta', 'data-marsad-bulk-result': '1',
-          text: 'آخر ضغطة: اتقبل ' + ar(bulk.result.ok) + ' من ' + ar(bulk.result.total) +
+        var resLine = el('div', { class: 'ms-meta', 'data-marsad-bulk-result': '1' }, [
+          document.createTextNode('آخر ضغطة: اتقبل ' + ar(bulk.result.ok) + ' من ' + ar(bulk.result.total) +
             (bulk.result.failed ? ' · ' + ar(bulk.result.failed) + ' ماتحفظوش' : '') +
-            '. كل بند اتحفظ كقرار لوحده، وكلهم لسه معروف إنهم مصدر واحد من غير تأكيد مستقل.' }));
+            '. كل بند اتحفظ كقرار لوحده، وكلهم لسه معروف إنهم مصدر واحد من غير تأكيد مستقل.' +
+            (bulk.result.undone ? ' · اترجع ' + ar(bulk.result.undone) + ' منهم.' : ''))
+        ]);
+        if (!bulk.result.undone && bulk.result.saved && bulk.result.saved.length) {
+          resLine.appendChild(el('button', {
+            class: 'btn btn-sm', type: 'button', 'data-marsad': 'undo-bulk',
+            onclick: function () {
+              if (!api.marsad || !api.marsad.undecide) { toast('مرصد مش متاح في النسخة دي'); return; }
+              var cur = {};
+              ((marsadView.review && marsadView.review.items) || []).forEach(function (x) { if (x.decision) cur[x.id] = x.decision.at || null; });
+              var targets = bulk.result.saved.filter(function (s) { return cur[s.id] !== undefined && cur[s.id] === s.at; });
+              var skipped = bulk.result.saved.length - targets.length;
+              var back = 0;
+              var chain2 = Promise.resolve();
+              targets.forEach(function (s) {
+                chain2 = chain2.then(function () {
+                  return api.marsad.undecide(s.id).then(function (r) { if (r && r.ok && r.removed) back++; }, function () {});
+                });
+              });
+              chain2.then(function () {
+                bulk.result.undone = back;
+                toast('اتشال ' + ar(back) + ' قرار' + (skipped ? ' · ' + ar(skipped) + ' اتغيّر بعد كده فماتلمسش' : ''));
+                marsadRefresh(true);
+              });
+            }
+          }, [document.createTextNode('ارجع عن آخر ضغطة')]));
+        }
+        rcard.appendChild(resLine);
       }
       rv.items.forEach(function (it) {
         var where = (it.page !== null && it.page !== undefined) ? ('صفحة ' + ar(it.page))
@@ -1077,6 +1104,19 @@
         box.appendChild(srcLine);
         if (it.decision) {
           box.appendChild(el('div', { class: 'ms-meta', text: 'قرارك: ' + (it.decision.action === 'accept' ? 'يدخل' : 'يترفض') + (it.decision.note ? ' — ' + it.decision.note : '') }));
+          /* الرجوع عن القرار: بيمسح القرار بس، والبند بيرجع مستني بسببه — مش بيقلب قبول لرفض */
+          box.appendChild(el('div', { class: 'ms-actions' }, [
+            el('button', {
+              class: 'btn btn-sm', type: 'button', 'data-marsad': 'undecide',
+              onclick: function () {
+                if (!api.marsad || !api.marsad.undecide) { toast('مرصد مش متاح في النسخة دي'); return; }
+                api.marsad.undecide(it.id).then(function (r) {
+                  if (r && r.ok) { toast(r.removed ? 'القرار اتشال، والبند رجع مستني' : 'مفيش قرار يتشال'); marsadRefresh(true); }
+                  else { toast((r && r.why) || 'مش قادر أشيل القرار'); }
+                }, function () { toast('مش قادر أشيل القرار'); });
+              }
+            }, [document.createTextNode('ارجع عن القرار')])
+          ]));
         } else {
           box.appendChild(el('div', { class: 'ms-actions' }, [
             el('button', {

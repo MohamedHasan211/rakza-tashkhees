@@ -2216,6 +2216,11 @@ if (!gotLock) {
     try { return { ok: true, decision: marsadStore.decide(id, action, note) }; }
     catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
+  ipcMain.handle('marsad:undecide', function (evt, id) {
+    if (!marsadStore) return marsadNoStore;
+    try { return Object.assign({ ok: true }, marsadStore.undecide(id)); }
+    catch (e) { return { ok: false, why: String(e && e.message || e) }; }
+  });
 
   /* المحاور والشواذ: بتتقرا من نواتج الشغلانة، ولو مش موجودة بنقول كده صريح */
   /* ---------- خط التعديل: مقفول افتراضياً، ومفتاح إيقافه في وش الشاشة ----------

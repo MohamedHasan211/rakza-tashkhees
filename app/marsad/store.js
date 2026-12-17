@@ -197,6 +197,21 @@ class Store {
 
   /* أرقام المشهد من التايم لاين ومن محاور التحليل لو موجودين. اللي مش موجود بيتكتب null —
      مش بنخترع رقم عشان السجل يبقى كامل. */
+  /* الرجوع عن القرار: بيمسح قرار البند بس، والبند بيرجع «مستني قرار» بسببه الأصلي
+     (الأسباب محفوظة في gate.json، مش في القرار). مابيحوّلش قبول لرفض ولا العكس. */
+  undecide(itemId) {
+    let doc = { decisions: {} };
+    try { doc = JSON.parse(fs.readFileSync(this.reviewPath(), 'utf8')); } catch (e) { doc = { decisions: {} }; }
+    if (!doc.decisions) doc.decisions = {};
+    const had = doc.decisions[itemId] || null;
+    if (!had) return { ok: true, removed: false, itemId: itemId };
+    delete doc.decisions[itemId];
+    const tmp = this.reviewPath() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+    fs.renameSync(tmp, this.reviewPath());
+    return { ok: true, removed: true, itemId: itemId, was: had.action, at: had.at };
+  }
+
   sceneNumbers(job, sceneId) {
     const out = { axes: null, transcript: null, ocr: null, motionAvg: null, motionMax: null, gaps: null };
     if (!job || sceneId === null || sceneId === undefined) return out;

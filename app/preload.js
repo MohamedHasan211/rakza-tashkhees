@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('rakza', {
     discovery: () => ipcRenderer.invoke('marsad:discovery'),
     browser: () => ipcRenderer.invoke('marsad:browser'),
     decide: (id, action, note) => ipcRenderer.invoke('marsad:decide', id, action, note),
+    undecide: (id) => ipcRenderer.invoke('marsad:undecide', id),
     timeline: (jobId) => ipcRenderer.invoke('marsad:timeline', jobId),
     axes: (jobId) => ipcRenderer.invoke('marsad:axes', jobId),
     sources: () => ipcRenderer.invoke('marsad:sources'),

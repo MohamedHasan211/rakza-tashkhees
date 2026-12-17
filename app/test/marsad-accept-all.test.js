@@ -64,5 +64,53 @@ ok(after.items.every(function (x) { return (x.decision.reasons || []).length > 0
   'القرار مابيسجلش سبب الانتظار — يعني القبول الجماعي بيضيّع الحقيقة');
 fs.rmSync(tmp, { recursive: true, force: true });
 
+
+/* ---- الرجوع عن القرار (١٧ ديسمبر، ١٥:٠٨) ----
+   «لو أنا قررت أرجع في كلامي… يبقى عندي اختيار ألغيها».
+   الرجوع بيمسح القرار بس: البند بيرجع مستني بسببه الأصلي، ومابيتحوّلش قبول لرفض. */
+{
+  const fs2 = fs, os2 = require('os'), path2 = path;
+  const tmp2 = fs2.mkdtempSync(path2.join(os2.tmpdir(), 'marsad-undo-'));
+  const jd = path2.join(tmp2, 'job-2');
+  fs2.mkdirSync(jd, { recursive: true });
+  fs2.writeFileSync(path2.join(jd, 'gate.json'), JSON.stringify([
+    { state: 'pooled', scene: 1, start: 0, end: 2, text: 'أ', reasons: ['مصدر واحد بس، مفيش تأكيد مستقل — بيروح بركة الانتظار'] },
+    { state: 'pooled', scene: 2, start: 2, end: 4, text: 'ب', reasons: ['مصدر واحد بس، مفيش تأكيد مستقل — بيروح بركة الانتظار'] }
+  ]));
+  fs2.writeFileSync(path2.join(tmp2, 'queue.json'), JSON.stringify({ jobs: [{ id: 'job-2', sourceUrl: 'y.mp4', kind: 'local-video', state: 'done', artifacts: { gate: path2.join(jd, 'gate.json') } }] }));
+  const st2 = new Store(tmp2);
+  const ids2 = st2.review().items.map(function (x) { return x.id; });
+  ids2.forEach(function (id) { st2.decide(id, 'accept'); });
+  ok(st2.review().waiting === 0, 'الرجوع: القرارين ماتحفظوش أصلاً');
+  const u1 = st2.undecide(ids2[0]);
+  ok(u1.removed === true && u1.was === 'accept', 'الرجوع: القرار ماتشالش أو اتسجل بغير نوعه: ' + JSON.stringify(u1));
+  const rv2 = st2.review();
+  ok(rv2.waiting === 1, 'الرجوع: البند مارجعش مستني — waiting=' + rv2.waiting);
+  const back2 = rv2.items.filter(function (x) { return x.id === ids2[0]; })[0];
+  ok(back2 && !back2.decision, 'الرجوع: البند لسه شايل قرار');
+  ok(back2 && (back2.reasons || []).length > 0, 'الرجوع: سبب الانتظار ضاع');
+  ok(back2 && back2.state === 'pooled', 'الرجوع: حالة البند اتغيّرت — الرجوع مش رفض');
+  const u2 = st2.undecide(ids2[0]);
+  ok(u2.removed === false, 'الرجوع مرتين بيدّي نتيجة غلط');
+  fs2.rmSync(tmp2, { recursive: true, force: true });
+}
+
+/* الشاشة: زرار رجوع لكل بند مقرر، وزرار رجوع لآخر ضغطة جماعية، والاتنين على نفس القرار */
+{
+  const start2 = ui.indexOf("'data-marsad': 'undecide'");
+  ok(start2 > 0, 'مفيش زرار «ارجع عن القرار» على البند');
+  const start3 = ui.indexOf("'data-marsad': 'undo-bulk'");
+  ok(start3 > 0, 'مفيش زرار «ارجع عن آخر ضغطة» للقبول الجماعي');
+  const undoBlock = ui.slice(start3, start3 + 1400);
+  ok(undoBlock.indexOf('undecide(s.id)') >= 0, 'رجوع الضغطة الجماعية مابيستخدمش undecide');
+  ok(undoBlock.indexOf('marsad.decide(') < 0 && undoBlock.indexOf("'reject'") < 0,
+    'رجوع الضغطة الجماعية بيقلب القرار برفض — ده مش رجوع');
+  ok(undoBlock.indexOf('cur[s.id] === s.at') >= 0, 'الرجوع الجماعي مابيتأكدش إن القرار هو اللي اتحفظ في الضغطة');
+  ok(ui.indexOf('api.marsad.undecide') >= 0 && require('fs').readFileSync(path.join(P.root, 'app', 'preload.js'), 'utf8').indexOf('undecide') >= 0,
+    'undecide مش موصول من الشاشة للـIPC');
+  ok(require('fs').readFileSync(path.join(P.root, 'app', 'main.js'), 'utf8').indexOf("'marsad:undecide'") >= 0,
+    'مفيش IPC للرجوع عن القرار');
+}
+
 if (fail) { console.log('marsad-accept-all.test.js: ' + fail + ' فشل من ' + (pass + fail)); process.exit(1); }
 console.log('marsad-accept-all.test.js: ' + pass + ' تحقق');
