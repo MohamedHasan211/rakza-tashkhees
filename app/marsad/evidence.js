@@ -31,9 +31,12 @@ function locatorFor(rec) {
   }
   if (rec.chapter !== undefined && rec.chapter !== null && rec.chapter !== '') {
     const para = rec.paragraph === undefined || rec.paragraph === null ? null : Number(rec.paragraph);
+    /* عنوان الفصل جزء من الموضع: الكتاب الإلكتروني مافيهوش صفحات، فالقارئ بيلاقي المكان
+       بعنوان الفصل + رقم المقطع. العنوان بيتكتب بس لو موجود — مابنخترعش عنوان. */
+    const head = rec.chapterTitle ? ' «' + String(rec.chapterTitle) + '»' : '';
     return {
-      type: 'chapter', chapter: String(rec.chapter), paragraph: para,
-      label: 'الفصل ' + String(rec.chapter) + (para === null ? '' : ' — المقطع ' + arDigits(para))
+      type: 'chapter', chapter: String(rec.chapter), paragraph: para, chapterTitle: rec.chapterTitle || '',
+      label: 'الفصل ' + String(rec.chapter) + head + (para === null ? '' : ' — المقطع ' + arDigits(para))
     };
   }
   if (rec.start !== undefined && rec.start !== null) {

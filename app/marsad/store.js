@@ -150,6 +150,7 @@ class Store {
              مفيش اختراع: اللي مش موجود بيتكتب null. */
           page: d.page === undefined ? null : d.page,
           chapter: d.chapter === undefined ? null : d.chapter,
+          chapterTitle: d.chapterTitle || '',
           paragraph: d.paragraph === undefined ? null : d.paragraph,
           decision: doc.decisions[id] || null
         });

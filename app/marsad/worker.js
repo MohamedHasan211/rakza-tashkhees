@@ -497,6 +497,24 @@ async function processJob(job) {
     if (res.state === 'rejected' && blockedUrls.length) registry.pop();   // النسخة المنسوخة مش بتضيف حاجة للمصادر
   });
   atomic.writeJson(sourcesPath, registry);
+  /* كتاب إلكتروني: المقاطع اللي اتشالت بتتعد وتتسمّى، زي صفحات الـPDF بالظبط —
+     العدد من كام، والسبب. الكتاب بيفضل مقتبس من الباقي. */
+  if (doc.format === 'epub') {
+    const dd = doc.dropped || { count: 0, of: 0, reasons: [] };
+    const reasons = (dd.reasons || []).map(function (r) { return { why: r.why, count: r.count }; });
+    if (shortSegs) reasons.push({ why: 'مقطع أقصر من ٢٠ حرف', count: shortSegs });
+    const total = reasons.reduce(function (n, r) { return n + r.count; }, 0);
+    if (total) {
+      const of = (dd.of || 0) + shortSegs;
+      const line = 'اتشال ' + total + ' مقطع من ' + of + ' من الاقتباس: ' +
+        reasons.map(function (r) { return r.why + ' (' + r.count + ')'; }).join(' · ');
+      const payload = { count: total, of: of, reasons: reasons };
+      try { store.updateJob(job.id, { note: line, quotesDropped: payload }); } catch (e) {}
+      try { bk.markBook(bookUrl, { quotesDropped: payload }); } catch (e) {}
+      log({ event: 'book-quotes-dropped', job: job.id, count: total, of: of });
+      job = store.getJob(job.id);
+    }
+  }
   const gatePath = path.join(textDir, 'gate.json');
   fs.writeFileSync(gatePath, JSON.stringify(decisionLog, null, 2));
   /* مسار البوابة لازم يتسجل في الشغلانة نفسها، وإلا شاشة المراجعة مابتلاقيش بنود
@@ -587,7 +605,7 @@ async function processBook(job) {
     doc = bk.readFile(got.file, got.format);
     fs.writeFileSync(path.join(textDir, 'book.json'), JSON.stringify({
       format: doc.format, title: doc.title, quality: doc.quality, locator: doc.locator,
-      refusedPages: doc.refusedPages || []
+      refusedPages: doc.refusedPages || [], dropped: doc.dropped || null, refused: doc.refused || null
     }, null, 2));
     stageDone(job, 'extract', { book: path.join(textDir, 'book.json') });
     job = store.getJob(job.id);
@@ -630,7 +648,7 @@ async function processBook(job) {
     schema: 'rakza-book/1', kind: doc.format, url: bookUrl, file: got.file,
     title: doc.title || job.title || '', quality: doc.quality, locator: doc.locator,
     segments: segs, totalSegments: doc.segments.length, capped: doc.segments.length > segs.length,
-    refusedPages: refusedPages,
+    refusedPages: refusedPages, dropped: doc.dropped || null,
     builtAt: new Date().toISOString()
   };
   const tlPath = path.join(textDir, 'timeline.json');
@@ -662,9 +680,10 @@ async function processBook(job) {
   }
   const decisionLog = [];
   const seen = {};
+  let shortSegs = 0;
   segs.forEach(function (sg) {
     const text = String(sg.text || '').trim();
-    if (!text || text.length < 20) return;
+    if (!text || text.length < 20) { shortSegs++; return; }
     const id = job.id + '#' + sg.id;
     if (seen[id]) return;
     seen[id] = true;

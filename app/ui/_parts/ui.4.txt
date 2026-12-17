@@ -843,6 +843,9 @@
         u.appendChild(msPath(c.url));
         box.appendChild(u);
         if (c.blocked) box.appendChild(el('div', { class: 'ms-meta', text: 'صفحات مرفوضة: ' + ar(c.blocked) + ' (محتاجة دخول أو الموقع رفض)' }));
+        (c.books || []).filter(function (b) { return b.state !== 'unreadable' && b.quotesDropped && b.quotesDropped.count; }).slice(0, 5).forEach(function (b) {
+          box.appendChild(el('div', { class: 'ms-text', text: 'الكتاب «' + (b.title || b.url) + '»: اتقري منه ' + ar(b.quotesDropped.of - b.quotesDropped.count) + ' مقطع من ' + ar(b.quotesDropped.of) + ' — ' + ar(b.quotesDropped.count) + ' مقطع مش مقروء اتشال من الاقتباس: ' + (b.quotesDropped.reasons || []).map(function (r) { return r.why + ' (' + ar(r.count) + ')'; }).join(' · ') }));
+        });
         (c.books || []).filter(function (b) { return b.state === 'unreadable'; }).slice(0, 5).forEach(function (b) {
           box.appendChild(el('div', { class: 'ms-text', text: 'مش مقروء: ' + (b.title || b.url) + ' — ' + (b.reason || '') }));
           if (b.pagesRefused && b.pagesRefused.count) {

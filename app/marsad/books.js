@@ -326,7 +326,12 @@ function createBooks(opts) {
           segments.push({ id: 'c' + c.chapter + '.' + p.paragraph, chapter: c.chapter, chapterTitle: c.title, paragraph: p.paragraph, text: p.text });
         });
       });
-      return { format: 'epub', title: r.title || '', segments: segments, quality: r.quality, locator: 'chapter' };
+      return {
+        format: 'epub', title: r.title || '', segments: segments, quality: r.quality, locator: 'chapter',
+        chapters: r.chapters.length,
+        dropped: (r.quality && r.quality.dropped) || null,
+        refused: r.refused || null
+      };
     }
     if (fmt === 'txt') {
       /* نص عادي: فقرة لكل بلوك مفصول بسطر فاضي، ولو النص كله بلوك واحد بنقسمه سطور.
