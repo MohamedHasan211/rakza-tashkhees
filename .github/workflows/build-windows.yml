@@ -50,6 +50,20 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      - name: Stop if there is no release note for this version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # نوت الإصدار بتتكتب في ملف لكل إصدار، مش جوه الـworkflow: 1.2.60 طلع بنوت قديم
+          # بتاع زرار التحديث، وده اللي بيخلي حد يقرا النوت وميصدقوش. ملف ناقص = البيلد يفشل
+          # قبل ما يتبني حاجة، مش بعد عشرين دقيقة.
+          $tag = "$env:INPUT_VERSION".Trim()
+          $notes = Join-Path $env:GITHUB_WORKSPACE "release-notes/$tag.md"
+          if (-not (Test-Path $notes)) { throw "No release note for $tag. Write release-notes/$tag.md - that file is the note that ships. Nothing was published." }
+          $nt = (Get-Content $notes -Raw).Trim()
+          if (-not $nt) { throw "release-notes/$tag.md is empty. Nothing was published." }
+          Write-Host "release note: release-notes/$tag.md, $($nt.Length) characters"
       - name: Download Electron
         shell: pwsh
         run: |
@@ -511,29 +525,45 @@ jobs:
           Copy-Item 'build/اللي-مستحيل-أختبره.md' 'build/what-cannot-be-tested.md' -Force
           Get-ChildItem build/test-checklist.md,build/what-cannot-be-tested.md | Select-Object Name,Length
 
+      - name: Compose the release note from release-notes/${{ inputs.version }}.md
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $tag = "$env:INPUT_VERSION".Trim()
+          $notes = Join-Path $env:GITHUB_WORKSPACE "release-notes/$tag.md"
+          if (-not (Test-Path $notes)) { throw "No release note for $tag at release-notes/$tag.md - nothing was published." }
+          $nt = (Get-Content $notes -Raw).Trim()
+          if (-not $nt) { throw "release-notes/$tag.md is empty - nothing was published." }
+          # النوت نفسها من الملف. اللي تحتها ثابت في كل إصدار، ومكتوب في here-string بعلامة واحدة
+          # عشان $d و $env:TEMP يفضلوا زي ما هم في سطر التثبيت بدل ما PowerShell يحسبهم وقت التجهيز.
+          $tpl = @'
+          ## إيه الجديد
+          
+          __NOTE__
+          
+          ---
+          
+          ## التثبيت — سطر واحد في PowerShell
+          
+          ```
+          $d="$env:TEMP\rakza-${{ inputs.version }}"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/${{ inputs.version }}'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
+          ```
+          
+          أو نزّل Rakza-Windows.zip من Assets، فك الضغط، وشغّل Rakza.exe.
+          المثبّت بيعمل نسخة احتياطية من النسخة القديمة قبل ما يبدّلها، ومابيمسحش `%APPDATA%\Rakza` (بيانات التشخيص).
+          
+          السورس كود جوه الفولدر في resources/app.
+          '@
+          $body = $tpl.Replace('__NOTE__', $nt)
+          Set-Content -Path 'build/release-body.md' -Value $body -Encoding utf8
+          Write-Host "release body: build/release-body.md, $($body.Length) characters"
       - name: Attach the build to the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version }}
           name: Rakza ${{ inputs.version }} — Windows app
-          body: |
-            ## إيه الجديد
-
-            زرار التحديث بقى بيشتغل فعلاً. البرنامج بيقفل، بيحدّث نفسه، ويفتح تاني. ولو التحديث وقف في أي خطوة، بيقولك وقف فين ويديك طريق تاني بدل ما يفضل مستني.
-
-            ---
-
-            ## التثبيت — سطر واحد في PowerShell
-
-            ```
-            $d="$env:TEMP\rakza-${{ inputs.version }}"; New-Item -ItemType Directory -Force $d | Out-Null; $ProgressPreference='SilentlyContinue'; $b='https://github.com/MohamedHasan211/rakza-tashkhees/releases/download/${{ inputs.version }}'; Invoke-WebRequest "$b/Rakza-Windows.zip" -OutFile "$d\Rakza-Windows.zip" -UseBasicParsing; Invoke-WebRequest "$b/Rakza-Windows.zip.sha256" -OutFile "$d\Rakza-Windows.zip.sha256" -UseBasicParsing; Invoke-WebRequest "$b/install.ps1" -OutFile "$d\install.ps1" -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\install.ps1"
-            ```
-
-            أو نزّل Rakza-Windows.zip من Assets، فك الضغط، وشغّل Rakza.exe.
-            المثبّت بيعمل نسخة احتياطية من النسخة القديمة قبل ما يبدّلها، ومابيمسحش `%APPDATA%\Rakza` (بيانات التشخيص).
-
-            السورس كود جوه الفولدر في resources/app.
-
+          body_path: build/release-body.md
           files: |
             Rakza-Windows.zip
             Rakza-Windows.zip.sha256
