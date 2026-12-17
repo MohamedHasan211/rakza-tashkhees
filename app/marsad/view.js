@@ -209,6 +209,10 @@ function sourceReport(root, rec, nowMs) {
   else { out.state = 'unknown'; out.tone = 'bad'; out.word = 'آخر محاولة: مش معروفة'; }
   out.why = String(att.why || r.reason || r.lastError || '');
   out.whyFrom = out.why ? 'record' : '';
+  /* التفاصيل اللي بتخلّي السطر يجاوب: نوع المحاولة، كود الخطأ، وحالة الموقع */
+  out.op = String(att.op || '');
+  out.code = String(att.code || '');
+  out.status = (att.status === undefined ? null : att.status);
   if (!out.why || GENERIC.test(out.why.trim())) {
     /* السطر لازم يكون بعد المحاولة نفسها — سطر أقدم بيوصف حاجة تانية */
     const fromLog = causeFromLog(root, { url: r.url, after: out.at });
@@ -216,6 +220,29 @@ function sourceReport(root, rec, nowMs) {
     else { out.why = NO_CAUSE; out.whyFrom = 'none'; }
   }
   return out;
+}
+
+/* أرقام عربية في الهيدر (الشاشة بتقرا أرقام عربية) */
+function arNum(x) {
+  return String(x).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; });
+}
+
+/* سطر عدّاد المصادر. مهم: الأرقام دي **تقسيم** لقايمة المصادر نفسها — كل مصدر
+   في خانة واحدة بس — فمجموعها بيساوي عدد المصادر بالضرورة. قبل كده الشاشة كانت
+   بتحسب تلات عدّادات لوحدها من نفس المصفوفة، ومحمد شاف «٤٠ مصدر · ٣٤ نجحت ·
+   ٢٠ فشلت» ومجموعهم ٥٤ — رقم مستحيل، ورقم مالوش معنى أسوأ من مفيش رقم. */
+function sourcesHeader(opts) {
+  const o = opts || {};
+  const s = o.summary || {};
+  const total = Number(s.total || 0);
+  const bits = ['السحب من النت: ' + (o.fetchOn === false ? 'مقفول من الإعدادات' : 'شغال')];
+  bits.push(arNum(total) + ' مصدر في القايمة');
+  bits.push('آخر محاولة نجحت: ' + arNum(s.ok || 0));
+  bits.push('فشلت: ' + arNum(s.fail || 0));
+  if (s.skipped) bits.push('اتخطّت: ' + arNum(s.skipped));
+  if (s.unknown) bits.push('مش معروفة: ' + arNum(s.unknown));
+  if (s.never) bits.push('لسه ما اتحاولتش: ' + arNum(s.never));
+  return bits.join(' · ');
 }
 
 /* المصادر: نفس الشكل القديم (sources/requests) + worker + report على كل صف. */
@@ -244,7 +271,10 @@ function sourcesView(opts) {
     else summary.never++;
   });
   summary.cursor = Number(d.cursor) || 0;
-  return { ok: true, worker: worker, sources: sources, requests: d.requests || [], summary: summary };
+  /* التقسيم لازم يطلع مساوي للعدد — ده اللي بيمنع عدّاد مستحيل على الشاشة */
+  summary.partitioned = (summary.ok + summary.fail + summary.unknown + summary.skipped + summary.never) === summary.total;
+  const header = sourcesHeader({ summary: summary, fetchOn: o.fetchOn });
+  return { ok: true, worker: worker, sources: sources, requests: d.requests || [], summary: summary, header: header };
 }
 
 function shortSource(src) {
@@ -329,6 +359,8 @@ function queueView(opts) {
 
 module.exports = {
   GENERIC: GENERIC,
+  sourcesHeader: sourcesHeader,
+  arNum: arNum,
   NO_CAUSE: NO_CAUSE,
   CAUSE_TOLERANCE_MS: CAUSE_TOLERANCE_MS,
   logLines: logLines,
