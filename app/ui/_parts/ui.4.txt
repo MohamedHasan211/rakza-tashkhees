@@ -985,6 +985,79 @@
       rcard.appendChild(el('p', { class: 'hint', text: 'مفيش بند مستني قرار. أي مشهد البوابة تشوفه محتاج تأكيد بيظهر هنا.' }));
     } else {
       rcard.appendChild(el('p', { class: 'hint', text: 'مستني قرارك: ' + ar(rv.waiting) + ' من ' + ar(rv.count) + '.' }));
+      /* قبول الكل: محمد طلب ضغطة واحدة بدل زرار لكل بند.
+         الضغطة الأولى بتفتح تأكيد مكتوب فيه العدد وسبب الانتظار — مش بتنفّذ.
+         كل بند بيتحفظ بقراره لوحده بنفس `decide(id,'accept')` بتاع زرار البند،
+         والبنود اللي اتقرر فيها مابتتلمسش. مفيش رفض بيتحوّل لقبول ولا العكس. */
+      var pendingItems = rv.items.filter(function (it) { return !it.decision; });
+      var bulk = marsadView.bulk || (marsadView.bulk = { open: false, running: false, result: null });
+      if (pendingItems.length > 1) {
+        var singleCount = pendingItems.filter(function (it) {
+          return (it.reasons || []).some(function (r) { return String(r).indexOf('مصدر واحد') >= 0; });
+        }).length;
+        var reasonCount = {};
+        pendingItems.forEach(function (it) {
+          var rs = (it.reasons && it.reasons.length) ? it.reasons : ['من غير سبب مسجل'];
+          rs.forEach(function (r) { reasonCount[r] = (reasonCount[r] || 0) + 1; });
+        });
+        var bulkBox = el('div', { class: 'ms-actions', 'data-marsad-bulk': '1', style: 'margin:8px 0 4px' });
+        if (!bulk.open) {
+          bulkBox.appendChild(el('button', {
+            class: 'btn btn-primary btn-sm', type: 'button',
+            'data-marsad': 'accept-all', disabled: bulk.running ? 'disabled' : null,
+            onclick: function () { bulk.open = true; render(); }
+          }, [document.createTextNode('اقبل الكل (' + ar(pendingItems.length) + ')')]));
+          bulkBox.appendChild(el('span', { class: 'ms-meta', text: 'ضغطة واحدة، وكل بند بيتحفظ كقرار لوحده.' }));
+        } else {
+          bulkBox.appendChild(el('p', { class: 'ms-note', text: 'هتقبل ' + ar(pendingItems.length) + ' بند. ' +
+            (singleCount === pendingItems.length
+              ? 'كلهم مصدر واحد بس، مفيش تأكيد مستقل — هيدخلوا على إنهم مش متأكدين.'
+              : ar(singleCount) + ' منهم مصدر واحد بس من غير تأكيد مستقل، والباقي بأسباب تانية.') }));
+          Object.keys(reasonCount).forEach(function (r) {
+            bulkBox.appendChild(el('div', { class: 'ms-meta', text: ar(reasonCount[r]) + ' × ' + r }));
+          });
+          bulkBox.appendChild(el('div', { class: 'ms-actions' }, [
+            el('button', {
+              class: 'btn btn-primary btn-sm', type: 'button',
+              'data-marsad': 'accept-all-confirm', disabled: bulk.running ? 'disabled' : null,
+              onclick: function () {
+                if (bulk.running) return;
+                if (!api.marsad || !api.marsad.decide) { toast('مرصد مش متاح في النسخة دي'); return; }
+                bulk.running = true;
+                render();
+                var ids = pendingItems.map(function (it) { return it.id; });
+                var okN = 0, failedN = 0;
+                var chain = Promise.resolve();
+                ids.forEach(function (id) {
+                  chain = chain.then(function () {
+                    return api.marsad.decide(id, 'accept').then(function (r) {
+                      if (r && r.ok) okN++; else failedN++;
+                    }, function () { failedN++; });
+                  });
+                });
+                chain.then(function () {
+                  bulk.running = false;
+                  bulk.open = false;
+                  bulk.result = { ok: okN, total: ids.length, failed: failedN };
+                  toast('اتقبل ' + ar(okN) + ' من ' + ar(ids.length) + (failedN ? ' · ' + ar(failedN) + ' ماتحفظوش' : ''));
+                  marsadRefresh(true);
+                });
+              }
+            }, [document.createTextNode('أيوه، اقبل ' + ar(pendingItems.length))]),
+            el('button', {
+              class: 'btn btn-sm', type: 'button', disabled: bulk.running ? 'disabled' : null,
+              onclick: function () { bulk.open = false; render(); }
+            }, [document.createTextNode('لأ')])
+          ]));
+        }
+        rcard.appendChild(bulkBox);
+      }
+      if (bulk.result) {
+        rcard.appendChild(el('p', { class: 'ms-meta', 'data-marsad-bulk-result': '1',
+          text: 'آخر ضغطة: اتقبل ' + ar(bulk.result.ok) + ' من ' + ar(bulk.result.total) +
+            (bulk.result.failed ? ' · ' + ar(bulk.result.failed) + ' ماتحفظوش' : '') +
+            '. كل بند اتحفظ كقرار لوحده، وكلهم لسه معروف إنهم مصدر واحد من غير تأكيد مستقل.' }));
+      }
       rv.items.forEach(function (it) {
         var where = (it.page !== null && it.page !== undefined) ? ('صفحة ' + ar(it.page))
           : (it.chapter !== null && it.chapter !== undefined) ? ('فصل ' + ar(it.chapter) + (it.paragraph ? ' — مقطع ' + ar(it.paragraph) : ''))
