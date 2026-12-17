@@ -188,16 +188,18 @@ async function processJob(job) {
   if (job.kind === 'catalogue') return processCatalogue(job);
   const miss = missingTools(job);
   if (miss.length) {
-    store.updateJob(job.id, { state: 'failed', reason: toolsMessage(miss, job), stage: 'tools' });
+    /* الأدوات الناقصة محاولة كمان: بتتعد وتتوقّت، عشان الصف مايفضلش «فشل» من
+       غير رقم محاولة ولا وقت. */
+    store.updateJob(job.id, { state: 'failed', reason: toolsMessage(miss, job), stage: 'tools', attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
     log({ event: 'job-failed', job: job.id, reason: 'missing-tools', tools: miss });
     currentId = null;
     return;
   }
-  store.updateJob(job.id, { state: 'running', stage: job.stage || 'probe', attempts: (job.attempts || 0) + 1 });
+  store.updateJob(job.id, { state: 'running', stage: job.stage || 'probe', attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
   let src = job.source;
   if (job.kind === 'url' && !src) {
     if (!collector.available()) {
-      store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: collector.missingMessage() });
+      store.updateJob(job.id, { state: 'failed', stage: 'fetch', reason: collector.missingMessage(), attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
       log({ event: 'job-failed', job: job.id, reason: 'no-ytdlp' });
       currentId = null;
       return;
@@ -510,7 +512,7 @@ async function processBook(job) {
   const textDir = path.join(ROOT, 'text', job.id);
   fs.mkdirSync(textDir, { recursive: true });
   const bookUrl = job.sourceUrl || job.source || '';
-  store.updateJob(job.id, { state: 'running', stage: 'fetch', attempts: (job.attempts || 0) + 1 });
+  store.updateJob(job.id, { state: 'running', stage: 'fetch', attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
   let got = job.collected;
   try {
     if (!got || !got.file || !fs.existsSync(got.file)) {
@@ -647,7 +649,7 @@ function ytdlpResolved() {
 
 async function processChannel(job) {
   const ch = channelMod.createChannels({ root: ROOT, log: log, ytdlpPath: ytdlpResolved() });
-  store.updateJob(job.id, { state: 'running', stage: 'enumerate', attempts: (job.attempts || 0) + 1 });
+  store.updateJob(job.id, { state: 'running', stage: 'enumerate', attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
   try {
     const got = await ch.enumerate(job.sourceUrl || job.source || '');
     if (!got.videos.length) throw new Error('القناة رجّعت صفر فيديو (رابط غلط أو الأداة محتاجة تحديث)');
@@ -664,7 +666,7 @@ async function processChannel(job) {
 /* مكتبة كتب: اكتشاف محدود، وبعدها كل كتاب بيدخل الطابور لوحده */
 async function processCatalogue(job) {
   const bk = booksMod.createBooks({ root: ROOT, log: log });
-  store.updateJob(job.id, { state: 'running', stage: 'discover', attempts: (job.attempts || 0) + 1 });
+  store.updateJob(job.id, { state: 'running', stage: 'discover', attempts: (job.attempts || 0) + 1, attemptAt: new Date().toISOString() });
   try {
     const found = await bk.discover(job.sourceUrl || job.source || '');
     bk.register(found);
@@ -721,7 +723,7 @@ async function collectOnce(force) {
     const src = createSources({ root: ROOT, log: log });
     src.seedIfEmpty();
     const sum = await src.cycle({});
-    log({ event: 'collect-done', sources: sum.sources || 0, items: (sum.collected || []).length, failed: sum.failed || 0, refused: sum.refused || 0 });
+    log({ event: 'collect-done', sources: sum.sources || 0, looked: sum.looked || 0, items: sum.items || 0, failed: sum.failed || 0, refused: (sum.refused || []).length, skipped: (sum.skipped || []).length });
     const queueNow = store.queue();
     sum.collected.forEach(function (c) {
       /* نفس الملف مابيدخلش مرتين: لو فيه شغلانة بنفس الملف أو بنفس الرابط، بنعديها.
@@ -776,7 +778,10 @@ async function collectOnce(force) {
         state: 'failed',
         reason: String((e && e.message) || e).slice(0, 400),
         code: code || undefined,
-        attempts: attempts || undefined
+        attempts: attempts || undefined,
+        /* وقت المحاولة بيتكتب مع النتيجة: من غيره الصف بيعرف «فشلت» بس مش
+           «امتى»، وده اللي كان بيخلي الشغلانة تبان واقفة من غير وقت. */
+        attemptAt: new Date().toISOString()
       };
       let recorded = false;
       try { store.updateJob(job.id, patch); recorded = true; }

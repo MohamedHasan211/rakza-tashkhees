@@ -135,7 +135,13 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
 
   const mainSrc = fs.readFileSync(path.join(PATHS.appDir, 'main.js'), 'utf8');
   ok(/marsad:prioritize/.test(mainSrc) && /marsad:move-job/.test(mainSrc), 'مفيش مسار للترتيب في main');
-  ok(/progress: progress\.progressOf\(j\)/.test(mainSrc), 'الطابور مابيبعتش التقدّم للواجهة');
+  /* الشكل اللي الشاشة بتقراه بقى بيتجمّع في marsad/view.js، وmain.js بيناديها.
+     الاختبار بيسأل الدالة نفسها على طابور حقيقي، مش بيدوّر على نص في ملف. */
+  const view = require(path.join(PATHS.marsadDir, 'view.js'));
+  ok(/view\.queueView\(/.test(mainSrc), 'main.js مابيبعتش الطابور من marsad/view.js');
+  const qv = view.queueView({ store: store, root: store.root, worker: { alive: false } });
+  const qrow = qv.jobs.filter(function (x) { return x.id === j.id; })[0];
+  ok(!!qrow && !!qrow.progress && qrow.progress.known === true, 'الطابور مابيبعتش التقدّم للواجهة');
   const preload = fs.readFileSync(path.join(PATHS.appDir, 'preload.js'), 'utf8');
   ok(/prioritize:/.test(preload) && /moveJob:/.test(preload), 'الواجهة مابتوصلش للترتيب');
 
@@ -183,7 +189,14 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'rakza-q-
   ok(/محاولة سابقة فشلت/.test(ui) && /fmtDate\(j\.updatedAt\)/.test(ui), 'الفشل المحفوظ مابيبانش إنه محاولة سابقة ووقتها إمتى');
 
   const mainSrc = fs.readFileSync(path.join(PATHS.appDir, 'main.js'), 'utf8');
-  ok(/name: \(function \(\)/.test(mainSrc) && /shortSource:/.test(mainSrc), 'الطابور مابيبعتش الاسم والمسار المختصر');
+  /* الاسم والمسار المختصر بقوا بيتجمّعوا في marsad/view.js، وmain.js بيناديها */
+  const viewMod = require(path.join(PATHS.marsadDir, 'view.js'));
+  const vstore = new Store(tmp());
+  const vjob = vstore.addJob({ kind: 'book', source: '/x/y.pdf', title: 'كتاب تجربة' });
+  const vq = viewMod.queueView({ store: vstore, root: vstore.root, worker: { alive: false } });
+  const vrow = vq.jobs.filter(function (x) { return x.id === vjob.id; })[0];
+  ok(!!vrow && !!vrow.name && typeof vrow.shortSource === 'string', 'الطابور مابيبعتش الاسم والمسار المختصر');
+  ok(/view\.queueView\(/.test(mainSrc), 'main.js مابيبعتش الطابور من marsad/view.js');
 }
 
 /* ---------- ٥) مفيش مسار جهاز في العيّنة اللي بتتحفظ ---------- */

@@ -331,7 +331,7 @@
   /* ---------------- شاشة مرصد ----------------
      مرصد من غير الشاشة دي مش موجود لمحمد: هنا بيدخّل فيديو أو رابط، بيشوف الطابور،
      وبيراجع البنود اللي البوابة سايباها له مع مصدرها. */
-  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], channels: null, catalogues: null, evidence: null, gate: 'open', discovery: null, browser: null, loaded: false };
+  var marsadView = { jobs: [], review: null, tools: null, url: '', timelines: {}, axes: {}, mod: null, mods: [], sources: null, requests: [], worker: null, channels: null, catalogues: null, evidence: null, gate: 'open', discovery: null, browser: null, loaded: false };
   var MARSAD_JOB_AR = {
     queued: 'في الطابور', running: 'بيشتغل', awaiting_review: 'مستني قرارك',
     failed: 'فشل', done: 'خلص', capped: 'وقف عند السقف'
@@ -347,6 +347,61 @@
 
   function marsadStage(s) { return MARSAD_STAGE_AR[s] || s || ''; }
 
+  /* أسماء أحداث سجل العامل بالعربي. السطر اللي بيطلع في الشاشة لازم يتقري،
+     مش يبقى worker-started. */
+  var MARSAD_LOG_AR = {
+    'worker-started': 'العامل بدأ', 'worker-exited': 'العامل خرج', 'worker-crash': 'العامل وقع',
+    'worker-boot-crash': 'العامل وقع قبل ما يبدأ', 'worker-lock': 'العامل خد القفل',
+    'worker-already-running': 'فيه عامل شغال بالفعل', 'supervisor-respawn': 'المشرف حاول يقومه',
+    'supervisor-kill': 'اتقفل من البرنامج', 'collect-cycle': 'دورة جمع خلصت', 'collect-done': 'دورة جمع خلصت',
+    'fetch-start': 'بيقرا مصدر', 'fetch-attempt': 'محاولة قراءة مصدر', 'source-skipped': 'مصدر اتخطّى',
+    'job-failed': 'شغلانة فشلت', 'job-finished': 'شغلانة خلصت', 'capped': 'وقف عند السقف اليومي',
+    'backoff': 'مستني الجهاز يفضى', 'heartbeat-failed': 'مش قادر يكتب النبضة'
+  };
+
+  function marsadAgo(ts) {
+    if (!ts) return '';
+    var ms = Date.now() - new Date(ts).getTime();
+    if (!isFinite(ms) || ms < 0) return '';
+    var sec = Math.round(ms / 1000);
+    if (sec < 90) return ar(sec) + ' ثانية';
+    var min = Math.round(sec / 60);
+    if (min < 90) return ar(min) + ' دقيقة';
+    var hr = Math.round(min / 60);
+    if (hr < 48) return ar(hr) + ' ساعة';
+    return ar(Math.round(hr / 24)) + ' يوم';
+  }
+
+  /* سطر العامل: الحقيقة اللي بتفرّق بين «مفيش نتيجة لسه» و«مفيش حاجة هتحصل».
+     محمد قال «مابيتقدموش ولا بيورّوا فشل» — السطر ده هو اللي بيقول السبب. */
+  function marsadWorkerLine() {
+    var w = marsadView.worker || null;
+    if (!w) return el('p', { class: 'hint', text: 'حالة العامل مش متاحة دلوقتي.' });
+    var p = el('p', { class: 'hint' });
+    var last = w.lastEvent ? ((MARSAD_LOG_AR[w.lastEvent] || 'حدث مسجل') + (w.lastTs ? ' قبل ' + marsadAgo(w.lastTs) : '')) : '';
+    if (w.alive) {
+      var bits = ['العامل شغال'];
+      if (w.heartbeat && w.heartbeat.ageMs !== null && w.heartbeat.ageMs !== undefined) bits.push('آخر نبضة قبل ' + marsadAgo(w.heartbeat.ts));
+      if (last) bits.push('آخر سطر في سجله: ' + last);
+      p.textContent = bits.join(' · ');
+      return p;
+    }
+    var off = [];
+    if (w.wedged) {
+      /* القفل ماسكه عملية بس مفيش نبضة: العامل واقف مش شغال، والحالة دي لازم
+         تتقال بدل «شغال» — ده اللي كان بيخلي الشاشة تدّعي إن فيه شغل. */
+      off.push('العامل شايل القفل بس مابيبعتش نبضة من ' + (w.heartbeat && w.heartbeat.ts ? marsadAgo(w.heartbeat.ts) : 'وقت مش معروف') + ' — واقف، مفيش حاجة بتتقدم');
+    } else {
+      off.push('مفيش عامل شغال — مفيش حاجة هتتحرك دلوقتي');
+    }
+    if (w.wanted === false) off.push('مرصد مقفول بإيدك من الأيقونة');
+    off.push(last ? ('آخر سطر في سجل العامل: ' + last) : 'سجل العامل فاضي — مابدأش ولا مرة');
+    if (w.staleLockPid) off.push('فيه قفل قديم لعملية ميتة وهيتشال في أول تشغيل');
+    off.push('شغّله من كارت مرصد تحت');
+    p.textContent = off.join(' · ');
+    return p;
+  }
+
   /* «الشغل الحالي» — كارت واحد بيتحط في شاشة مرصد نفسها وفي كارت الحالة.
      الرقم من الخطوات اللي خلصت فعلاً (marsad/progress.js)، مش من رقم المرحلة
      اللي بيشتغل عليها. نوع إجماليه مش معروف = مفيش نسبة خالص. */
@@ -356,8 +411,11 @@
     var run = jobs.filter(function (j) { return j.state === 'running'; })[0];
     var queued = jobs.filter(function (j) { return j.state === 'queued'; }).length;
     if (!run) {
+      var w0 = marsadView.worker || null;
       card.appendChild(el('p', { class: 'hint', text: queued
-        ? ('مفيش شغلانة بتشتغل في اللحظة دي · ' + ar(queued) + ' مستنية في الطابور')
+        ? ((w0 && !w0.alive)
+          ? (ar(queued) + ' مستنية في الطابور ومفيش عامل شغال — مش هتتحرك لوحدها')
+          : ('مفيش شغلانة بتشتغل في اللحظة دي · ' + ar(queued) + ' مستنية في الطابور'))
         : 'مفيش شغل شغال ولا مستني.' }));
       return card;
     }
@@ -399,8 +457,8 @@
     if (marsadView.loaded && !force) return Promise.resolve();
     if (api.marsad.modState) marsadModFetch();
     var st = api.marsad.status().then(function (s) { marsadView.tools = s && s.tools ? s.tools : null; }, function () {});
-    var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; } }, function () {});
-    var q = api.marsad.queue().then(function (r) { if (r && r.ok) marsadView.jobs = r.jobs || []; }, function () {});
+    var sc = api.marsad.sources().then(function (r) { if (r && r.ok) { marsadView.sources = r.sources || []; marsadView.requests = r.requests || []; marsadView.worker = r.worker || marsadView.worker; } }, function () {});
+    var q = api.marsad.queue().then(function (r) { if (r && r.ok) { marsadView.jobs = r.jobs || []; marsadView.worker = r.worker || marsadView.worker; } }, function () {});
     var rv = api.marsad.review().then(function (r) { if (r && r.ok) marsadView.review = r; }, function () {});
     if (api.marsad.fetch) api.marsad.fetch().then(function (r) { if (r && r.ok) marsadView.fetch = r.fetch; }, function () {});
     if (api.marsad.paid) api.marsad.paid().then(function (r) { if (r && r.ok) { marsadView.paid = r; if (r.tested) { toast(r.tested.ok ? 'المفتاح شغال' : ('المفتاح مش شغال: ' + (r.tested.why || ''))); marsadRefresh(true); } } }, function () {});
@@ -503,6 +561,8 @@
 
     /* الطابور */
     var qcard = el('div', { class: 'card' }, [el('h2', { text: 'الطابور' })]);
+    /* حالة العامل فوق الطابور: صف مستني ومفيش عامل شغال مش نفس صف بيتحرك دلوقتي */
+    qcard.appendChild(marsadWorkerLine());
     if (!marsadView.jobs.length) {
       qcard.appendChild(el('p', { class: 'hint', text: 'مفيش شغل في الطابور.' }));
     } else {
@@ -538,6 +598,19 @@
         }
         if (j.reason) row.appendChild(el('div', { class: 'ms-text', text: String(j.reason).slice(0, 200) }));
         if (j.note) row.appendChild(el('div', { class: 'ms-meta', text: String(j.note).slice(0, 160) }));
+        var jr = j.report || null;
+        /* شغلانة «بتشتغل» والعامل مش موجود: مفيش حد هيكمّلها، ولازم تتقال */
+        if (jr && jr.stalled) {
+          row.appendChild(el('div', { class: 'ms-text', text: 'سايبها العامل وهو واقف' + (jr.at ? ' · آخر محاولة ' + fmtDate(jr.at) : '') + ' — مفيش حاجة هتكمّلها لحد ما العامل يرجع' }));
+        } else if (j.state === 'running' && jr && jr.at) {
+          row.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة: ' + fmtDate(jr.at) + (jr.attempts ? ' · المحاولة رقم ' + ar(jr.attempts) : '') }));
+        }
+        /* مستنية: من إمتى، وهل فيه عامل هياخدها */
+        if (j.state === 'queued') {
+          var wq = marsadView.worker || null;
+          row.appendChild(el('div', { class: 'ms-meta', text: 'مستنية من ' + (j.createdAt ? fmtDate(j.createdAt) : 'مش معروف') +
+            ((wq && wq.alive) ? ' · العامل شغال وهتاخد دورها' : ' · مفيش عامل شغال — مش هتتحرك لوحدها') }));
+        }
         /* ترتيب الطابور في إيد محمد: الشغلانة اللي بتشتغل مابتتلمسش — التقديم
            للدور الجاي بس. */
         if (j.state === 'queued') {
@@ -781,6 +854,8 @@
 
     /* المصادر: مرصد بيجيبها بنفسه. محمد بيقرا بس — مفيش إدخال ولا زرار. */
     var scard = el('div', { class: 'card' }, [el('h2', { text: 'المصادر' })]);
+    /* حالة العامل فوق المصادر: «لسه ما اتحاولتش» ومعاه عامل واقف مش نفس الحكاية */
+    scard.appendChild(marsadWorkerLine());
     var srcs = marsadView.sources;
     if (!srcs) {
       scard.appendChild(el('p', { class: 'hint', text: 'حالة المصادر مش متاحة دلوقتي.' }));
@@ -808,9 +883,13 @@
         var lastOk = att ? att.ok === true : x.state === 'ok';
         var lastBad = att ? att.ok === false : x.state === 'refused';
         var live = runningSrcs.indexOf(String(x.url)) >= 0;
+        /* report = نتيجة آخر مرة العامل شاف المصدر (marsad/view.js): نجح، فشل،
+           اتخطّى وليه، أو لسه ما اتشافش — ووقتها. الصف مابيفضلش بنفس الكلام. */
+        var rep = x.report || null;
+        var headWord = rep ? rep.word : (unknown ? 'آخر محاولة: مش معروفة' : (lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش')));
         var box = el('div', { class: 'ms-item' }, [
           el('div', { class: 'ms-head' }, [
-            el('span', { class: 'ms-state' + (lastBad ? ' bad' : ''), text: unknown ? 'آخر محاولة: مش معروفة' : (lastOk ? 'آخر محاولة نجحت' : (lastBad ? 'آخر محاولة فشلت' : 'لسه ما اتحاولتش')) }),
+            el('span', { class: 'ms-state' + (rep ? (rep.tone === 'bad' ? ' bad' : (rep.tone === 'neutral' ? ' skip' : '')) : (lastBad ? ' bad' : '')), text: headWord }),
             el('span', { text: x.kind === 'feed' ? 'فيد' : x.kind === 'media' ? 'ملف ميديا' : 'صفحة' }),
             /* ده نشاط لحظي (فيه شغلانة على المصدر دلوقتي ولا لأ)، مش نتيجة قراءة
                ومش قدرة. كلمة «مش بيتقرا» جنب «آخر محاولة نجحت» كانت بتتقري كإنها
@@ -821,13 +900,20 @@
         /* مصدر نجح قبل كده وفشلت آخر محاولة: الحالتين بيتقالوا، مفيش واحدة بتغطي التانية */
         if (unknown) box.appendChild(el('div', { class: 'ms-meta', text: 'السجل فيه فشل متسجل من غير وقت، فمش معروف هو قبل آخر نجاح ولا بعده — والوقت اللي تحت هو وقت آخر نجاح' }));
         else if (lastBad && x.state === 'ok') box.appendChild(el('div', { class: 'ms-meta', text: 'المصدر ده نجح قبل كده — اللي فشل هي المحاولة الأخيرة بس' }));
-        var at = (att && att.at) || x.lastFetchAt;
+        var at = (rep && rep.at) || (att && att.at) || x.lastFetchAt;
         if (at) box.appendChild(el('div', { class: 'ms-meta', text: 'آخر محاولة: ' + fmtDate(at) + (x.tries ? ' · المحاولة رقم ' + ar(x.tries) : '') }));
+        /* لسه ما اتحاولتش: بنقول آخر مرة العامل شاف فيها المصدر — عشان الصف
+           يبقى فيه وقت، مش كلام ثابت للأبد */
+        if (rep && rep.state === 'never') {
+          box.appendChild(el('div', { class: 'ms-meta', text: rep.lookedAt
+            ? ('آخر مرة العامل شاف المصدر: ' + fmtDate(rep.lookedAt) + ' · ماتحاولش في الدورة دي')
+            : ('المصدر لسه ما دخلش دورة جمع — اتضاف ' + (rep.since ? fmtDate(rep.since) : 'من غير وقت مسجل')) }));
+        }
         var u = el('div', { class: 'ms-meta' });
         u.appendChild(msPath(x.url));
         box.appendChild(u);
         /* سبب واحد بس، مرة واحدة، وبس لما آخر محاولة تكون فشلت فعلاً */
-        var why = (lastBad || unknown) ? String((att && att.why) || x.reason || x.lastError || '') : '';
+        var why = (rep && rep.why) ? String(rep.why) : ((lastBad || unknown) ? String((att && att.why) || x.reason || x.lastError || '') : '');
         /* الرسالة العامة القديمة («حصل خطأ تقني — التفاصيل في السجل») مابتسمّيش حاجة،
            والسجل مافيهوش تفاصيل للمحاولة دي. بنقول كده بدل ما نطبعها. */
         var GENERIC = /^فشل الطلب:\s*حصل خطأ تقني( — التفاصيل في السجل)?$/;
@@ -835,6 +921,7 @@
           if (GENERIC.test(why.trim())) {
             box.appendChild(el('div', { class: 'ms-text', text: 'الخطأ اللي اتسجل رسالة عامة قديمة (مش مسمّاة)، والسجل مافيهوش تفاصيل للمحاولة دي — نوع الخطأ مش معروف.' }));
           } else {
+            if (rep && rep.whyFrom === 'log') box.appendChild(el('div', { class: 'ms-meta', text: 'السبب ده من سطر المحاولة في سجل العامل، مش من رسالة عامة' }));
             box.appendChild(el('div', { class: 'ms-text', text: why.slice(0, 180) }));
           }
         }

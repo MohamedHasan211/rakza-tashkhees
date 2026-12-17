@@ -307,6 +307,8 @@ html[dir="ltr"] .steps { flex-direction: row; }
 .ms-head{ display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:12px; }
 .ms-state{ font-weight:700; font-size:13px; color:var(--accent); }
 .ms-state.bad{ color:var(--danger); }
+/* التخطّي المتعمَّد (مرفوض كتير / موقوف بقرار) مش عطل: محايد، والأحمر للفشل الحقيقي بس */
+.ms-state.skip{ color:inherit; opacity:.6; font-weight:600; }
 .ms-text{ font-size:13px; line-height:1.8; margin:4px 0; opacity:.9; }
 .ms-meta{ font-size:11.5px; opacity:.6; margin-top:2px; }
 .ms-path{ direction:ltr; unicode-bidi:isolate; display:inline-block; text-align:left; }

@@ -60,8 +60,11 @@ function createSources(opts) {
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
       const sources = (Array.isArray(d.sources) ? d.sources : []).map(migrate);
-      return { sources: sources, requests: Array.isArray(d.requests) ? d.requests : [] };
-    } catch (e) { return { sources: [], requests: [] }; }
+      /* cursor = من فين تبدأ الدورة الجاية. من غيره الدورة كانت بتبدأ من أول
+         القايمة كل مرة، والمصادر اللي في آخرها مابتتقراش أبدًا. */
+      const cursor = Number(d.cursor) || 0;
+      return { sources: sources, requests: Array.isArray(d.requests) ? d.requests : [], cursor: cursor };
+    } catch (e) { return { sources: [], requests: [], cursor: 0 }; }
   }
   function writeAll(doc) { atomic.writeJson(file, doc); return doc; }
   function list() { return readAll(); }
@@ -208,14 +211,46 @@ function createSources(opts) {
        لأن `add()` بيكتب الملف بنفسه، ولو كتبنا نسخة قديمة فوقه هنمسح المصادر الجديدة. */
     const updates = {};
     const refusals = [];
+    /* المصادر اللي الدورة دي شافتها ومااتحاولتش (مرفوضة كتير) — بتتسجل بسببها
+       عشان الصف مايفضلش بنفس الكلام من غير تفسير. */
+    const skips = [];
+    const attempted = {};
     /* كل محاولة سحب بتتسجل بنتيجتها (نجحت/فشلت وليه). من غير كده، عامل بدأ ومات
        قبل أي نتيجة كان بيبان كإنه ماعملش حاجة، والسجل مافيهوش سطر يقول إنه حاول. */
     const attempts = [];
     fs.mkdirSync(mediaDir, { recursive: true });
 
-    for (let i = 0; i < doc.sources.length && summary.sources < maxSources; i++) {
+    /* الدورة بتبدأ من الـcursor وتلف على القايمة كلها، مش من أولها كل مرة:
+       قبل كده أول ١٢ مصدر كانوا بياخدوا الميزانية كلها، والمصادر الجديدة
+       (اللي بتتضاف من الفيدات) كانت بتفضل «لسه ما اتحاولتش» للأبد.
+       `looked` سقف المصادر اللي الدورة بتشوفها (اتحاولت أو اتخطّت)، عشان
+       الدورة تفضل محدودة الوقت حتى لو كل المصادر مرفوضة. */
+    const total = doc.sources.length;
+    let start = Number(doc.cursor) || 0;
+    if (start >= total) start = 0;
+    let looked = 0;
+    let lastIdx = start;
+    summary.looked = 0;
+    summary.skipped = [];
+    for (let k = 0; k < total && looked < maxSources; k++) {
+      const i = (start + k) % total;
       const src = doc.sources[i];
-      if (src.state === 'refused' && src.tries > 3) continue;
+      lastIdx = i;
+      looked++;
+      summary.looked = looked;
+      /* كل مصدر بتشوفه الدورة بيتكتب له وقت «اتشاف» — حتى لو ماتحاولش. */
+      const seenAt = now();
+      updates[src.url] = Object.assign({}, updates[src.url], { lastLookedAt: seenAt });
+      if (src.state === 'refused' && src.tries > 3) {
+        /* التخطّي بيتكتب: امتى، وليه، ومحتاج إيه عشان يرجع. السطر اللي مابيقولش
+           حاجة جديدة هو العيب اللي محمد شافه. */
+        const skipWhy = 'مرفوض ' + (src.tries || 0) + ' مرة — مش بيتحاول تاني لحد ما يترجّع بإيدك';
+        updates[src.url] = Object.assign({}, updates[src.url], { lastSkip: { at: seenAt, why: skipWhy, kind: 'refused' } });
+        summary.skipped.push({ url: src.url, why: skipWhy });
+        skips.push({ url: src.url, why: skipWhy });
+        continue;
+      }
+      attempted[src.url] = true;
       const robots = await robotsFor(src.url);
       let pathname = '/';
       try { pathname = new URL(src.url).pathname; } catch (e) {}
@@ -325,9 +360,12 @@ function createSources(opts) {
       });
     }
     const fresh = readAll();
+    /* محاولة حقيقية بتمسح أثر التخطّي القديم: الصف بيقول آخر حاجة حصلت فعلاً. */
+    Object.keys(attempted).forEach(function (u) { if (updates[u]) updates[u].lastSkip = null; });
     fresh.sources.forEach(function (rec) {
       if (updates[rec.url]) Object.assign(rec, updates[rec.url]);
     });
+    fresh.cursor = total ? ((lastIdx + 1) % total) : 0;
     refusals.forEach(function (r) {
       const hit = fresh.requests.filter(function (x) { return x.url === r.url; })[0];
       if (hit) { hit.why = r.why; hit.at = now(); hit.tries = (hit.tries || 1) + 1; }
@@ -335,7 +373,8 @@ function createSources(opts) {
     });
     writeAll(fresh);
     attempts.forEach(function (a) { log({ event: 'fetch-attempt', url: a.url, ok: a.ok, why: a.why || '' }); });
-    log({ event: 'collect-cycle', sources: summary.sources, items: summary.items, collected: summary.collected.length, refused: summary.refused.length });
+    skips.forEach(function (s2) { log({ event: 'source-skipped', url: s2.url, why: s2.why }); });
+    log({ event: 'collect-cycle', sources: summary.sources, looked: summary.looked || 0, skipped: (summary.skipped || []).length, items: summary.items, collected: summary.collected.length, refused: summary.refused.length });
     return summary;
   }
 

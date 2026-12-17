@@ -2182,33 +2182,27 @@ if (!gotLock) {
     } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
+  /* مجلد بيانات مرصد: نفس المسار اللي العامل بيكتب فيه، مرة واحدة. */
+  const MARSAD_DATA_ROOT = path.join(USER_DIR, 'marsad-data', 'rakza');
+
+  /* حالة العامل وقت السؤال: القفل + النبضة + آخر سطر في سجله (marsad/view.js).
+     الشاشة بتحتاجها جنب المصادر والطابور، لأن الصف اللي مستني لازم يقول
+     «مفيش عامل شغال» بدل ما يفضل يقول «في الطابور» للأبد. */
+  function marsadWorkerNow() {
+    try {
+      const view = require('./marsad/view');
+      let st = null;
+      try { st = marsad ? marsad.status() : null; } catch (e) { st = null; }
+      return view.workerState(MARSAD_DATA_ROOT, st);
+    } catch (e) { log('marsad worker state failed: ' + (e && e.message || e)); return null; }
+  }
+
   ipcMain.handle('marsad:queue', function () {
     if (!marsadStore) return marsadNoStore;
-    const progress = require('./marsad/progress');
-    const q = marsadStore.queue();
-    return {
-      ok: true,
-      jobs: (q.jobs || []).map(function (j) {
-        return { id: j.id, kind: j.kind, state: j.state, stage: j.stage, reason: j.reason || '', note: j.note || '',
-          source: j.sourceUrl || j.source || '', createdAt: j.createdAt,
-          category: j.category || '', title: j.title || '', format: j.format || '',
-          name: (function () {
-            if (j.title) return String(j.title);
-            const src = String(j.sourceUrl || j.source || '');
-            try { return path.basename(decodeURIComponent(src)); } catch (e) { return path.basename(src); }
-          })(),
-          shortSource: (function () {
-            const src = String(j.sourceUrl || j.source || '');
-            if (/^https?:\/\//i.test(src)) { try { const u = new URL(src); return u.hostname + u.pathname.slice(0, 40); } catch (e) { return src.slice(0, 60); } }
-            const parts = src.split(/[\\/]/).filter(Boolean);
-            return parts.slice(-2).join('\\');
-          })(),
-          updatedAt: j.updatedAt || j.createdAt || null,
-          priority: !!j.priorityAt, stageStartedAt: j.stageStartedAt || null,
-          progress: progress.progressOf(j),
-          done: Object.keys(j.done || {}) };
-      })
-    };
+    try {
+      const view = require('./marsad/view');
+      return view.queueView({ store: marsadStore, root: MARSAD_DATA_ROOT, worker: marsadWorkerNow() });
+    } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
   ipcMain.handle('marsad:review', function () {
@@ -2250,10 +2244,10 @@ if (!gotLock) {
   /* المصادر: قراءة بس لمحمد — مفيش إدخال ولا زرار */
   ipcMain.handle('marsad:sources', function () {
     try {
-      const { createSources } = require('./marsad/sources');
-      const src = createSources({ root: path.join(USER_DIR, 'marsad-data', 'rakza') });
-      const d = src.list();
-      return { ok: true, sources: d.sources || [], requests: d.requests || [] };
+      const view = require('./marsad/view');
+      let jobs = [];
+      try { jobs = (marsadStore ? marsadStore.queue().jobs : []) || []; } catch (e) { jobs = []; }
+      return view.sourcesView({ root: MARSAD_DATA_ROOT, worker: marsadWorkerNow(), jobs: jobs });
     } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 
