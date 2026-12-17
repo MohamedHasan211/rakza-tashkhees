@@ -77,8 +77,9 @@ async function cursorTest() {
 async function skipTest() {
   const f = fixture();
   const dead = 'https://dead.example/feed';
+  /* park: true = المصدر رفضنا (404/403/دخول). ده اللي بيتوقف بعد كام محاولة. */
   writeCollector(f.root, { sources: [
-    { url: dead, kind: 'feed', state: 'refused', reason: 'الموقع رجّع 500', lastFetchAt: '2026-12-10T09:00:00.000Z', tries: 5, items: 0, collected: 0, title: '', addedAt: '2026-12-09T09:00:00.000Z' },
+    { url: dead, kind: 'feed', state: 'refused', park: true, reason: 'الموقع رجّع 404', lastFetchAt: '2026-12-10T09:00:00.000Z', tries: 5, items: 0, collected: 0, title: '', addedAt: '2026-12-09T09:00:00.000Z' },
     { url: 'https://live.example/feed', kind: 'feed', state: 'new', reason: '', lastFetchAt: null, items: 0, collected: 0, title: '', addedAt: new Date().toISOString() }
   ], requests: [] });
   const src = createSources({
@@ -93,6 +94,91 @@ async function skipTest() {
   ok(!!rec.lastLookedAt, 'المصدر ماتسجلش إن الدورة شافته');
   ok(view ? view.sourceReport(f.root, rec, Date.now()).state === 'skipped' : false, 'الشاشة مابتقراش التخطّي كحالة');
   ok(view ? /ماتحاولش/.test(view.sourceReport(f.root, rec, Date.now()).word) : false, 'كلمة الصف مش بتقول إنه ماتحاولش');
+}
+
+/* ---------- ٢ب) التوقف على الرفض بس، والعطل المؤقت بيتعاد ----------
+   wamda رجّع 504 واتوقف بعد ١١ محاولة: السيرفر كان واقع، مش رافضنا. */
+async function parkTest() {
+  const f = fixture();
+  const mk = function (url, extra) { return Object.assign({ url: url, kind: 'feed', state: 'refused', reason: '', lastFetchAt: null, tries: 9, items: 0, collected: 0, title: '', addedAt: '2026-12-10T09:00:00.000Z' }, extra || {}); };
+  writeCollector(f.root, { sources: [
+    mk('https://e504.example/feed'),                                   // 504: سيرفر واقع
+    mk('https://e403.example/feed'),                                   // 403: رفض
+    mk('https://e404.example/feed')                                    // 404: مش موجود
+  ], requests: [] });
+  const src = createSources({
+    root: f.root,
+    get: async function (u) {
+      if (/e504/.test(u)) return { status: 504, headers: {}, finalUrl: u, contentType: 'text/html', body: Buffer.from('<html><body>down</body></html>') };
+      if (/e403/.test(u)) return { status: 403, headers: {}, finalUrl: u, contentType: 'text/html', body: Buffer.from('<html><body>no</body></html>') };
+      return { status: 404, headers: {}, finalUrl: u, contentType: 'text/html', body: Buffer.from('<html><body>gone</body></html>') };
+    }
+  });
+  await src.cycle({ maxSources: 12, maxAdds: 0 });
+  const by = function (h) { return readCollector(f.root).sources.filter(function (x) { return x.url.indexOf(h) >= 0; })[0]; };
+  const w504 = by('e504'), w403 = by('e403'), w404 = by('e404');
+  ok(w504.park === false, '504 لسه بيتوقف — ده سيرفر واقع مش رفض');
+  ok(!!w504.nextTryAt && new Date(w504.nextTryAt).getTime() > Date.now(), '504 من غير موعد إعادة');
+  ok(w504.lastAttempt && w504.lastAttempt.status === 504, 'حالة 504 مش متسجلة في المحاولة');
+  ok(w504.lastAttempt && w504.lastAttempt.code === 'HTTP', 'نوع المحاولة مش متسجل');
+  const rep504 = view.sourceReport(f.root, w504, Date.now());
+  ok(rep504.code === 'HTTP' && rep504.status === 504, 'الكود والحالة مش واصلين للشاشة: ' + rep504.code + '/' + rep504.status);
+  ok(rep504.op === 'fetch', 'العملية مش واصلة للشاشة: ' + rep504.op);
+  ok(w403.park === true, '403 مش متوقف');
+  ok(w404.park === true, '404 مش متوقف');
+  ok(!w403.nextTryAt && !w404.nextTryAt, 'اللي رفضنا ليه موعد إعادة؟');
+  /* واللي بيتأجل بيتكتب له ليه، مش بيسكت */
+  const src2 = createSources({
+    root: f.root,
+    get: async function (u) { return { status: 504, headers: {}, finalUrl: u, contentType: 'text/html', body: Buffer.from('<html><body>down</body></html>') }; }
+  });
+  await src2.cycle({ maxSources: 12, maxAdds: 0 });
+  const w504b = by('e504');
+  ok(!!w504b.lastSkip && /مؤجل/.test(w504b.lastSkip.why), 'التأجيل مش مكتوب في الصف: ' + (w504b.lastSkip && w504b.lastSkip.why));
+}
+
+/* ---------- ٢د) اللفّة الكاملة على القايمة محدودة ----------
+   في ملف محمد ٤ مصادر مالهاش محاولة خالص: اتضافوا ١٢:٥٩ والدورة اللي بعدهم
+   شافت ١٢ مصدر بس من ٤٠. يعني اللفّة الكاملة كانت بتاخد أكتر من نص ساعة،
+   والمصادر اللي في آخر القايمة بتفضل «لسه ما اتحاولتش» لحد ما يجي دورها. */
+async function sweepTest() {
+  const f = fixture();
+  const sources = [];
+  for (let i = 0; i < 40; i++) sources.push({ url: 'https://s' + i + '.example/feed', kind: 'feed', state: 'new', reason: '', lastFetchAt: null, items: 0, collected: 0, title: '', addedAt: new Date().toISOString() });
+  writeCollector(f.root, { sources: sources, requests: [] });
+  const src = createSources({
+    root: f.root,
+    get: async function () { return { status: 500, headers: {}, finalUrl: 'https://x/', contentType: 'text/html', body: Buffer.from('<html><body>err</body></html>') }; }
+  });
+  await src.cycle({ maxAdds: 0 });
+  let looked = readCollector(f.root).sources.filter(function (x) { return !!x.lastLookedAt; }).length;
+  ok(looked >= 24, 'الدورة ماشافتش غير ' + looked + ' من ٤٠');
+  await src.cycle({ maxAdds: 0 });
+  looked = readCollector(f.root).sources.filter(function (x) { return !!x.lastLookedAt; }).length;
+  ok(looked === 40, 'بعد دورتين لسه ' + (40 - looked) + ' مصدر ماشافهمش حد — ده اللي كان بيخلي ٤ مصادر «لسه ما اتحاولتش»');
+}
+
+/* ---------- ٢ج) مهلة الشبكة ليها اسم، مش «حصل خطأ تقني» ----------
+   أربع مصادر في ملف محمد فشلت ٦٠–٧٢ مرة والسبب مكتوب «حصل خطأ تقني — التفاصيل
+   في السجل». السبب إن http.get كان بيرمي رسالة عربي من غير كود. */
+async function timeoutNameTest() {
+  const httpMod = require(path.join(PATHS.marsadDir, 'http.js'));
+  const whyMod = require(path.join(PATHS.marsadDir, 'why.js'));
+  const srv = http.createServer(function () { /* بياخد الطلب ومابيردش */ });
+  await new Promise(function (r) { srv.listen(0, '127.0.0.1', r); });
+  const port = srv.address().port;
+  let err = null;
+  try { await httpMod.get('http://127.0.0.1:' + port + '/hang', { timeoutMs: 300 }); } catch (e) { err = e; }
+  try { srv.close(); } catch (e) {}
+  ok(!!err, 'الطلب الواقف مارجعش خطأ خالص');
+  ok(err && err.code === 'ETIMEDOUT', 'الخطأ من غير كود مهلة: ' + (err && err.code));
+  const txt = whyMod.arabicWhy(err);
+  ok(/اتأخر|ماردّش/.test(txt), 'المهلة لسه بتطلع «حصل خطأ تقني»: ' + txt);
+  ok(!/التفاصيل في السجل/.test(txt), 'الرسالة العامة لسه هي اللي بتطلع: ' + txt);
+  /* وكود الشبكة بيتحفظ لما الطلب يفشل */
+  const dead = httpMod.get('http://127.0.0.1:1/none', { timeoutMs: 500 }).catch(function (e) { return e; });
+  const e2 = await dead;
+  ok(e2 && !!e2.code && e2.code !== 'EREQUEST', 'كود الخطأ الأصلي ضاع: ' + (e2 && e2.code));
 }
 
 /* ---------- ٣) السبب بيتقرا من سجل العامل لما المسجّل رسالة عامة ---------- */
@@ -175,6 +261,51 @@ function toneTest() {
   ok(/\.ms-state\.skip\{/.test(css), 'مفيش ستايل محايد للتخطّي (.ms-state.skip)');
 }
 
+/* ---------- ٣د) عدّاد المصادر تقسيم، مش تلات عدّادات مستقلة ----------
+   محمد شاف على شاشته «٤٠ مصدر · ٣٤ آخر محاولة نجحت · ٢٠ آخر محاولة فشلت».
+   مجموعهم ٥٤ وده مستحيل لقايمة فيها ٤٠. الشاشة كانت بتحسب تلات عدّادات من نفس
+   المصفوفة، فمفيش حاجة كانت بتمنع رقم مستحيل. بعد: العدّاد بيتحسب مرة واحدة في
+   marsad/view.js كتقسيم (كل مصدر في خانة واحدة)، فمجموع الأرقام = العدد. */
+function headerTest() {
+  const f = fixture();
+  const mk = function (url, extra) {
+    return Object.assign({ url: url, kind: 'page', state: 'new', reason: '', items: 0, collected: 0, title: '', addedAt: '2026-12-15T08:00:00.000Z', lastFetchAt: null }, extra || {});
+  };
+  writeCollector(f.root, { sources: [
+    mk('https://a.example/1', { lastAttempt: { at: '2026-12-15T10:00:00.000Z', ok: true, why: '' } }),
+    mk('https://a.example/2', { lastAttempt: { at: '2026-12-15T10:00:00.000Z', ok: true, why: '' } }),
+    mk('https://b.example/3', { lastAttempt: { at: '2026-12-15T10:00:00.000Z', ok: false, why: 'الموقع رجّع 500' } }),
+    mk('https://c.example/4', { state: 'refused', tries: 7, lastLookedAt: '2026-12-15T10:00:00.000Z', lastSkip: { at: '2026-12-15T10:00:00.000Z', why: 'مرفوض ٧ مرة — مش بيتحاول تاني لحد ما يترجّع بإيدك' } }),
+    mk('https://d.example/5', { lastAttempt: { at: null, ok: null, why: 'فشل قديم من غير وقت', unknown: true } }),
+    mk('https://e.example/6', {})
+  ], requests: [] });
+  if (!view) { ok(false, 'مفيش marsad/view.js: ' + viewErr); return; }
+  const sv = view.sourcesView({ root: f.root, worker: { alive: true }, fetchOn: true });
+  const sum = sv.summary;
+  ok(sum.total === 6, 'عدد المصادر غلط: ' + sum.total);
+  ok(sum.ok === 2 && sum.fail === 1 && sum.skipped === 1 && sum.unknown === 1 && sum.never === 1,
+    'التقسيم غلط: ' + JSON.stringify(sum));
+  ok(sum.partitioned === true, 'التقسيم مابيساويش العدد');
+  ok((sum.ok + sum.fail + sum.skipped + sum.unknown + sum.never) === sum.total, 'مجموع الخانات مش عدد المصادر');
+
+  /* والسطر اللي بيتعرض: الرقم الأول هو العدد، وباقي الأرقام مجموعهم = العدد */
+  const toLatin = function (t) { return String(t).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }); };
+  ok(!!sv.header && /مصدر في القايمة/.test(sv.header), 'مفيش سطر عدّاد: ' + sv.header);
+  const nums = (toLatin(sv.header).match(/\d+/g) || []).map(Number);
+  ok(nums[0] === 6, 'أول رقم في السطر مش عدد المصادر: ' + sv.header);
+  ok(nums.slice(1).reduce(function (a, b) { return a + b; }, 0) === 6,
+    'أرقام السطر مجموعها مش عدد المصادر: ' + sv.header);
+  /* ومفيش رقم أكبر من العدد نفسه */
+  ok(nums.every(function (x) { return x <= 6; }), 'فيه رقم أكبر من عدد المصادر: ' + sv.header);
+  /* ولما السحب مقفول، السطر بيقول كده */
+  ok(/مقفول من الإعدادات/.test(view.sourcesView({ root: f.root, worker: { alive: true }, fetchOn: false }).header), 'حالة السحب مش في السطر');
+
+  /* الشاشة بتطبع السطر الجاهز، ومابتحسبش عدّادات لوحدها */
+  const ui4 = fs.readFileSync(path.join(PATHS.appDir, 'ui', '_parts', 'ui.4.txt'), 'utf8');
+  ok(/marsadView\.sourcesHeader/.test(ui4), 'الشاشة مابتطبعش سطر العدّاد الجاهز');
+  ok(!/var okCount = srcs\.filter/.test(ui4), 'الشاشة لسه بتحسب عدّاد لوحدها');
+}
+
 /* ---------- ٣ب) قفل ماسكه عملية حية ونبضتها قديمة = واقف، مش شغال ----------
    ده الشكل اللي بيخلّي الشاشة تقول «شغال» والشغل واقف: القفل موجود والـpid حي،
    ومفيش نبضة جديدة من دقيقة. */
@@ -220,17 +351,19 @@ async function liveTest() {
   const srv = http.createServer(function (req, res) {
     if (req.url === '/ok.xml') { res.writeHead(200, { 'content-type': 'application/rss+xml' }); return res.end(feed); }
     if (req.url === '/bad') { res.writeHead(500, { 'content-type': 'text/html' }); return res.end('<html><body>err</body></html>'); }
+    if (req.url === '/gone') { res.writeHead(404, { 'content-type': 'text/html' }); return res.end('<html><body>gone</body></html>'); }
     res.writeHead(404); res.end('no');
   });
   await new Promise(function (r) { srv.listen(0, '127.0.0.1', r); });
   const port = srv.address().port;
   const okUrl = 'http://127.0.0.1:' + port + '/ok.xml';
   const badUrl = 'http://127.0.0.1:' + port + '/bad';
-  const deadUrl = 'http://127.0.0.1:' + port + '/never';
+  const deadUrl = 'http://127.0.0.1:' + port + '/gone';
   writeCollector(f.root, { sources: [
     { url: okUrl, kind: 'feed', state: 'new', reason: '', lastFetchAt: null, items: 0, collected: 0, title: '', addedAt: new Date().toISOString() },
     { url: badUrl, kind: 'page', state: 'new', reason: '', lastFetchAt: null, items: 0, collected: 0, title: '', addedAt: new Date().toISOString() },
-    { url: deadUrl, kind: 'page', state: 'refused', reason: 'الموقع رجّع 500', lastFetchAt: '2026-12-10T09:00:00.000Z', tries: 6, items: 0, collected: 0, title: '', addedAt: '2026-12-09T09:00:00.000Z' }
+    /* مصدر رفضنا (404) ومتوقف من قبل: لازم يتخطّى ويتكتب له سطر، مش يتعاد */
+    { url: deadUrl, kind: 'page', state: 'refused', park: true, reason: 'الموقع رجّع 404', lastFetchAt: '2026-12-10T09:00:00.000Z', tries: 6, items: 0, collected: 0, title: '', addedAt: '2026-12-09T09:00:00.000Z' }
   ], requests: [] });
   const store = new Store(f.root);
   const job = store.addJob({ kind: 'local-video', source: path.join(f.t, 'not-there.mp4') });
@@ -308,8 +441,12 @@ function wiringTest() {
   await cursorTest();
   await skipTest();
   causeTest();
+  await parkTest();
+  await sweepTest();
+  await timeoutNameTest();
   staleCauseTest();
   toneTest();
+  headerTest();
   wedgedTest();
   await liveTest();
   wiringTest();

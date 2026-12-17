@@ -7,6 +7,16 @@ const { URL } = require('url');
 
 const UA = 'RakzaCollector/1.0 (+local analysis tool)';
 
+/* كل خطأ بيطلع من هنا ليه كود. من غيره، الخطأ بيوصل للجامع كرسالة نصية،
+   وarabicWhy مابتعرفش تقرا النص العربي فبتقول «حصل خطأ تقني — التفاصيل في
+   السجل» — وده اللي كان متسجل على أربع مصادر فشلت ٦٠–٧٢ مرة. */
+function fail(message, code, extra) {
+  const e = new Error(message);
+  e.code = code;
+  if (extra) Object.keys(extra).forEach(function (k) { e[k] = extra[k]; });
+  return e;
+}
+
 function get(url, opts) {
   opts = opts || {};
   const maxBytes = opts.maxBytes || (8 * 1024 * 1024);
@@ -26,8 +36,8 @@ function get(url, opts) {
     const reject = function (e) { done(e); };
     function go(u) {
       let parsed;
-      try { parsed = new URL(u); } catch (e) { return reject(new Error('رابط مش صالح: ' + u)); }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return reject(new Error('البروتوكول مش http/https: ' + parsed.protocol));
+      try { parsed = new URL(u); } catch (e) { return reject(fail('رابط مش صالح: ' + u, 'EBADURL')); }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return reject(fail('البروتوكول مش http/https: ' + parsed.protocol, 'EBADURL'));
       const mod = parsed.protocol === 'https:' ? https : http;
       const req = mod.request({
         protocol: parsed.protocol, hostname: parsed.hostname, port: parsed.port || undefined,
@@ -40,13 +50,13 @@ function get(url, opts) {
         if (status >= 300 && status < 400 && loc && hops < maxRedirects) {
           hops++;
           res.resume();
-          try { return go(new URL(loc, parsed).toString()); } catch (e) { return reject(new Error('تحويل لرابط مش صالح')); }
+          try { return go(new URL(loc, parsed).toString()); } catch (e) { return reject(fail('تحويل لرابط مش صالح', 'EBADURL')); }
         }
         const chunks = [];
         let size = 0;
         res.on('data', function (c) {
           size += c.length;
-          if (size > maxBytes) { req.destroy(); return reject(new Error('المحتوى أكبر من السقف (' + Math.round(maxBytes / 1048576) + ' ميجا)')); }
+          if (size > maxBytes) { req.destroy(); return reject(fail('المحتوى أكبر من السقف (' + Math.round(maxBytes / 1048576) + ' ميجا)', 'ETOOBIG')); }
           chunks.push(c);
         });
         res.on('end', function () {
@@ -56,15 +66,17 @@ function get(url, opts) {
           });
         });
       });
-      req.setTimeout(timeoutMs, function () { req.destroy(); done(new Error('الطلب خد وقت أطول من ' + Math.round(timeoutMs / 1000) + ' ثانية')); });
-      req.on('error', function (e) { done(new Error('فشل الطلب: ' + String(e && e.message || e))); });
+      req.setTimeout(timeoutMs, function () { req.destroy(); done(fail('الطلب خد وقت أطول من ' + Math.round(timeoutMs / 1000) + ' ثانية', 'ETIMEDOUT')); });
+      /* كود الخطأ الأصلي بيتحفظ: قبل كده كان بيتشال، واللي فوق كان بيشوف رسالة
+         نصية بس ومش عارف يقول نوع المشكلة. */
+      req.on('error', function (e) { done(fail('فشل الطلب: ' + String(e && e.message || e), String((e && e.code) || 'EREQUEST'))); });
       req.end();
       /* سقف زمني كامل: setTimeout بتاع السوكيت بيقيس السكون بس، فسيرفر بيرسل
          بايت كل شوية أو DNS واقف بيخلي الطلب يفضل مفتوح للأبد — والعامل يبان
          كإنه مات من غير سبب. المهلة دي بتقفل الطلب مهما حصل. */
       const deadline = setTimeout(function () {
         try { req.destroy(); } catch (e) {}
-        done(new Error('الطلب عدّى المهلة الكاملة (' + Math.round(timeoutMs / 1000) + ' ثانية)'));
+        done(fail('الطلب عدّى المهلة الكاملة (' + Math.round(timeoutMs / 1000) + ' ثانية)', 'ETIMEDOUT'));
       }, timeoutMs + 1000);
       deadlineTimer = deadline;
       if (deadline.unref) deadline.unref();

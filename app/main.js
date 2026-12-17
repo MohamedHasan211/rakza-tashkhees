@@ -2247,7 +2247,9 @@ if (!gotLock) {
       const view = require('./marsad/view');
       let jobs = [];
       try { jobs = (marsadStore ? marsadStore.queue().jobs : []) || []; } catch (e) { jobs = []; }
-      return view.sourcesView({ root: MARSAD_DATA_ROOT, worker: marsadWorkerNow(), jobs: jobs });
+      let fetchOn = true;
+      try { fetchOn = settings().marsadFetch !== false; } catch (e) { fetchOn = true; }
+      return view.sourcesView({ root: MARSAD_DATA_ROOT, worker: marsadWorkerNow(), jobs: jobs, fetchOn: fetchOn });
     } catch (e) { return { ok: false, why: String(e && e.message || e) }; }
   });
 

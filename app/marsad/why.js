@@ -14,7 +14,12 @@ function arabicWhy(err) {
   if (/Brave.*\b(401|403)\b/i.test(m)) return 'مفتاح البحث المدفوع مرفوض — اتأكد إنه صح وإن الحساب شغال';
   if (/ECONNREFUSED/i.test(m)) return 'الموقع مش رادّ (الاتصال اترفض)';
   if (/ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(m)) return 'مش لاقي عنوان الموقع (النت أو الاسم)';
-  if (/ETIMEDOUT|timed? ?out/i.test(m)) return 'الموقع اتأخر وماردّش';
+  if (/ETIMEDOUT|EDEADLINE|timed? ?out/i.test(m)) return 'الموقع اتأخر وماردّش';
+  /* الرسايل العربي اللي الكود نفسه بيكتبها (مهلة السوكيت، المهلة الكاملة) —
+     قبل كده مكانتش معروفة، فكانت بتطلع «حصل خطأ تقني — التفاصيل في السجل». */
+  if (/وقت أطول|المهلة الكاملة/.test(m)) return 'الموقع اتأخر وماردّش';
+  if (/أكبر من السقف|ETOOBIG/.test(m)) return 'المحتوى أكبر من الحد المسموح';
+  if (/رابط مش صالح|EBADURL/.test(m)) return 'رابط الموقع مش صالح';
   if (/ECONNRESET|socket hang up/i.test(m)) return 'الاتصال اتقطع في النص';
   if (/certificate|TLS|SSL/i.test(m)) return 'شهادة الموقع مش مقبولة';
   if (/HTTP Error (\d{3})/i.test(m)) return 'الموقع رجّع ' + m.match(/HTTP Error (\d{3})/i)[1];
