@@ -249,6 +249,8 @@ jobs:
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/llm | Out-Null
           New-Item -ItemType Directory -Force Rakza/resources/app/vendor/ffmpeg | Out-Null
           Copy-Item app/*.js,app/package.json Rakza/resources/app/
+          Copy-Item app/Rakza-Measure.cmd,app/measure-local.ar.md Rakza/resources/app/
+          Copy-Item app/Rakza-Measure.cmd Rakza/
           New-Item -ItemType Directory -Force Rakza/resources/app/marsad | Out-Null
           Copy-Item app/marsad/* Rakza/resources/app/marsad/ -Recurse -Force
           if (Test-Path app/marsad-supervisor.js) { Copy-Item app/marsad-supervisor.js Rakza/resources/app/ }

@@ -344,6 +344,7 @@ function createLocalModel(opts) {
     return spawnServer(v.path);
   }
 
+  let childExit = Promise.resolve();
   async function spawnServer(pathToUse) {
     st.port = 20000 + Math.floor(Math.random() * 20000);
     st.token = crypto.randomBytes(24).toString('hex');
@@ -351,8 +352,10 @@ function createLocalModel(opts) {
     const args = ['-m', pathToUse, '--host', '127.0.0.1', '--port', String(st.port), '--api-key', st.token,
       '-c', '2048', '-t', String(threads), '--no-webui'];
     try {
-      const child = spawn(binPath, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const child = spawn(binPath, args, { cwd: opts.runnerCwd || dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       st.pid = child.pid;
+      childExit = new Promise(function (resolve) { child.once('close', resolve); });
+      if (opts.runnerCwd) child.on('error', function () { st.phase = 'error'; st.pid = 0; });
       child.stdout.on('data', function (d) { log('llm: ' + String(d).trim().slice(0, 200)); });
       child.stderr.on('data', function (d) { log('llm: ' + String(d).trim().slice(0, 200)); });
       child.on('exit', function (code) { st.phase = 'stopped'; st.pid = 0; log('llm exit ' + code); });
@@ -362,6 +365,7 @@ function createLocalModel(opts) {
     }
     for (let i = 0; i < 60; i++) {
       await new Promise(function (r) { setTimeout(r, 1000); });
+      if (opts.runnerCwd && !st.pid) { await childExit; return { ok: false, code: 'spawn', message: 'مشغّل النموذج وقف قبل ما يجهز.' }; }
       try {
         const h = await httpJson('GET', '/health', null, st.token, 4000);
         if (h.status === 200) { st.phase = 'ready'; st.error = ''; return { ok: true, port: st.port }; }
@@ -375,6 +379,12 @@ function createLocalModel(opts) {
   function stop() {
     if (st.pid) { try { process.kill(st.pid); } catch (e) {} }
     st.pid = 0; st.phase = 'stopped'; st.port = 0; st.token = '';
+  }
+
+  async function stopAndWait() {
+    const exit = childExit;
+    stop();
+    await exit;
   }
 
   /* سؤال واحد للموديل. بيرجع نص أو بيرمي. مفيش أي نت: 127.0.0.1 بس. */
@@ -393,7 +403,16 @@ function createLocalModel(opts) {
     const d = JSON.parse(r.body);
     st.used++; st.lastAt = new Date().toISOString();
     const msg = ((d.choices || [])[0] || {}).message || {};
-    return { text: String((msg && msg.content) || ((d.choices || [])[0] || {}).text || '') };
+    const result = { text: String((msg && msg.content) || ((d.choices || [])[0] || {}).text || '') };
+    if (o.telemetry) {
+      const choice = (d.choices || [])[0] || {};
+      const usage = d.usage || {}, timings = d.timings || {};
+      result.metrics = { finishReason: choice.finish_reason || null,
+        promptTokens: usage.prompt_tokens ?? timings.prompt_n ?? null,
+        outputTokens: usage.completion_tokens ?? timings.predicted_n ?? null,
+        tokensPerSecond: timings.predicted_per_second ?? null };
+    }
+    return result;
   }
 
   /* مقارنة: نفس النص ونفس الطلب على موديلين، واحد ورا التاني (مش مع بعض، عشان الرام).
@@ -427,7 +446,7 @@ function createLocalModel(opts) {
   }
 
   return {
-    status: status, plan: plan, download: download, start: start, stop: stop, complete: complete,
+    status: status, plan: plan, download: download, start: start, stop: stop, stopAndWait: stopAndWait, complete: complete,
     listGguf: listGguf, setChosen: setChosen, getChosen: getChosen, checkChosen: checkChosen, compare: compare,
     verify: verify, verifyDeep: verifyDeep, modelDir: modelDir, modelPath: function () { return modelPath; }, downloadRunner: downloadRunner,
     setEnabled: function (v) { st.enabled = !!v; if (!st.enabled) stop(); return status(); },
