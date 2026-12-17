@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const httpMod = require('./http');
 const { arabicWhy } = require('./why');
+const { groupWhy, whyLine } = require('./whygroup');
 const atomic = require('./atomic');
 
 function nowIso() { return new Date().toISOString(); }
@@ -323,7 +324,7 @@ function createSources(opts) {
       if (!httpMod.robotsAllows(robots, pathname)) {
         const why = 'robots.txt بيمنع المسار ده';
         const attempt = { at: now(), ok: false, why: why, code: 'ROBOTS', op: 'robots', status: null };
-        attempts.push({ url: src.url, ok: false, why: why });
+        attempts.push({ url: src.url, ok: false, why: why, code: 'ROBOTS', status: null });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why, lastFetchAt: now(), tries: (src.tries || 0) + 1, lastAttempt: attempt, fails: (src.fails || 0) + 1, park: true, nextTryAt: null });
         summary.refused.push({ url: src.url, why: why });
         refusals.push({ url: src.url, why: why, kind: src.kind });
@@ -343,14 +344,13 @@ function createSources(opts) {
            من غيرها كان مكتوب «حصل خطأ تقني — التفاصيل في السجل» ٧٢ مرة. */
         const code = String((e && (e.code || e.cause_code)) || '');
         const attempt = { at: now(), ok: false, why: why, code: code, op: 'fetch', status: null };
-        attempts.push({ url: src.url, ok: false, why: why, code: code });
+        attempts.push({ url: src.url, ok: false, why: why, code: code, status: null });
         const fails = (src.fails || 0) + 1;
         const park = parkPolicy(why) === 'park';
         const patch = { lastFetchAt: now(), tries: (src.tries || 0) + 1, lastAttempt: attempt, fails: fails, park: park,
           nextTryAt: park ? null : new Date(Date.now() + backoffMs(fails)).toISOString() };
         if (src.state === 'ok') {
           updates[src.url] = Object.assign({}, patch, { lastError: why });
-          summary.failed = (summary.failed || 0) + 1;
         } else {
           updates[src.url] = Object.assign({}, patch, { state: 'refused', reason: why });
           summary.refused.push({ url: src.url, why: why });
@@ -366,7 +366,7 @@ function createSources(opts) {
         /* ده محاولة كمان: قبل كده كان بيتكتب «مرفوض» من غير lastAttempt،
            فالصف كان بيفضل يقول نتيجة المحاولة اللي قبلها. */
         const attempt = { at: now(), ok: false, why: wall, code: 'LOGINWALL', op: 'fetch', status: res.status };
-        attempts.push({ url: src.url, ok: false, why: wall, code: 'LOGINWALL' });
+        attempts.push({ url: src.url, ok: false, why: wall, code: 'LOGINWALL', status: res.status });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: wall, lastAttempt: attempt, fails: (src.fails || 0) + 1, park: true, nextTryAt: null });
         summary.refused.push({ url: src.url, why: wall });
         refusals.push({ url: src.url, why: wall, kind: src.kind });
@@ -378,7 +378,7 @@ function createSources(opts) {
         const park = parkPolicy(why) === 'park';
         const fails = (src.fails || 0) + 1;
         const attempt = { at: now(), ok: false, why: why, code: 'HTTP', op: 'fetch', status: res.status };
-        attempts.push({ url: src.url, ok: false, why: why, code: 'HTTP' });
+        attempts.push({ url: src.url, ok: false, why: why, code: 'HTTP', status: res.status });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why, lastAttempt: attempt, fails: fails, park: park,
           nextTryAt: park ? null : new Date(Date.now() + backoffMs(fails)).toISOString() });
         summary.refused.push({ url: src.url, why: why });
@@ -430,7 +430,7 @@ function createSources(opts) {
       if (!media && !pageFeeds.length && looksScriptOnly(res)) {
         const why = 'الصفحة كلها سكربت — مفيش نص ولا رابط ميديا يتقرا بدون متصفح';
         const attempt = { at: now(), ok: false, why: why, code: 'SCRIPTONLY', op: 'parse', status: res.status };
-        attempts.push({ url: src.url, ok: false, why: why, code: 'SCRIPTONLY' });
+        attempts.push({ url: src.url, ok: false, why: why, code: 'SCRIPTONLY', status: res.status });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why, lastAttempt: attempt, fails: (src.fails || 0) + 1, park: true, nextTryAt: null });
         summary.refused.push({ url: src.url, why: why });
         refusals.push({ url: src.url, why: why, kind: src.kind });
@@ -463,7 +463,17 @@ function createSources(opts) {
     writeAll(fresh);
     attempts.forEach(function (a) { log({ event: 'fetch-attempt', url: a.url, ok: a.ok, why: a.why || '' }); });
     skips.forEach(function (s2) { log({ event: 'source-skipped', url: s2.url, why: s2.why }); });
-    log({ event: 'collect-cycle', sources: summary.sources, looked: summary.looked || 0, skipped: (summary.skipped || []).length, items: summary.items, collected: summary.collected.length, refused: summary.refused.length });
+    /* ---------- تجميع أسباب الفشل ----------
+       المحاولات هي المصدر: كل محاولة فاشلة معاها كودها وحالتها، فالتجميع بيتحسب
+       من اللي حصل فعلاً. «فشل ٣» لوحده كان رقم من غير سبب. */
+    const failedList = attempts.filter(function (a) { return !a.ok; }).map(function (a) {
+      return { url: a.url, why: a.why, code: a.code, status: a.status };
+    });
+    summary.failed = failedList.length;
+    summary.fails = failedList;
+    summary.groupWhy = groupWhy(failedList);
+    summary.whyText = whyLine(summary.groupWhy);
+    log({ event: 'collect-cycle', sources: summary.sources, looked: summary.looked || 0, skipped: (summary.skipped || []).length, items: summary.items, collected: summary.collected.length, refused: summary.refused.length, failed: summary.failed, why: summary.groupWhy, whyText: summary.whyText });
     return summary;
   }
 

@@ -10,6 +10,43 @@ const workerLock = require('./marsad/workerlock');
 const launchbg = require('./marsad/launchbg');
 const atomic = require('./marsad/atomic');
 
+/* ---------- سياسة إعادة التشغيل: بتحاول تاني، بس بسقف ----------
+   قبل كده: ٣ محاولات في ١٠ دقايق وبعدها «وقفت» للأبد. عيب واحد عابر الساعة ٢
+   صباحًا كان بيقفل الليلة كلها، ولحد ما حد يدوس «شغّل» مفيش حاجة بتحصل.
+   بعد: فوارق متزايدة (١٠ ثواني ← ٣٠ دقيقة)، والسقف ١٢ محاولة في ٣ ساعات.
+   السقف مقصود: الحاجة اللي بتحاول للأبد من غير ما تقول إنها بتفشل أسوأ من حاجة
+   بتعترف. لما يوصل السقف بيقف ويقولها في سطر واحد، ومحمد بيشوفه في التربيز
+   والكارت. ولو العامل عاش مستقر ١٠ دقايق، العدّاد بيترجع صفر.
+   الدالة هنا خالصة عشان تتختبر من غير تشغيل عمليات. */
+const RESTART_BASE_MS = 10 * 1000;
+const RESTART_MAX_MS = 30 * 60 * 1000;
+const RESTART_CEILING = 12;                  // ١٢ محاولة في النافذة
+const RESTART_WINDOW_MS = 3 * 60 * 60 * 1000; // ٣ ساعات
+const STABLE_MS = 10 * 60 * 1000;            // عاش بنبضة ١٠ دقايق = مستقر
+
+function restartDelayMs(n) {
+  const k = Math.max(1, Number(n) || 1);
+  return Math.min(RESTART_MAX_MS, RESTART_BASE_MS * Math.pow(2, k - 1));
+}
+
+/* nextRestart({restarts, windowStart, now}) → {action, restarts, nextRestartAt, delayMs}
+   action: 'restart' (ابدأ دلوقتي)، 'wait' (لسه في الفارق)، 'give-up' (السقف). */
+function nextRestart(prev, now) {
+  const p = prev || {};
+  const t = Number(now) || Date.now();
+  const windowStart = Number(p.windowStart) || t;
+  const inWindow = (t - windowStart) < RESTART_WINDOW_MS;
+  const restarts = inWindow ? (Number(p.restarts) || 0) : 0;
+  const nextAt = Number(p.nextRestartAt) || 0;
+  if (nextAt && t < nextAt) return { action: 'wait', restarts: restarts, nextRestartAt: nextAt, delayMs: nextAt - t, windowStart: inWindow ? windowStart : t };
+  if (restarts >= RESTART_CEILING) {
+    return { action: 'give-up', restarts: restarts, nextRestartAt: 0, delayMs: 0, windowStart: inWindow ? windowStart : t };
+  }
+  const n = restarts + 1;
+  const delay = restartDelayMs(n);
+  return { action: 'restart', restarts: n, nextRestartAt: t + delay, delayMs: delay, windowStart: inWindow ? windowStart : t };
+}
+
 function createSupervisor(opts) {
   const app = opts.app;
   const userDir = opts.userDir;
@@ -239,6 +276,9 @@ function createSupervisor(opts) {
      أسوأ من حاجة بتعترف إنها ماتت. */
   let watchTimer = null;
   let lastRestartAt = 0;
+  let nextRestartAt = 0;        // إمتى المحاولة الجاية (بعد الفارق المتزايد)
+  let restartWindowStart = 0;   // بداية نافذة السقف
+  let stableSince = null;       // من إمتى العامل شغال بنبضة (لتصفير العدّاد)
 
   /* آخر سطر كتبه العامل. الغرض: إعادة التشغيل نفسها متغطيش سبب الموت.
      لما العامل يموت بعد «بدأ» ويفضل الحارس يعيد تشغيله كل ١٠ ثواني، السجل كان
@@ -295,29 +335,41 @@ function createSupervisor(opts) {
         if (at.running) {
           attachedPid = at.pid;
           if (state === 'restarting') state = 'running';
+          /* العامل مستقر؟ ١٠ دقايق بنبضة جديدة = عدّاد المحاولات يرجع صفر. */
+          if (!stableSince) stableSince = Date.now();
+          if (Date.now() - stableSince >= STABLE_MS && restarts) {
+            restarts = 0; nextRestartAt = 0; restartWindowStart = 0;
+            record('recovered', 'العامل عاش ' + Math.round(STABLE_MS / 60000) + ' دقيقة — عدّاد المحاولات رجع صفر');
+          }
           return;
         }
-        if (restarts > 0 && Date.now() - lastRestartAt > 600000) restarts = 0;
-        if (restarts >= 3) {
+        stableSince = null;
+        const decision = nextRestart({ restarts: restarts, windowStart: restartWindowStart, nextRestartAt: nextRestartAt }, Date.now());
+        restarts = decision.restarts;
+        restartWindowStart = decision.windowStart;
+        nextRestartAt = decision.nextRestartAt;
+        if (decision.action === 'wait') {
+          state = 'restarting';
+          return;
+        }
+        if (decision.action === 'give-up') {
           state = 'failed';
-          /* السبب الحقيقي بيتقال، مش «٣ مرات» وبس: آخر سطر في سجل العامل هو
-             اللي بيقول ليه وقع. من غيره، «وقعت» في التربيز طريق مسدود. */
+          /* السقف بيتقال بسطر واحد فيه آخر سبب معروف، ومحمد بيشوفه في التربيز
+             والكارت — مفيش إعادة محاولة في السكات. */
           const why = deathReason();
-          lastError = 'العامل وقف ٣ مرات في ١٠ دقايق — وقفت المحاولة' + (why ? ' · ' + why : '');
-          record('failed', lastError);
+          lastError = 'وقفت بعد ' + RESTART_CEILING + ' محاولة في ' + Math.round(RESTART_WINDOW_MS / 3600000) + ' ساعات' + (why ? ' · ' + why : '');
+          record('gave-up', lastError);
           log('marsad: ' + lastError);
+          nextRestartAt = 0;
           return;
         }
-        restarts++;
-        lastRestartAt = Date.now();
         state = 'restarting';
-        /* السبب بيتسجل من أول إعادة تشغيل، مش عند الاستسلام بس */
         const rWhy = deathReason();
         if (rWhy) lastError = rWhy;
-        record('restart', rWhy || 'العامل مش موجود');
-        log('marsad: worker is gone, restart ' + restarts + ' of 3' + (rWhy ? ' · ' + rWhy : ''));
+        record('restart', (rWhy || 'العامل مش موجود') + ' · المحاولة ' + restarts + '، الجاية بعد ' + Math.round(decision.delayMs / 1000) + ' ثانية');
+        log('marsad: worker is gone, restart ' + restarts + ' of ' + RESTART_CEILING + ' after ' + Math.round(decision.delayMs / 1000) + 's' + (rWhy ? ' · ' + rWhy : ''));
         noteRespawn(restarts, 'watchdog');
-        setTimeout(function () { if (!stopping) { state = 'stopped'; start(); } }, 3000);
+        setTimeout(function () { if (!stopping) { state = 'stopped'; start(); } }, Math.min(3000, decision.delayMs));
       } catch (e) {}
     }, 5000);
     if (watchTimer.unref) watchTimer.unref();
@@ -416,6 +468,8 @@ function createSupervisor(opts) {
       /* السبب المختصر لوحده (من غير جملة «٣ مرات»): التربيز بيعرض ده، عشان
          الرمز التشخيصي (EPIPE مثلاً) يوصل بدل ما يتقطع في نص جملة طويلة. */
       reason: deathReason(),
+      nextRestartAt: nextRestartAt || null,
+      restartCeiling: RESTART_CEILING,
       heartbeat: hb,
       dataRoot: dataRoot,
       tools: {
@@ -439,4 +493,11 @@ function createSupervisor(opts) {
   return { start, stop, stopAsync, status, heartbeat, rolePath, dataRoot, readings: readingsSummary, record: record, READING_INTERVAL_MS: READING_INTERVAL_MS };
 }
 
-module.exports = { createSupervisor, workerEnvFor: function (base, binEnv, fetchEnabled) { return Object.assign({}, base, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchEnabled === false ? '0' : '1' }); } };
+module.exports = {
+  createSupervisor,
+  nextRestart: nextRestart,
+  restartDelayMs: restartDelayMs,
+  RESTART_CEILING: RESTART_CEILING,
+  RESTART_WINDOW_MS: RESTART_WINDOW_MS,
+  RESTART_MAX_MS: RESTART_MAX_MS,
+  workerEnvFor: function (base, binEnv, fetchEnabled) { return Object.assign({}, base, binEnv, { ELECTRON_RUN_AS_NODE: '1', MARSAD_FETCH: fetchEnabled === false ? '0' : '1' }); } };

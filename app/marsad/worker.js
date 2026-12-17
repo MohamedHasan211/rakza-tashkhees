@@ -782,7 +782,9 @@ async function collectOnce(force) {
     const src = createSources({ root: ROOT, log: log, progress: writeProgress });
     src.seedIfEmpty();
     const sum = await src.cycle({});
-    log({ event: 'collect-done', sources: sum.sources || 0, looked: sum.looked || 0, items: sum.items || 0, failed: sum.failed || 0, refused: (sum.refused || []).length, skipped: (sum.skipped || []).length });
+    /* الأسباب المجمّعة بتوصل السجل مع نفس سطر الدورة: «فشل 3 (سيرفر: 2 · مهلة: 1)»
+       بدل رقم من غير تفسير، ومحمد مايفتحش السجل عشان يعرف نوع العطل. */
+    log({ event: 'collect-done', sources: sum.sources || 0, looked: sum.looked || 0, items: sum.items || 0, failed: sum.failed || 0, refused: (sum.refused || []).length, skipped: (sum.skipped || []).length, why: sum.groupWhy || {}, whyText: sum.whyText || '' });
     const queueNow = store.queue();
     sum.collected.forEach(function (c) {
       /* نفس الملف مابيدخلش مرتين: لو فيه شغلانة بنفس الملف أو بنفس الرابط، بنعديها.
