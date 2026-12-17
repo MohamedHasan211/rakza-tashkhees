@@ -17,17 +17,37 @@ const ARG_B = process.argv[2] || '';
    worker.js:64 قبل أول سطر شغل، ثمان مرات في يومين، والمشرف استسلم بعد تلات
    محاولات — والمصادر والطابور قعدوا ساكتين لأن العامل ماعاش لحد ما يكتب حاجة.
    الحل: نسمع الحدث ونبلعه، والكتابة تبقى محروسة، والسجل على الملف هو الأصل. */
-function isStreamError(e) {
+/* الأكواد اللي بتطلع من الكتابة على ماسورة/مقبض، وليها اسم بالعربي في السجل.
+   ECONNRESET و ENOSPC/EIO كمان: المشغّل بيحوّل المخرج لملف، فقرص مليان بيدي
+   ENOSPC — والموتة دي لازم تتسمّى مش تختفي. */
+const STREAM_CODES = { EPIPE: 'الماسورة اتقفلت', EBADF: 'مقبض غير صالح', ECONNRESET: 'الاتصال اتقطع',
+  ENOSPC: 'القرص مليان', EIO: 'خطأ قراءة/كتابة على القرص', ERR_STREAM_DESTROYED: 'الماسورة اتقفلت',
+  ERR_STREAM_WRITE_AFTER_END: 'الكتابة بعد قفل الماسورة' };
+function streamErrorText(e) {
   const code = String((e && (e.code || e.cause_code)) || '');
-  return code === 'EPIPE' || code === 'EBADF' || code === 'ERR_STREAM_DESTROYED' ||
-    code === 'ERR_STREAM_WRITE_AFTER_END' || /broken pipe/i.test(String((e && e.message) || ''));
+  const why = STREAM_CODES[code] || 'خطأ كتابة على المخرج';
+  return why + (code ? ' (' + code + ')' : '') + ': ' + String((e && e.message) || '').slice(0, 120);
 }
-function ignoreStreamErrors(stream) {
+/* المستمع ده بيبلع حدث الخطأ على الـstream (من غيره Node بيرميه uncaughtException
+   ويقتل العملية)، وبيسجّله على الملف بكوده. مش بيلمس أي استثناء تاني: أي عطل
+   حقيقي في الشغل بيروح للمعالجات تحت وبيتكتب worker-crash. */
+let streamErrSeen = 0;
+function watchStreamErrors(stream, name) {
   if (!stream || typeof stream.on !== 'function') return;
-  try { stream.on('error', function () {}); } catch (e) {}
+  try {
+    stream.on('error', function (e) {
+      if (streamErrSeen >= 5) return;
+      streamErrSeen++;
+      bootLog({ event: 'stream-write-failed', stream: name, code: String((e && (e.code || e.cause_code)) || ''), error: streamErrorText(e) });
+    });
+  } catch (e) {}
 }
-ignoreStreamErrors(process.stdout);
-ignoreStreamErrors(process.stderr);
+watchStreamErrors(process.stdout, 'stdout');
+watchStreamErrors(process.stderr, 'stderr');
+/* booted = التحميل خلص والبرنامج بدأ. قبل كده أي انفجار هو انفجار تحميل
+   (بيتكتب جنب role.json)، وبعده هو انفجار شغل (بيتكتب في مجلد البيانات).
+   من غير الفرق ده، عطل في نص الشغل كان بيتكتب «وقع قبل ما يبدأ». */
+let booted = false;
 function writeSafe(stream, text) {
   if (!stream || stream.destroyed || stream.writableEnded) return false;
   try { stream.write(text); return true; } catch (e) { return false; }
@@ -40,8 +60,10 @@ function bootLog(obj) {
   } catch (e) {}
 }
 process.on('uncaughtException', function (e) {
-  /* فشل كتابة على ماسورة/مقبض مش سبب لموت العملية: بيتسجل وبس، والشغل يكمل. */
-  if (isStreamError(e)) { bootLog({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
+  /* بعد ما البرنامج بدأ، المعالج التاني (اللي بيعرف يكتب في مجلد البيانات) هو
+     اللي بيسجل worker-crash. هنا بنرجع بس — ممنوع نكتب «وقع قبل ما يبدأ» على
+     عطل حصل في نص الشغل. */
+  if (booted) return;
   bootLog({ event: 'worker-boot-crash', kind: 'uncaughtException', error: String((e && e.message) || e).slice(0, 300), stack: String((e && e.stack) || '').slice(0, 1200) });
   process.exit(1);
 });
@@ -137,14 +159,8 @@ function crashLog(kind, e) {
     });
   } catch (e2) {}
 }
-process.on('uncaughtException', function (e) {
-  if (isStreamError(e)) { log({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
-  crashLog('uncaughtException', e); dropLock(); process.exit(1);
-});
-process.on('unhandledRejection', function (e) {
-  if (isStreamError(e)) { log({ event: 'stream-write-failed', error: String((e && e.message) || e).slice(0, 200) }); return; }
-  crashLog('unhandledRejection', e); dropLock(); process.exit(1);
-});
+process.on('uncaughtException', function (e) { crashLog('uncaughtException', e); dropLock(); process.exit(1); });
+process.on('unhandledRejection', function (e) { crashLog('unhandledRejection', e); dropLock(); process.exit(1); });
 
 const lockTry = workerLock.take(ROOT, { role: ARG });
 if (!lockTry.ok) {
@@ -777,6 +793,7 @@ async function collectOnce(force) {
 }
 
 (async function main() {
+  booted = true;                     // من هنا بقى «شغل»، مش «تحميل»
   log({ event: 'worker-started', root: ROOT, once: ONCE, fetch: FETCH_ON });
   pump();
   log({ event: 'worker-loop', phase: 'first' });

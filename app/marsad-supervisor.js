@@ -413,6 +413,9 @@ function createSupervisor(opts) {
       restarts: restarts,
       startedAt: startedAt,
       lastError: lastError,
+      /* السبب المختصر لوحده (من غير جملة «٣ مرات»): التربيز بيعرض ده، عشان
+         الرمز التشخيصي (EPIPE مثلاً) يوصل بدل ما يتقطع في نص جملة طويلة. */
+      reason: deathReason(),
       heartbeat: hb,
       dataRoot: dataRoot,
       tools: {

@@ -21,6 +21,9 @@ const { spawn } = require('child_process');
 const PATHS = require('./_paths');
 
 const WORKER = path.join(PATHS.marsadDir, 'worker.js');
+const APP_ROOT = path.join(PATHS.appDir, '..');
+const EPIPE_WRAPPER = path.join(APP_ROOT, 'test', 'win', 'worker-epipe-error-wrapper.js');
+const CRASH_WRAPPER = path.join(APP_ROOT, 'test', 'win', 'worker-crash-wrapper.js');
 const view = require(path.join(PATHS.marsadDir, 'view.js'));
 const tray = require(path.join(PATHS.marsadDir, 'tray.js'));
 
@@ -36,6 +39,17 @@ function fixture() {
     collectors: [], measures: []
   }, null, 2));
   return { t: t, root: path.join(t, 'marsad-data', 'rakza'), role: path.join(t, 'marsad', 'role.json'), boot: path.join(t, 'marsad', 'worker.log') };
+}
+/* العامل في الوضع الدائم (مش once) عشان يفضل عايش لما الغلاف يرمي بعد ٤٠٠ مللي */
+function runWrapper(f, wrapper) {
+  return new Promise(function (resolve) {
+    const c = spawn(process.execPath, [wrapper, f.role], {
+      env: Object.assign({}, process.env, { MARSAD_FETCH: '0', MARSAD_BACKOFF_SEC: '0' }),
+      stdio: ['ignore', 'ignore', 'ignore']
+    });
+    const kill = setTimeout(function () { try { c.kill('SIGKILL'); } catch (e) {} }, 8000);
+    c.on('exit', function (code, signal) { clearTimeout(kill); resolve({ code: code, signal: signal }); });
+  });
 }
 function events(file) {
   try {
@@ -81,6 +95,34 @@ function runWithClosedStdout(f) {
     ok(!fs.existsSync(path.join(f.root, 'worker.lock')), 'القفل اتساب ورا العامل');
   }
 
+  /* ---------- ١ب) عطل حقيقي بكود EPIPE في نص الشغل: ممنوع يتبلع ----------
+     المراجع (١٧ ديسمبر) رمى عطل بكود EPIPE بعد ٤٠٠ مللي في عامل شغال، فاتبلع،
+     والعامل عاش، والسجل كتب stream-write-failed، والشغلانة فضلت «بتشتغل» للأبد.
+     ده بالظبط السكوت اللي الإصلاح ده موجود عشان يمنعه. */
+  {
+    const f = fixture();
+    const r = await runWrapper(f, EPIPE_WRAPPER);
+    const dataEvents = events(path.join(f.root, 'worker.log'));
+    ok(r.code !== 0 && r.code !== null, 'عطل حقيقي بكود EPIPE اتلغى والعامل عاش (خروج ' + r.code + ')');
+    const crash = dataEvents.filter(function (o) { return o.event === 'worker-crash'; })[0];
+    ok(!!crash, 'العطل الحقيقي ماتسجلش worker-crash في سجل البيانات: ' + dataEvents.map(function (o) { return o.event; }).join(','));
+    ok(crash && /عطل حقيقي/.test(String(crash.error || '')), 'سبب العطل مش مكتوب: ' + (crash && crash.error));
+    const boot = events(f.boot);
+    ok(!boot.some(function (o) { return o.event === 'worker-boot-crash'; }),
+      'عطل في نص الشغل اتكتب «وقع قبل ما يبدأ»: ' + boot.map(function (o) { return o.event; }).join(','));
+  }
+
+  /* ---------- ١ج) وعطل عادي في نص الشغل: worker-crash مش worker-boot-crash ---------- */
+  {
+    const f = fixture();
+    const r = await runWrapper(f, CRASH_WRAPPER);
+    const dataEvents = events(path.join(f.root, 'worker.log')).map(function (o) { return o.event; });
+    ok(dataEvents.indexOf('worker-crash') >= 0, 'عطل الشغل مش في سجل البيانات: ' + dataEvents.join(','));
+    const boot = events(f.boot).map(function (o) { return o.event; });
+    ok(boot.indexOf('worker-boot-crash') < 0, 'عطل بعد البداية لسه بيتكتب انفجار تحميل: ' + boot.join(','));
+    ok(r.code !== 0, 'عامل وقع ورجع بكود صفر');
+  }
+
   /* ---------- ٢) انفجار التحميل بيتقرا من السجل اللي جنب role.json ---------- */
   {
     const f = fixture();
@@ -93,10 +135,23 @@ function runWithClosedStdout(f) {
     ok(/EPIPE/.test(w.lastCrash), 'سبب الانفجار مش واصل للشاشة: ' + w.lastCrash);
     ok(w.bootLogPath === f.boot, 'مسار سجل التحميل مش اللي الشاشة بتقراه: ' + w.bootLogPath);
     /* والتربيز بيقول السبب مع «وقعت»، مش «وقعت» وبس */
-    const t = tray.title({ state: 'failed', lastError: 'العامل وقع قبل ما يبدأ: EPIPE: broken pipe, write' });
+    const t = tray.title({ state: 'failed', reason: 'العامل وقع قبل ما يبدأ: EPIPE: broken pipe, write' });
     ok(/وقعت/.test(t), 'التربيز مابقاش يقول وقعت: ' + t);
-    ok(/EPIPE|وقع قبل ما يبدأ/.test(t), 'التربيز مابيقولش السبب: ' + t);
-    ok(/السبب/.test(tray.detail({ state: 'failed', lastError: 'العامل وقع قبل ما يبدأ: EPIPE' })), 'سطر التفاصيل مافيهوش السبب');
+    ok(/EPIPE/.test(t), 'الرمز التشخيصي مش في التولتيب: ' + t);
+    /* القطع بعلامة «…» مش في نص كلمة، والسبب مابيعيدش كلمة الحالة */
+    const long = tray.title({ state: 'failed', reason: 'العامل وقع قبل ما يبدأ: ' + 'x'.repeat(120) });
+    ok(/…$/.test(long), 'القطع مش بعلامة «…»: ' + long.slice(-12));
+    ok((long.match(/وقعت/g) || []).length === 1, 'كلمة الحالة مكررة جوه السبب: ' + long);
+    ok(/السبب/.test(tray.detail({ state: 'failed', reason: 'العامل وقع قبل ما يبدأ: EPIPE' })), 'سطر التفاصيل مافيهوش السبب');
+  }
+
+  /* ---------- ٢ب) أكواد الكتابة اللي ليها اسم (قرص مليان/اتصال اتقطع) ---------- */
+  {
+    const w = fs.readFileSync(path.join(PATHS.marsadDir, 'worker.js'), 'utf8');
+    ['EPIPE', 'EBADF', 'ECONNRESET', 'ENOSPC', 'EIO'].forEach(function (code) {
+      ok(new RegExp(code + ':').test(w), 'الكود ' + code + ' مش معروف في جدول أخطاء الكتابة');
+    });
+    ok(/stream-write-failed/.test(w), 'فشل الكتابة مش بيتسجل في السجل');
   }
 
   /* ---------- ٣) المشرف بيقرا السبب من الملفين، مش من ملف واحد ---------- */

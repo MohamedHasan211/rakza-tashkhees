@@ -27,12 +27,18 @@ function stateWord(status) {
 
 /* العنوان هو التولتيب اللي محمد بيشوفه من غير ما يفتح البرنامج. «وقعت» لوحدها
    طريق مسدود: لازم يقول ليه، من آخر سطر في سجل العامل. */
+function cut(txt, max) {
+  const t = String(txt || '').trim();
+  return t.length > max ? t.slice(0, max).replace(/\s+$/, '') + '…' : t;
+}
 function title(status) {
   const st = status || {};
   const base = 'مرصد: ' + stateWord(st);
-  const why = String(st.lastError || '').trim();
+  /* السبب المختصر (reason) أولاً، وإلا آخر خطأ. القطع بعلامة «…» — ممنوع نقطع
+     في نص كلمة، وممنوع نعيد كلمة الحالة جوه السبب. */
+  const why = String(st.reason || st.lastError || '').trim();
   if (String(st.state || '') !== 'failed' || !why) return base;
-  return base + ' — ' + why.slice(0, 80);
+  return base + ' — ' + cut(why, 60);
 }
 
 /* السطر التفصيلي: الشغلانة الحالية وعدد المستني */
@@ -41,7 +47,7 @@ function detail(status) {
   const hb = st.heartbeat || {};
   const bits = [];
   if (hb.job) bits.push('شغلانة: ' + String(hb.job));
-  if (String(st.state || '') === 'failed' && st.lastError) bits.push('السبب: ' + String(st.lastError).slice(0, 100));
+  if (String(st.state || '') === 'failed' && (st.reason || st.lastError)) bits.push('السبب: ' + cut(st.reason || st.lastError, 100));
   const pending = st.queue && typeof st.queue.pending === 'number' ? st.queue.pending : null;
   if (pending !== null) bits.push('مستني: ' + pending);
   if (st.pid) bits.push('PID ' + st.pid);
