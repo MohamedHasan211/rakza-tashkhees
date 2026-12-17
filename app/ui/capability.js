@@ -83,7 +83,7 @@ window.RakzaCapability = (function () {
     var C = need();
     var out = [];
     C.CAPABILITIES.forEach(function (cap, i) {
-      (C.INDICATORS[cap.id] || []).forEach(function (ind) {
+      (C.INDICATORS[cp.id] || []).forEach(function (ind) {
         out.push({ capId: cap.id, capOrder: i + 1, capName: cap.name, id: ind.id, text: ind.text, rule: ind.rule });
       });
     });
@@ -162,6 +162,66 @@ window.RakzaCapability = (function () {
     return C.planPrice(p);
   }
 
+  /* ---------- من التشخيص لسجل القياس (المحوّل) ----------
+     المشكلة اللي بتحلها: النواة بتقرا سجل قياس، والتشخيص بيطلّع أحكام — ومفيش حاجة
+     بتوصل الاتنين، فالتقدير بيقف على «مفيش قياس» أو على رقم مكتوب بإيد.
+     القاعدة:
+     - points لكل مؤشر: من نتيجة اختبار المحور لو موجودة (>=٧٥ → ٢، >=٥٠ → ١، أقل → ٠)،
+       وإلا من حكم مقاس على المحور (١: فيه فجوة بدليل)، وإلا null — **مش صفر**.
+       صفر معناه «مقيس وواطي»، وnull معناه «مفيش دليل»؛ خلطهم بيدّي رقم من غير دليل.
+     - p لكل مؤشر: بس من بند مرصد مقبول ومصدره مستقل وبيتوصل بالمؤشر صريح
+       (`item.indicator`). الرقم في البند نسبة ٠–١٠٠، بتتحول لكسر. مفيش بند → null
+       والصف بيتكتب عليه noAngoff، والنواة بترفض تحسبه بدل ما تخمّن.
+     - كل صف بيشيل مصدره: measured (من اختبار/حكم) أو evidence (من مرصد) أو none.
+     - غياب مرصد بيتكتب available: 0 — مش الحقل يختفي. */
+  var TEXT_DIM_REV = (function () {
+    var out = {};
+    Object.keys(TEXT_DIM).forEach(function (cap) { (out[TEXT_DIM[cap]] = out[TEXT_DIM[cap]] || []).push(cap); });
+    return out;
+  })();
+
+  function fromDiagnosis(verdicts, test, marsad) {
+    var C = core();
+    var cap = empty();
+    cap.computedFrom = 'diagnosis';
+    var items = Array.isArray(marsad) ? marsad : ((marsad && marsad.items) || []);
+    cap.marsad = { available: Array.isArray(marsad) ? items.length : (marsad && typeof marsad.available === 'number' ? marsad.available : items.length) };
+    cap.provenance = {};
+    if (!C) { cap.computedNote = 'no_core'; return cap; }
+
+    var byDim = {};
+    (verdicts || []).forEach(function (v) {
+      if (v && v.dim && !byDim[v.dim]) byDim[v.dim] = v;
+    });
+
+    /* بند مرصد مربوط بمؤشر: لازم مصدر مستقل + رقم */
+    var evidenceFor = {};
+    items.forEach(function (it) {
+      if (!it || !it.indicator) return;
+      if (it.independent === false) return;
+      var n = Number(it.targetPct);
+      if (!isFinite(n)) return;
+      var p = Math.max(0, Math.min(1, n / 100));
+      if (!evidenceFor[it.indicator]) evidenceFor[it.indicator] = { p: p, url: it.url || '', text: String(it.text || '').slice(0, 160) };
+    });
+
+    (C.CAPABILITIES || []).forEach(function (cp) {
+      var dim = TEXT_DIM[cp.id] || null;
+      var v = dim ? byDim[dim] : null;
+      var pct = (test && dim && test[dim] !== undefined && test[dim] !== null) ? Number(test[dim]) : null;
+      (C.INDICATORS[cp.id] || []).forEach(function (ind) {
+        var pts = null;
+        if (pct !== null && isFinite(pct)) pts = pct >= 75 ? 2 : (pct >= 50 ? 1 : 0);
+        else if (v) pts = 1;                    /* فيه حكم بدليل = فيه فجوة، مش صفر */
+        cap.points[ind.id] = pts;
+        var ev = evidenceFor[ind.id];
+        cap.p[ind.id] = ev ? ev.p : null;
+        cap.provenance[ind.id] = (pts !== null && ev) ? 'measured+evidence' : (pts !== null ? 'measured' : (ev ? 'evidence' : 'none'));
+      });
+    });
+    return cap;
+  }
+
   /* ---------- الحساب ---------- */
   /* بيرجّع ناتج النواة زي ما هو، ومعاه الحالات المعلنة (ليه مفيش رقم) */
   function compute(record, ctx) {
@@ -190,7 +250,8 @@ window.RakzaCapability = (function () {
       noAngoff: noAngoff,
       totalSessions: totalSessions,
       price: priceOut,
-      priceReason: priceOut ? null : (unitPrice === null ? 'no_hourly' : 'no_measurement'),
+      /* السبب الأهم الأول: مفيش قياس = مفيش تقدير، حتى لو سعر الساعة كمان مش متحدد */
+      priceReason: priceOut ? null : (!measured.length ? 'no_measurement' : (unitPrice === null ? 'no_hourly' : 'no_measurement')),
       unitPrice: unitPrice,
       reliability: reliability,
       sdiff: reliability.ok ? reliability.sdiff : null,
@@ -223,6 +284,7 @@ window.RakzaCapability = (function () {
   return {
     VERSION: VERSION,
     DEFAULTS: DEFAULTS,
+    fromDiagnosis: fromDiagnosis,
     PRICE_DEFAULTS: PRICE_DEFAULTS,
     TEXT_DIM: TEXT_DIM,
     empty: empty,

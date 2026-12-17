@@ -111,7 +111,7 @@
         ]));
         if (!leak.ok) repObj = null;   /* مفيش PDF لتقرير فاشل في الفحص */
       } else {
-        repObj = RakzaReports.buildInternal(rec, R, plan, analysisOpts || {});
+        repObj = RakzaReports.buildInternal(rec, R, plan, Object.assign({}, analysisOpts || {}, { analysis: window.__lastAnalysis || null }));
         text = RakzaReports.internalText(repObj);
         /* الفجوة بين تقييمه لنفسه وأدائه الفعلي: بتتحسب من رقم التسجيل + نتيجة الاختبار */
         var gapLine = (function () {
@@ -142,6 +142,34 @@
       el('button', { class: 'btn', type: 'button', onclick: function () { view = 'result'; render(); } }, [document.createTextNode('رجوع للتحليل')])
     ]));
     s.appendChild(page);
+    /* مصادر الأرقام: كل حكم في التقرير الداخلي بيرجع لمصدر بـid، والضغطة بتفتح النص
+       والرابط. اللي من غير مصدر مكتوب عليه كده — مفيش إسناد بالتقريب. */
+    if (reportKind !== 'client' && repObj && repObj.citations && repObj.citations.length) {
+      var citeCard = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'مصادر الأرقام' })]);
+      repObj.citations.forEach(function (c) {
+        var row = el('div', { class: 'ms-item', 'data-cite-id': c.id }, [
+          el('div', { class: 'ms-head' }, [
+            el('span', { class: 'ms-state', text: '[' + c.id + ']' }),
+            el('span', { text: c.ref || 'من غير موضع' })
+          ])
+        ]);
+        var body = el('div', { class: 'ms-meta', style: 'display:none', dir: 'auto' }, [
+          document.createTextNode((c.text || '') + (c.url ? ' · ' + c.url : ''))
+        ]);
+        row.appendChild(el('div', { class: 'ms-actions' }, [
+          el('button', { class: 'btn btn-sm', type: 'button', 'data-cite-open': c.id, onclick: function () {
+            body.style.display = body.style.display === 'none' ? 'block' : 'none';
+          } }, [document.createTextNode('افتح المصدر')])
+        ]));
+        row.appendChild(body);
+        citeCard.appendChild(row);
+      });
+      var noSrc = (repObj.verdicts || []).filter(function (v) { return v.unsourced; });
+      if (noSrc.length) {
+        citeCard.appendChild(el('p', { class: 'hint', text: 'أحكام من غير مصدر في مرصد (' + ar(noSrc.length) + '): ' + noSrc.map(function (v) { return v.dim; }).join('، ') + ' — مفيش مادة اتربطت بيها، ومش منسوبة لمصدر قريب.' }));
+      }
+      s.appendChild(citeCard);
+    }
     s.appendChild(planFileCard(rec, R, mergedAnswers));
     if (reportKind !== 'client') {
       s.appendChild(historyCard(rec, R));

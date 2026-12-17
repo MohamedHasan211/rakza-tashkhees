@@ -93,7 +93,18 @@ window.RakzaReports = (function () {
   function buildInternal(rec, R, plan, opts) {
     opts = opts || {};
     var ctx = (plan && plan.ctx) || {};
-    return {
+    /* الإسناد: لو التحليل (بالمواد المربوطة) وصل، كل حكم بياخد مصاديره من نفس محوره،
+       واللي مفيش له مصدر بيتكتب «من غير مصدر» — مفيش إسناد لمصدر قريب. */
+    var CITE = (typeof window !== 'undefined' && window.RakzaCitations) ? window.RakzaCitations : null;
+    var verdictsIn = (R && R.verdicts) || [];
+    var citationIndex = {};
+    var citations = [];
+    if (CITE && opts.analysis) {
+      verdictsIn = CITE.attach(verdictsIn, opts.analysis);
+      citationIndex = CITE.index(opts.analysis);
+      citations = CITE.appendix(verdictsIn, opts.analysis);
+    }
+    var rep = {
       kind: 'internal',
       version: VERSION,
       brand: 'راكزا — التشخيص',
@@ -118,9 +129,12 @@ window.RakzaReports = (function () {
         return { models: Object.keys(models).map(function (k) { return k + ' (' + models[k] + ')'; }).join('، '), ms: ms, rejected: rejected, notes: f.notes.length };
       })(),
       goal: (rec.answers && rec.answers.q_goal) || '',
-      verdicts: (R && R.verdicts || []).map(function (v) {
+      citations: citations,
+      citationIndex: citationIndex,
+      verdicts: verdictsIn.map(function (v) {
         return {
           dim: v.name, headline: v.headline, why: v.why, source: v.source, confidence: v.confidence,
+          citations: v.citations || [], unsourced: !!v.unsourced, citationNote: v.citationNote || '',
           evidence: (v.evidence || []).map(function (e) {
             return { q: qText(e.q), qid: e.q, a: String(e.value), voice: voiceOfQid(rec, e.q) };
           })
@@ -149,6 +163,7 @@ window.RakzaReports = (function () {
       analysisUsed: opts.analysisUsed || null,
       ctx: ctx
     };
+    return rep;
   }
 
   /* ---------- إجابة المبيعات: بتتسجل داخليًا، ومابتتكتبش في ورقة العميل ----------
@@ -448,7 +463,15 @@ window.RakzaReports = (function () {
         out.push('   دليل: ' + e.q + ' ← ' + e.a);
         if (e.voice) out.push('   من الفويس نوت ' + e.voice.at + ': «' + e.voice.text + '»' + (e.voice.more ? ' (وفي ' + arNum(e.voice.more) + ' مقطع تاني)' : ''));
       });
-      out.push('   المصدر: ' + (v.source || 'استنتاج من إجاباته — مفيش مصدر في المكتبة للقاعدة دي'));
+      /* المصدر: لو الحكم معاه مصادير من مرصد، بنكتبها بـid يقدر يتفتح؛ ولو مفيش، بنقول كده
+         صريح — مفيش إسناد لمصدر قريب عشان الشكل يبقى كامل. */
+      if (v.citations && v.citations.length) {
+        out.push('   المصادر من مرصد: ' + arNum(v.citations.length) + ' — ' +
+          (window.RakzaCitations ? window.RakzaCitations.lineFor(v, rep.citationIndex || {}) : v.citations.join('، ')));
+      } else if (v.unsourced) {
+        out.push('   المصدر: من غير مصدر في مرصد — الحكم ده مبني على إجاباته، ومفيش مادة اتربطت بيه');
+      }
+      out.push('   المصدر الداخلي: ' + (v.source || 'استنتاج من إجاباته — مفيش مصدر في المكتبة للقاعدة دي'));
       out.push('   الثقة: ' + v.confidence + ' من ٣');
     });
     if (rep.voiceStats && rep.voiceStats.total) {
@@ -518,6 +541,14 @@ window.RakzaReports = (function () {
     } else {
       out.push('');
       out.push('الروست: مفيش بند مكانه محدد بالظبط.');
+    }
+    if (rep.citations && rep.citations.length) {
+      out.push('');
+      out.push('فهرس المصادر (كل حكم بيرجع لواحد من دول بالـid):');
+      rep.citations.forEach(function (c) {
+        out.push('  [' + c.id + '] ' + (c.ref || 'من غير موضع') + (c.url ? ' · ' + c.url : ''));
+        if (c.text) out.push('      «' + String(c.text).slice(0, 180) + '»');
+      });
     }
     out.push('مفيش قاعدة لهذا:');
     if (rep.gaps.dimsWithoutEvidence && rep.gaps.dimsWithoutEvidence.length) {
