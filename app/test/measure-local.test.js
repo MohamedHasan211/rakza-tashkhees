@@ -56,8 +56,8 @@ async function main() {
     fs.writeFileSync(realPack, JSON.stringify({ version: 1, cases: [{ id:'fixture', spans: source, tasks: cases()[0].tasks }] }));
     assert.equal(packAt(root).cases[0].id, 'fixture');
     for (const [status, model14, mode, pattern] of [
-      ['ok', m14, false, /١٤ مليار خلّص 6\/6 .*1\.8 ثانية/],
-      ['timeout', m14, true, /ما رجّعش إجابة صالحة جوه الميزانية/],
+      ['ok', m14, false, /١٤ مليار \(Candidate-14B\) خلّص 6\/6 .*1\.8 ثانية/],
+      ['timeout', m14, true, /١٤ مليار \(Candidate-14B\) ما رجّعش إجابة صالحة جوه الميزانية/],
       ['no14', null, false, /١٤ مليار مش متسطّب؛ سؤاله لسه مفتوح/]
     ]) {
       const logs = [];

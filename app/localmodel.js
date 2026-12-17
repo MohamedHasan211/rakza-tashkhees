@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const { spawn } = require('child_process');
+const { fileRole, ggufMetadata } = require('./model-advice');
 
 function readMeta(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, 'model.json'), 'utf8')); }
@@ -103,6 +104,16 @@ function createLocalModel(opts) {
   function setChosen(rec) { chosen = rec && rec.fileName ? rec : null; return chosen; }
   function getChosen() { return chosen; }
   function chosenPath() { return chosen && chosen.fileName ? path.join(modelDir(), chosen.fileName) : ''; }
+  let roleCache = new Map();
+  function roleOf(file, bytes, mtimeMs) {
+    const key = `${bytes}/${mtimeMs}`;
+    const old = roleCache.get(file);
+    if (old && old.key === key) return old.role;
+    const role = fileRole(file, ggufMetadata(file));
+    if (roleCache.size > 256) roleCache = new Map();
+    roleCache.set(file, { key, role });
+    return role;
+  }
   function listGguf() {
     let names = [];
     try { names = fs.readdirSync(modelDir()).filter(function (f) { return /\.gguf$/i.test(f); }); } catch (e) { return []; }
@@ -115,8 +126,9 @@ function createLocalModel(opts) {
       const full = path.join(modelDir(), f);
       let sz = 0, mt = 0;
       try { const stt = fs.statSync(full); sz = stt.size; mt = Math.round(stt.mtimeMs); } catch (e) {}
-      return { fileName: f, path: full, bytes: sz, mtimeMs: mt,
+      return { fileName: f, path: full, bytes: sz, mtimeMs: mt, ...roleOf(full, sz, mt),
         registered: registered[f] || null, chosen: !!(chosen && chosen.fileName === f) };
+    }).filter(function (m) { return m.kind === 'text' || m.kind === 'vision';
     }).sort(function (a, b) { return b.bytes - a.bytes; });
   }
   async function checkChosen(rec) {
@@ -324,6 +336,10 @@ function createLocalModel(opts) {
 
   async function start(opts3) {
     const wantPath = (opts3 && opts3.modelPath) || chosenPath() || modelPath;
+    try {
+      const f = fs.statSync(wantPath);
+      if (roleOf(wantPath, f.size, Math.round(f.mtimeMs)).kind !== 'text') return { ok: false, code: 'not-text', message: 'الملف ده مش موديل تشخيص قابل للتشغيل.' };
+    } catch (_) {}
     if (st.phase === 'ready' && modelPath === wantPath) return { ok: true, port: st.port };
     if (st.phase === 'ready') stop();
     if (opts3 && opts3.modelPath) {

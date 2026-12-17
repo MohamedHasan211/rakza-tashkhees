@@ -1232,6 +1232,7 @@
       if (view === 'library') render();
     }).catch(function () {});
   }
+  if (window.addEventListener) window.addEventListener('focus', function () { if (view === 'library') llmModelsRefresh(); });
   function fileSizeText(n) {
     var v = Number(n) || 0;
     if (v >= 1073741824) return ar((v / 1073741824).toFixed(2)) + ' جيجا';
@@ -1242,12 +1243,40 @@
     var c = el('div', { class: 'card', 'data-no-i18n': '1' }, [el('h2', { text: 'الموديلات اللي على الجهاز' })]);
     var dirLine = (llmModels && llmModels.dir) ? llmModels.dir : '';
     c.appendChild(el('p', { class: 'hint', text: 'الفولدر: ' + dirLine }));
-    c.appendChild(el('p', { class: 'hint', text: 'البرنامج بيعرض ملفات .gguf اللي في الفولدر ده بس. مفيش تنزيل من هنا، ومفيش تبديل تلقائي لموديل جديد ينزل: اللي تختاره هو اللي بيشتغل، وده بيفضل زي ما هو لحد ما تغيّره بنفسك.' }));
+    var list = (llmModels && llmModels.models) || [];
+    var textModels = list.filter(function (m) { return m.kind === 'text' && m.bytes > 0; });
+    var rec = llmModels && llmModels.recommendation;
+    var recommendation = 'بنقرا الموديلات ونتيجة القياس…';
+    if (llmModels) {
+      function plainModel(name) {
+        var full = String(name || '').replace(/\.gguf$/i, '');
+        var allam = full.match(/^ALLaM.*?[-_]ALLaM-(\d+(?:\.\d+)?B)/i) || full.match(/^ALLaM-(\d+(?:\.\d+)?B)/i);
+        return allam ? ('ALLaM ' + allam[1]) : full.replace(/-Instruct(?:-preview)?(?:[-_]Q[^-]+)?$/i, '');
+      }
+      var title = plainModel(rec && rec.model);
+      if (textModels.filter(function (m) { return plainModel(m.fileName) === title; }).length > 1) title = rec.model.replace(/\.gguf$/i, '');
+      if (rec && rec.basis === 'measured') {
+        var best = rec.best;
+        recommendation = 'استخدم ' + title + ': خلّص ' + ar(best.complete) + ' من ' + ar(best.total) + ' في المهلة، ونص الردود خلص خلال ' + ar((best.medianMs / 1000).toFixed(1)) + ' ثانية. ';
+        recommendation += 'درجة الدليل والشكل: ' + ar(best.score) + ' من ' + ar(best.total * 2) + ' في الاختبار بالعربي.';
+      } else if (rec && rec.basis === 'no-fit') {
+        recommendation = 'القياس خلص، بس مفيش موديل جاوب كل الأسئلة جوه المهلة بدليل صالح. مفيش اختيار موصى به من القياس ده.';
+      } else if (rec && rec.basis === 'judgment') {
+        recommendation = 'ترشيح مبدئي، مش نتيجة قياس: استخدم ' + title + (rec.role === 'analysis' ? ' للتحليل الأعمق؛ لسه مانعرفش هيخلص في المهلة عندك ولا لأ.' : ' كبداية؛ لسه ماقسناش الأداء عندك.');
+        if (rec.reason === 'incomplete' || rec.reason === 'stale') recommendation += ' نتيجة القياس المتاحة ماتكفيش لاختيار مؤكد.';
+      } else recommendation = 'مفيش موديل نصّي موجود نرشحه للتشخيص.';
+    }
+    var advice = el('div', { class: 'qhelp', 'data-model-recommendation': '1' }, [
+      el('div', { class: 'qhelp-head', text: rec && rec.basis === 'measured' ? 'ترشيح من قياس جهازك' : 'الموديل اللي أنصحك تستخدمه' }),
+      el('div', { style: 'overflow-wrap:anywhere', text: recommendation })
+    ]);
+    c.appendChild(advice);
     var chosen = llmModels && llmModels.chosen;
-    if (chosen) {
+    var chosenIsText = chosen && textModels.some(function (m) { return m.fileName === chosen.fileName; });
+    if (chosenIsText) {
       var box = el('div', { style: 'margin:8px 0' });
       var crow = el('div', { class: 'chips', style: 'flex-wrap:wrap' });
-      crow.appendChild(el('span', { class: 'pill', text: 'شغال دلوقتي' }));
+      crow.appendChild(el('span', { class: 'pill', text: 'المختار حاليًا' }));
       crow.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: chosen.fileName }));
       box.appendChild(crow);
       box.appendChild(el('div', { class: 'hint', text: 'الحجم: ' + fileSizeText(chosen.bytes) + ' · اتختار في ' + String(chosen.pickedAt || '').slice(0, 16).replace('T', ' ') }));
@@ -1255,9 +1284,9 @@
       box.appendChild(el('div', { class: 'hint', text: 'البصمة دي البرنامج حسبها بنفسه أول ما اخترت الملف. الموديل ملوش أي رأي في أي حكم ولا أي رقم: الأحكام من مكتبة القواعد، والأرقام من إجابات العميل.' }));
       c.appendChild(box);
     } else {
-      c.appendChild(el('p', { class: 'hint', text: 'لسه مفيش موديل مختار. البرنامج شغال عادي من غيره.' }));
+      c.appendChild(el('p', { class: 'hint', text: chosen ? 'الاختيار القديم مش موديل تشخيص متاح. راكزا مش هتبدّله لوحدها.' : 'لسه مفيش موديل مختار. البرنامج شغال عادي من غيره.' }));
     }
-    if (llmCheck && llmCheck.state === 'changed') {
+    if (chosenIsText && llmCheck && llmCheck.state === 'changed') {
       var warn = el('div', { class: 'chips', style: 'margin:8px 0;flex-wrap:wrap' });
       warn.appendChild(el('span', { class: 'pill', style: 'background:var(--danger);color:var(--on-accent)', text: 'البصمة اتغيرت' }));
       warn.appendChild(el('span', { class: 'grow', text: 'الملف اللي في الفولدر اتغير بعد ما اخترته (الحجم أو وقت التعديل مختلف، والبصمة الجديدة مش زي المحفوظة). مش هيشتغل غير لما تدوس «أكد إن ده الملف الصح».' }));
@@ -1265,32 +1294,41 @@
       c.appendChild(warn);
       c.appendChild(el('div', { class: 'hint', dir: 'ltr', style: 'text-align:left;font-size:11px', text: 'was ' + String(llmCheck.was || '').slice(0, 24) + '… · now ' + String(llmCheck.now || '').slice(0, 24) + '…' }));
     }
-    var list = (llmModels && llmModels.models) || [];
     if (!list.length) {
-      c.appendChild(el('p', { class: 'hint', text: 'مفيش أي ملف .gguf في الفولدر. حطّ الملفات في الفولدر ده وارجع للشاشة، وهتظهر هنا كلها.' }));
+      c.appendChild(el('p', { class: 'hint', text: 'مفيش موديل قابل للعرض في الفولدر. الملفات المساعدة مش اختيارات.' }));
     } else {
       var rows = el('div', { style: 'margin-top:8px' });
-      list.forEach(function (m) {
-        var row = el('div', { class: 'chips', style: 'margin:6px 0;flex-wrap:wrap' });
-        row.appendChild(el('span', { class: 'pill', text: m.chosen ? 'المختار' : (m.registered ? 'مسجل في النسخة' : 'ملف على الجهاز') }));
-        row.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left', text: m.fileName }));
-        row.appendChild(el('span', { class: 'hint', text: fileSizeText(m.bytes) }));
-        if (!m.chosen) {
-          row.appendChild(el('button', { class: 'btn', type: 'button', onclick: function () { llmChoose(m.fileName); } }, [document.createTextNode('اختار الموديل ده')]));
+      var ordered = list.slice().sort(function (a, b) {
+        return Number(b.fileName === (rec && rec.model)) - Number(a.fileName === (rec && rec.model));
+      });
+      ordered.forEach(function (m) {
+        if (m.kind === 'companion') return;
+        var isMain = rec && rec.model === m.fileName;
+        var row = el('div', { style: 'margin:10px 0' });
+        var head = el('div', { class: 'chips', style: 'flex-wrap:wrap' });
+        var label = m.kind === 'vision' ? 'للصور فقط هنا' : isMain ? 'الترشيح' : 'بديل';
+        head.appendChild(el('span', { class: 'pill', text: label }));
+        head.appendChild(el('span', { class: 'grow', dir: 'ltr', style: 'text-align:left;overflow-wrap:anywhere', text: m.fileName }));
+        head.appendChild(el('span', { class: 'hint', text: fileSizeText(m.bytes) }));
+        if (m.kind === 'text' && !m.chosen && m.bytes > 0) {
+          head.appendChild(el('button', { class: isMain ? 'btn btn-primary' : 'btn', type: 'button', onclick: function () { llmChoose(m.fileName); } }, [document.createTextNode(isMain ? 'استخدم الترشيح' : 'اختار البديل') ]));
         }
+        row.appendChild(head);
+        var use = m.kind === 'vision' ? 'لقراية الصور، مش لاختيار موديل يكتب التشخيص.' : m.role === 'analysis' ? 'مرشح للتحليل الأعمق، ووقته بيتحدد بالقياس.' : m.role === 'speed' ? 'بديل أخف لو وقت الرد أهم.' : 'بديل نصّي للتشخيص؛ أداءه بيتحدد بالقياس.';
+        row.appendChild(el('div', { class: 'hint', text: use }));
         rows.appendChild(row);
       });
       c.appendChild(rows);
     }
     if (llmHashPct) c.appendChild(el('p', { class: 'hint', text: 'بحسب البصمة: ' + ar(llmHashPct) + '٪ — الملف بيتقرا مرة واحدة بس، بعد كده بنقارن الحجم ووقت التعديل.' }));
     var chosenBytes = chosen ? Number(chosen.bytes) || 0 : 0;
-    if (chosenBytes > 6 * 1073741824) {
-      c.appendChild(el('p', { class: 'hint', text: 'الموديل ده كبير (' + fileSizeText(chosenBytes) + '): التوليد ممكن ياخد دقيقة أو أكتر على الأجهزة المتوسطة. الشاشة بتوريك عدّاد الثواني وهو شغال، مش بتسكت.' }));
+    if (chosenIsText && chosenBytes > 6 * 1073741824 && rec && rec.basis === 'judgment') {
+      c.appendChild(el('p', { class: 'hint', text: 'الموديل المختار كبير. قياس راكزا على جهازك هو اللي يبيّن وقت الرد.' }));
     }
     var cmpBar = el('div', { class: 'chips', style: 'margin-top:10px;flex-wrap:wrap' });
-    var canCmp = list.length >= 2 && !llmCmpBusy;
-    cmpBar.appendChild(el('button', { class: 'btn btn-primary', type: 'button', disabled: canCmp ? null : 'disabled', onclick: function () { llmCompareRun(); } }, [document.createTextNode('قارن موديلين على نفس النص')]));
-    cmpBar.appendChild(el('span', { class: 'hint', text: list.length >= 2 ? 'بيشتغلوا واحد ورا التاني، مش مع بعض، عشان الرام.' : 'محتاج موديلين على الأقل في الفولدر.' }));
+    var canCmp = textModels.length >= 2 && !llmCmpBusy;
+    cmpBar.appendChild(el('button', { class: 'btn', type: 'button', disabled: canCmp ? null : 'disabled', onclick: function () { llmCompareRun(); } }, [document.createTextNode('جرّب موديلين على سطر واحد')]));
+    cmpBar.appendChild(el('span', { class: 'hint', text: textModels.length >= 2 ? 'اختبار سريع، مش قياس جلسات التشخيص.' : 'محتاج موديلين على الأقل في الفولدر.' }));
     c.appendChild(cmpBar);
     if (llmCmpBusy) {
       c.appendChild(el('div', { class: 'hint', id: 'cmpTick', text: 'شغال… عدّى ' + ar(llmCmpSec) + ' ثانية' }));
@@ -1325,7 +1363,7 @@
   }
   function llmCompareRun() {
     if (!api.llm || !api.llm.compare || llmCmpBusy) return;
-    var files = ((llmModels && llmModels.models) || []).slice(0, 2).map(function (m) { return m.fileName; });
+    var files = ((llmModels && llmModels.models) || []).filter(function (m) { return m.kind === 'text' && m.bytes > 0; }).slice(0, 2).map(function (m) { return m.fileName; });
     llmCmpBusy = true; llmCmpSec = 0; llmCmp = null; render();
     if (llmCmpTimer) clearInterval(llmCmpTimer);
     llmCmpTimer = setInterval(function () {

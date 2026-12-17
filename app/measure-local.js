@@ -7,6 +7,7 @@ const { performance } = require('perf_hooks');
 const { spawn } = require('child_process');
 const { createLocalModel, sha256File } = require('./localmodel');
 const { history } = require('./measure-history');
+const { fileRole, ggufMetadata } = require('./model-advice');
 const VENDOR = path.join(__dirname, 'vendor');
 const LLM = path.join(VENDOR, 'llm');
 const MANIFEST = require('./vendor/llm/model.json');
@@ -34,40 +35,12 @@ function safeResults(root) {
   return fs.mkdtempSync(path.join(dir, 'run-'));
 }
 function list(dir) { try { return fs.readdirSync(dir); } catch (_) { return []; } }
-/* Bounded GGUF metadata lookup: general.size_label and general.name; no weights loaded here. */
-function ggufMetadata(file) {
-  const b = Buffer.alloc(2 * 1024 * 1024); let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const end = fs.readSync(fd, b, 0, b.length, 0);
-    if (end < 24 || b.toString('ascii', 0, 4) !== 'GGUF' || ![2, 3].includes(b.readUInt32LE(4))) return {};
-    let i = 16;
-    const requireBytes = n => { if (!Number.isSafeInteger(n) || n < 0 || i + n > end) throw Error('metadata limit'); };
-    const u32 = () => { requireBytes(4); const n = b.readUInt32LE(i); i += 4; return n; };
-    const u64 = () => { requireBytes(8); const n = Number(b.readBigUInt64LE(i)); i += 8; return n; };
-    const str = keep => { const n = u64(); requireBytes(n); const t = keep ? b.toString('utf8', i, i + n) : ''; i += n; return t; };
-    const total = Math.min(2000, u64()); const out = {};
-    try {
-      const len = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8];
-      for (let k = 0; k < total; k++) {
-        const key = str(true), type = u32();
-        if (type === 8) { const want = ['general.name', 'general.size_label', 'general.basename'].includes(key); const value = str(want); if (want) out[key] = value; }
-        else if (type === 9) {
-          const subtype = u32(), n = u64();
-          if (subtype === 8) { if (n > 200000) break; for (let j = 0; j < n; j++) str(false); }
-          else { if (!len[subtype]) break; requireBytes(n * len[subtype]); i += n * len[subtype]; }
-        } else { if (!len[type]) break; requireBytes(len[type]); i += len[type]; }
-      }
-    } catch (_) { /* Keep metadata already read before a large tokenizer table. */ }
-    return out;
-  } catch (_) { return {}; } finally { if (fd !== undefined) fs.closeSync(fd); }
-}
 function modelInfo(file) {
   const stat = fs.statSync(file), name = path.basename(file), md = ggufMetadata(file);
   const label = `${md['general.size_label'] || ''} ${md['general.name'] || ''} ${name}`;
   const match = label.match(/(?:^|[^\d.])(\d{1,3}(?:\.\d+)?)\s*B(?:\b|[-_])/i);
   const size = match ? Number(match[1]) : null;
-  return { file, name, bytes: stat.size, mtime: stat.mtimeMs, size, band: size >= 6.5 && size < 8 ? 7 : size >= 13 && size < 15.5 ? 14 : null,
+  return { ...fileRole(name, md), file, name, bytes: stat.size, mtime: stat.mtimeMs, size, band: size >= 6.5 && size < 8 ? 7 : size >= 13 && size < 15.5 ? 14 : null,
     quant: (name.match(/(?:IQ|Q)\d(?:_[0-9A-Z]+)*/i) || [''])[0].toUpperCase() || null,
     family: `${md['general.name'] || ''} ${md['general.basename'] || ''} ${name}`.toLowerCase() };
 }
@@ -83,7 +56,7 @@ function inventory(appdata) {
     if (!/\.gguf$/i.test(f) || /-\d{5}-of-\d{5}\.gguf$/i.test(f) && !/-00001-of-/i.test(f)) continue;
     try {
       const file = fs.realpathSync(path.join(dir, f));
-      if (!seen.has(file) && fileOK(file)) { seen.add(file); models.push({ ...modelInfo(file), configured: path.normalize(dir) === path.normalize(primary) && f === settings.llmModel?.fileName }); }
+      if (!seen.has(file) && fileOK(file)) { seen.add(file); const model = modelInfo(file); if (model.kind === 'text') models.push({ ...model, configured: path.normalize(dir) === path.normalize(primary) && f === settings.llmModel?.fileName }); }
     } catch (_) { /* Not usable/local. */ }
   }
   const registered = MANIFEST.models['ar-7b'];
@@ -345,9 +318,11 @@ function verdict(rows, pairs, flags) {
     }
   }
   const fourteen = rows.filter(r => r.band === 14 && r.caseId);
+  const names14 = uniq(fourteen.map(r => r.model));
+  const model14 = names14.length ? `١٤ مليار (${names14.join('، ')})` : flags.names14?.length ? `١٤ مليار (${flags.names14.join('، ')})` : '١٤ مليار';
   const fourteenGood = fourteen.filter(r => r.status === 'ok' && !r.hardFail);
   const fourteenTime = median(fourteenGood.map(r => r.ms));
-  const head = flags.no14 ? '١٤ مليار مش متسطّب؛ سؤاله لسه مفتوح' : flags.ambiguous14 ? 'مفيش موديل ١٤ مليار متحقق منه؛ سؤاله لسه مفتوح' : fourteenGood.length ? `١٤ مليار خلّص ${fourteenGood.length}/${fourteen.length} إجابة صالحة في المهلة، وسيط الرد ${secs(fourteenTime)} ثانية` : fourteen.some(r => r.reasoningStatus === 'timeout' || r.reasoningStatus === 'limit') ? '١٤ مليار ما رجّعش إجابة صالحة جوه الميزانية (٩٠ ثانية / ٢٢٠ توكن)' : '١٤ مليار موجود، بس مفيش إجابة صالحة تخلّينا نحكم عليه';
+  const head = flags.no14 ? '١٤ مليار مش متسطّب؛ سؤاله لسه مفتوح' : flags.ambiguous14 ? 'مفيش موديل ١٤ مليار متحقق منه؛ سؤاله لسه مفتوح' : fourteenGood.length ? `${model14} خلّص ${fourteenGood.length}/${fourteen.length} إجابة صالحة في المهلة، وسيط الرد ${secs(fourteenTime)} ثانية` : fourteen.some(r => r.reasoningStatus === 'timeout' || r.reasoningStatus === 'limit') ? `${model14} ما رجّعش إجابة صالحة جوه الميزانية (٩٠ ثانية / ٢٢٠ توكن)` : `${model14} موجود، بس مفيش إجابة صالحة تخلّينا نحكم عليه`;
   const q = pairs.filter(Boolean).map(p => { const s = summarise(rows, p.left.model, p.left.route); const better = p.wins > p.losses && !s.critical ? 'كسب' : p.wins < p.losses ? 'خسر' : p.wins === p.losses ? 'تعادل' : 'ماينفعش نعتبره كسب بسبب أخطاء الدليل'; return `الإنجليزي ${better} قدام العربي (${p.left.model} مقابل ${p.right.model}، ${p.wins} كسب / ${p.losses} خسارة / ${p.ties} تعادل)`; });
   return `النتيجة: ${head}. ${modelSummary.length ? modelSummary.join('؛ ') + '. ' : ''}${q.length ? q.join('؛ ') + (flags.history ? ' على فحوص الدليل والشكل في جلساته بس، مش حكم نهائي على جودة التشخيص.' : ' على فحص المقاطع دي بس.') : 'لسه مفيش مقارنة جودة صالحة على نفس المقاطع.'}${flags.noPack ? ' ' + (flags.noCasesReason || 'حزمة المقاطع المحلية مش جاهزة') + '.' : ''}`;
 }
@@ -365,6 +340,7 @@ async function measure({ root, writer = console.log, appdata = process.env.APPDA
     if (n > 1) m.name += ` [${n}]`;
   }
   const fourteen = candidates.filter(m => m.band === 14);
+  flags.names14 = fourteen.map(m => m.name);
   flags.ambiguous14 = !fourteen.length && inv.models.some(m => !m.band && (m.size === null || m.size === undefined));
   flags.no14 = !fourteen.length && !flags.ambiguous14;
   const host = { cpu: os.cpus()[0]?.model || null, cores: os.cpus().length, totalRam: os.totalmem(), freeRam: sampleFree(), runner: MANIFEST.runtime.tag, asset: MANIFEST.runtime.asset, device: 'CPU', context: 2048, tokens: MAX, timeoutMs: TIME, processRam: 'not sampled; system available RAM at load/request sampled', vram: 'not used by CPU backend', paging: 'not sampled' };

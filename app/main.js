@@ -1305,6 +1305,7 @@ ipcMain.handle('google:open-link', function (evt, url) {
    المفتاح مقفول افتراضيًا. لو ملف الموديل موجود في مكانه وبحجمه الصح، البرنامج بيستخدمه ومش بينزّل حاجة.
    لو مش موجود، التنزيل بيحصل بس لما هو يدوس، وبعد التحقق من الحجم والبصمة. */
 const localmodel = require('./localmodel.js');
+const modelAdvice = require('./model-advice.js');
 let llmCache = { dir: null, inst: null };
 function llm() {
   const s = settings();
@@ -1413,17 +1414,27 @@ function llmRecord() {
 }
 ipcMain.handle('llm:models', async function () {
   const inst = llm();
-  inst.setChosen(llmRecord());
+  const chosen = llmRecord();
+  inst.setChosen(chosen);
+  const models = inst.listGguf();
   let check = null;
-  try { check = await inst.checkChosen(); } catch (e) { check = { state: 'error', error: String(e && e.message || e) }; }
-  return { dir: inst.modelDir(), chosen: llmRecord(), models: inst.listGguf(), check: check,
+  if (chosen && models.some(function (m) { return m.chosen && m.kind === 'text'; })) {
+    try { check = await inst.checkChosen(); } catch (e) { check = { state: 'error', error: String(e && e.message || e) }; }
+  }
+  const report = modelAdvice.readLatest([path.dirname(appResourcesDir()), __dirname]);
+  const recommendation = modelAdvice.suggest(models.map(function (m) { return Object.assign({}, m, {
+    chosenSha: m.chosen && check?.state === 'ok' ? check.sha256 || chosen?.sha256 : null
+  }); }), report, modelAdvice.currentHost());
+  return { dir: inst.modelDir(), chosen: chosen, models: models, check: check, recommendation: recommendation,
     stub: !!process.env.RAKZA_LLM_STUB, status: inst.status() };
 });
 ipcMain.handle('llm:choose-model', async function (evt, fileName) {
   const inst = llm();
   const name = String(fileName || '');
   if (!name) return { ok: false, error: 'اختار موديل الأول' };
-  const full = path.join(inst.modelDir(), name);
+  const installed = inst.listGguf().find(function (m) { return m.fileName === name && m.kind === 'text' && m.bytes > 0; });
+  if (!installed) return { ok: false, error: 'اختار موديل تشخيص موجود. موديلات الصور والملفات المساعدة مش للاختيار هنا.' };
+  const full = installed.path;
   let stt = null;
   try { stt = fs.statSync(full); } catch (e) { return { ok: false, error: 'الملف مش موجود في فولدر الموديل' }; }
   const send = function (pr) {
@@ -1445,8 +1456,8 @@ ipcMain.handle('llm:compare', async function (evt, req) {
   req = req || {};
   const inst = llm();
   inst.setChosen(llmRecord());
-  const all = inst.listGguf().map(function (m) { return m.fileName; });
-  const files = Array.isArray(req.files) && req.files.length ? req.files.slice(0, 2) : all.slice(0, 2);
+  const all = inst.listGguf().filter(function (m) { return m.kind === 'text' && m.bytes > 0; }).map(function (m) { return m.fileName; });
+  const files = Array.isArray(req.files) && req.files.length ? [...new Set(req.files)].filter(function (f) { return all.includes(f); }).slice(0, 2) : all.slice(0, 2);
   if (files.length < 2) return { ok: false, error: 'محتاج موديلين على الأقل في الفولدر عشان المقارنة', rows: [] };
   const prompt = 'السؤال: "' + String(req.question || 'إيه أهم حاجة عايز تتغير في شغلك؟') + '"\n' +
     'النص: "' + String(req.quote || 'الشغل ماشي بس محتاج ترتيب') + '"\n' +
