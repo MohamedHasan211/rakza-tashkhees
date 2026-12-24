@@ -83,7 +83,7 @@ window.RakzaCapability = (function () {
     var C = need();
     var out = [];
     C.CAPABILITIES.forEach(function (cap, i) {
-      (C.INDICATORS[cp.id] || []).forEach(function (ind) {
+      (C.INDICATORS[cap.id] || []).forEach(function (ind) {
         out.push({ capId: cap.id, capOrder: i + 1, capName: cap.name, id: ind.id, text: ind.text, rule: ind.rule });
       });
     });
@@ -189,6 +189,9 @@ window.RakzaCapability = (function () {
     cap.provenance = {};
     if (!C) { cap.computedNote = 'no_core'; return cap; }
 
+    /* الإشارة الجاية من حكم المحور بتتسجل «موروثة» ومابتتحولش لنقطة مؤشر:
+       المؤشر بيتقاس بقاعدته هو، والحكم على المحور مش قياس للمؤشر. */
+    cap.inherited = {};
     var byDim = {};
     (verdicts || []).forEach(function (v) {
       if (v && v.dim && !byDim[v.dim]) byDim[v.dim] = v;
@@ -210,13 +213,15 @@ window.RakzaCapability = (function () {
       var v = dim ? byDim[dim] : null;
       var pct = (test && dim && test[dim] !== undefined && test[dim] !== null) ? Number(test[dim]) : null;
       (C.INDICATORS[cp.id] || []).forEach(function (ind) {
+        /* نقطة المؤشر من قياسه هو بس — مفيش قياس مؤشر في التشخيص، فالنقطة null (مش صفر).
+           الاختبار والأحكام على مستوى المحور، فبيتسجلوا موروثين للمراجعة، مش نقطة. */
         var pts = null;
-        if (pct !== null && isFinite(pct)) pts = pct >= 75 ? 2 : (pct >= 50 ? 1 : 0);
-        else if (v) pts = 1;                    /* فيه حكم بدليل = فيه فجوة، مش صفر */
         cap.points[ind.id] = pts;
+        cap.inherited[ind.id] = (pct !== null && isFinite(pct)) ? { from: 'test', pct: pct }
+          : (v ? { from: 'axis', dim: dim, point: 1 } : null);
         var ev = evidenceFor[ind.id];
         cap.p[ind.id] = ev ? ev.p : null;
-        cap.provenance[ind.id] = (pts !== null && ev) ? 'measured+evidence' : (pts !== null ? 'measured' : (ev ? 'evidence' : 'none'));
+        cap.provenance[ind.id] = ev ? 'evidence' : (cap.inherited[ind.id] ? 'inherited' : 'none');
       });
     });
     return cap;
@@ -237,10 +242,29 @@ window.RakzaCapability = (function () {
     var plan = C.computePlan({ rows: rows, ceiling: s.ceiling, tau: s.tau, cycleHours: E, transferSessions: s.transferSessions });
     var measured = plan.rows.filter(function (x) { return x.score !== null; });
     var noAngoff = plan.rows.filter(function (x) { return x.noAngoff; }).map(function (x) { return x.id; });
-    var totalSessions = measured.length ? plan.total : null;
-    var priceOut = priceOf(r, totalSessions);
     var unitPrice = C.sessionPrice(priceParams(r.price));
     var reliability = reliabilityOf(r, plan.rows, s);
+    /* البوابة: قدرة متقاسة من غير هدف أنجوف = حساب مالوش مدخل، مش صفر جلسة.
+       بنوقف قبل أي عدد وقبل أي سعر، والسبب هو الهدف الناقص نفسه. */
+    var noTarget = plan.rows.filter(function (x) { return x.score !== null && x.noAngoff; }).map(function (x) { return x.id; });
+    if (noTarget.length) {
+      return {
+        ok: false, reason: 'no_angoff', blockedBy: noTarget,
+        settings: s, cycleHours: E,
+        rows: plan.rows, plan: plan, units: unitsOf(plan),
+        measuredCount: measured.length,
+        unmeasured: plan.rows.filter(function (x) { return x.score === null; }).map(function (x) { return x.id; }),
+        noAngoff: noAngoff,
+        totalSessions: null,
+        price: null, priceReason: null,
+        unitPrice: unitPrice,
+        reliability: reliability,
+        sdiff: reliability.ok ? reliability.sdiff : null,
+        threshold: reliability.ok ? reliability.threshold : null
+      };
+    }
+    var totalSessions = measured.length ? plan.total : null;
+    var priceOut = priceOf(r, totalSessions);
     return {
       ok: true,
       reason: measured.length ? null : 'no_measurement',
@@ -263,6 +287,8 @@ window.RakzaCapability = (function () {
   var WHY = {
     no_core: 'النواة الحسابية مش محمّلة، فمفيش أي رقم بيتحسب.',
     no_measurement: 'مفيش مؤشرات متقاسة، فمفيش درجة ولا فجوة ولا عدد جلسات. املا القياس الأول.',
+    /* السبب الحقيقي لما يبقى فيه قياس ومالوش هدف: الهدف الناقص، مش سعر الساعة */
+    no_angoff: 'فيه قدرة متقاسة من غير هدف أنجوف: مؤشراتها مش مربوطة ببند مرصد مستقل بيحدد الهدف، فمفيش عدد جلسات. السبب هو الهدف الناقص.',
     no_hourly: 'سعر ساعة المدرب مش متحدد، فمفيش سعر.',
     no_r: 'مفيش معامل ثبات (تقييم تاني أو حكم مكتوب)، فمفيش خطأ قياس ولا حد تغيّر.',
     too_few_scores: 'الدرجات المقاسة أقل من إنها تطلع توزيع، فمفيش خطأ قياس.',

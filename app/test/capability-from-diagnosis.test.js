@@ -64,12 +64,15 @@ function fillAll(pt, pv) {
   ok(rec.marsad && rec.marsad.available === 0, 'غياب مرصد مش ظاهر: ' + JSON.stringify(rec.marsad));
   const pts = Object.keys(rec.points || {}).map(function (k) { return rec.points[k]; });
   const notNull = pts.filter(function (x) { return x !== null; });
-  ok(notNull.length > 0 && notNull.every(function (x) { return x === 1; }), 'النقاط مش ١ على الأحكام المقاسة: ' + JSON.stringify(pts.slice(0, 8)));
+  /* قاعدة ٢٤ ديسمبر: حكم المحور مابيديش نقطة للمؤشر. النقطة null، والإشارة بتتسجل موروثة. */
+  ok(notNull.length === 0, 'حكم المحور لسه بيدّي نقاط مؤشرات: ' + JSON.stringify(pts.slice(0, 8)));
+  const inh = Object.keys(rec.inherited || {}).filter(function (k) { return rec.inherited[k]; });
+  ok(inh.length > 0, 'الإشارة الجاية من حكم المحور ضاعت بدل ما تتسجل موروثة');
   ok(pts.some(function (x) { return x === null; }), 'محور من غير حكم أخد نقطة بدل null: ' + JSON.stringify(pts.slice(0, 8)));
   const ps = Object.keys(rec.p || {}).map(function (k) { return rec.p[k]; });
   ok(ps.every(function (x) { return x === null; }), 'فيه سقف من غير بند مرصد: ' + JSON.stringify(ps.slice(0, 6)));
   const prov = Object.keys(rec.provenance || {}).map(function (k) { return rec.provenance[k]; });
-  ok(prov.every(function (x) { return x === 'measured' || x === 'none'; }), 'مصدر الصف مش مكتوب صح: ' + JSON.stringify(prov.slice(0, 4)));
+  ok(prov.every(function (x) { return x === 'inherited' || x === 'none'; }), 'مصدر الصف مش مكتوب صح: ' + JSON.stringify(prov.slice(0, 4)));
   ok(prov.some(function (x) { return x === 'none'; }), 'صفوف من غير دليل مابتقولش none: ' + JSON.stringify(prov.slice(0, 6)));
   const p = TR.buildPlan(an, A, {});
   const rows = (p.core && p.core.rows) || [];
@@ -85,7 +88,7 @@ function fillAll(pt, pv) {
   const item = { indicator: 'c1i1', independent: true, targetPct: 80, url: 'https://ex.example/a', text: '٨٠٪ من الشركات الصغيرة' };
   const rec = CAP.fromDiagnosis(an.verdicts, null, { available: 1, items: [item] });
   ok(rec.p.c1i1 === 0.8, 'السقف من البند مش ٠٫٨: ' + rec.p.c1i1);
-  ok(rec.provenance.c1i1 === 'measured+evidence', 'مصدر الصف مش measured+evidence: ' + rec.provenance.c1i1);
+  ok(rec.provenance.c1i1 === 'evidence', 'مصدر الصف مش evidence (قياس المؤشر لسه موروث): ' + rec.provenance.c1i1);
   const out = CAP.compute(rec, { sessionMinutes: 60, weeklyHours: 2 });
   const c1 = (out.rows || []).filter(function (r) { return r.id === 'c1'; })[0];
   /* السقف بيتطلب كل مؤشرات القدرة: مؤشر واحد بس مربوط = القدرة لسه noAngoff */
