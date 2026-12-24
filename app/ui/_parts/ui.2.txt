@@ -1037,7 +1037,6 @@
       rec.capability = rec.capability || CAP.empty();
       if (!rec.capability.points) rec.capability.points = {};
       if (!rec.capability.p || typeof rec.capability.p !== 'object') rec.capability.p = {};
-      if (!rec.capability.price || typeof rec.capability.price !== 'object') rec.capability.price = {};
       return rec.capability;
     }
     var cur = rec.capability || CAP.empty();
@@ -1075,22 +1074,7 @@
       }
       sum.appendChild(t);
 
-      /* السعر: سعر ساعة المدرب مدخل، والباقي من النواة */
-      var pr = el('div', { class: 'cap-price' });
-      var hourly = el('input', {
-        type: 'number', min: '0', step: '25', class: 'cap-p',
-        value: (rec.capability && rec.capability.price && rec.capability.price.hourly) ? String(rec.capability.price.hourly) : '',
-        onchange: function () {
-          draft().price.hourly = hourly.value === '' ? null : Number(hourly.value);
-          save(); refresh();
-        }
-      });
-      pr.appendChild(el('span', { class: 'rv-q', text: 'سعر ساعة المدرب (جنيه)' }));
-      pr.appendChild(hourly);
-      pr.appendChild(el('span', { class: 'rv-a', text: res.price
-        ? ('سعر الجلسة ' + RakzaTraining.arN(res.price.unit) + ' جنيه · الإجمالي ' + RakzaTraining.arN(res.price.total) + ' جنيه')
-        : ('السعر مش محسوب: ' + CAP.why(res.priceReason)) }));
-      sum.appendChild(pr);
+      /* مفيش سعر على الشاشة: السعر خارج الأداة بقرار ٢٤ ديسمبر */
 
       /* ثبات المقياس: SD و SEM وحد التغيّر — أو السبب إنه مش محسوب */
       sum.appendChild(el('p', { class: 'hint', text: res.reliability && res.reliability.ok
@@ -1912,9 +1896,6 @@
           el('p', { class: 'hint', text: plan.totalSessions === null
             ? ('الخطة مش محسوبة: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.core && plan.core.reason) : 'النواة الحسابية مش محمّلة.'))
             : ('الخطة: ' + RakzaTraining.sessTxt(plan.totalSessions) + ' × ' + RakzaTraining.arN(plan.split.minutes) + ' دقيقة = ' + RakzaTraining.arN(plan.totalMinutes) + ' دقيقة' + (plan.weeksNeeded ? ' ≈ ' + RakzaTraining.weeksTxt(plan.weeksNeeded) + ' بالوقت المتاح' : '') + '.') }),
-          plan.totalSessions === null ? null : el('p', { class: 'hint', text: plan.price
-            ? ('السعر: ' + RakzaTraining.sessTxt(plan.price.sessions) + ' × ' + RakzaTraining.arN(plan.price.unit) + ' جنيه للجلسة = ' + RakzaTraining.arN(plan.price.total) + ' جنيه.')
-            : ('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.priceReason) : 'النواة الحسابية مش محمّلة.')) }),
           (plan.core && plan.core.reliability && plan.core.reliability.ok) ? el('p', { class: 'hint', text: 'ثبات المقياس: SD ' + RakzaTraining.arN(plan.core.reliability.sd) + ' · SEM ' + RakzaTraining.arN(plan.core.reliability.sem) + ' · فرق لازم يتعدى ' + RakzaTraining.arN(plan.core.reliability.threshold) + ' نقطة عشان يبقى تغيير مش ضجيج.' }) : null,
           plan.totalSessions === null ? el('div', { class: 'chips' }, [el('button', { class: 'btn', type: 'button', onclick: function () { view = 'gaps'; render(); } }, [document.createTextNode('افتح قياس القدرات')])]) : null
         ]);

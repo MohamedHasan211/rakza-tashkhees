@@ -54,7 +54,8 @@ function fillAll(pt, pv) {
 {
   const p = TR.buildPlan({ verdicts: [], dims: [] }, A, {});
   ok(p.totalSessions === null, 'من غير قياس: totalSessions = ' + p.totalSessions + ' — لازم null');
-  ok(p.price === null, 'من غير قياس: طلع سعر من غير قياس');
+  /* السعر خارج الأداة بقرار ٢٤ ديسمبر: مفيش حقل سعر أصلًا */
+  ok(!('price' in p) && !('priceReason' in p), 'من غير قياس: الخطة لسه فيها حقول سعر');
   ok(/no_measurement/.test(String(p.priceReason) + JSON.stringify(p.core && p.core.reason)), 'من غير قياس: السبب مش مكتوب: ' + p.priceReason);
 }
 /* ٤) أحكام من غير مرصد: noAngoff مش صفر، وavailable ظاهر */

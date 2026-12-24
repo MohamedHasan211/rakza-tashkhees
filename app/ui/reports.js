@@ -153,7 +153,7 @@ window.RakzaReports = (function () {
       gaps: (R && R.gaps) || { answeredWithoutRule: [], dimsWithoutEvidence: [] },
       signals: (R && R.fired || []).map(function (f) { return { id: f.id, signal: f.signal, sev: f.sev }; }),
       plan: plan ? { split: plan.split, sessions: plan.sessions, totalSessions: plan.totalSessions,
-        units: plan.units || [], price: plan.price || null, priceReason: plan.priceReason || null,
+        units: plan.units || [],
         core: plan.core || null, weeks: plan.weeksNeeded, tradeoffs: plan.tradeoffs,
         sources: plan.sources || null, measures: plan.measures || [], practiceShare: plan.split ? plan.split.practiceShare : null } : null,
       analyses: opts.analyses || null,
@@ -497,11 +497,6 @@ window.RakzaReports = (function () {
       out.push('');
       out.push('الخطة: ' + arNum(rep.plan.totalSessions === null || rep.plan.totalSessions === undefined ? rep.plan.sessions.length : rep.plan.totalSessions) + ' جلسة · ' + arNum(rep.plan.split.minutes) + ' دقيقة للجلسة' +
         (rep.plan.weeks ? ' · ' + arNum(rep.plan.weeks) + ' أسبوع بالوقت المتاح' : ''));
-      if (rep.plan.price) {
-        out.push('السعر: ' + arNum(rep.plan.price.sessions) + ' × ' + arNum(rep.plan.price.unit) + ' جنيه للجلسة = ' + arNum(rep.plan.price.total) + ' جنيه.');
-      } else if (rep.plan.priceReason) {
-        out.push('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(rep.plan.priceReason) : 'النواة الحسابية مش محمّلة.'));
-      }
       if (rep.plan.core && rep.plan.core.reliability && rep.plan.core.reliability.ok) {
         out.push('ثبات المقياس: SD ' + arNum(rep.plan.core.reliability.sd) + ' · SEM ' + arNum(rep.plan.core.reliability.sem) + ' · حد التغيّر ' + arNum(rep.plan.core.reliability.threshold) + ' نقطة.');
       }

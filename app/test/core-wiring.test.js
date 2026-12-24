@@ -47,7 +47,7 @@ let ctx = fresh();
 let plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: auditedRecord() });
 ok(plan.totalSessions === 22, 'مع القياس: عدد الجلسات لازم ٢٢، طلع ' + plan.totalSessions);
 ok(plan.sessions.length === 22, 'مع القياس: لازم ٢٢ سطر جلسة، طلع ' + plan.sessions.length);
-ok(plan.price && plan.price.unit === 900 && plan.price.total === 19800, 'مع القياس: السعر لازم ٩٠٠ × ٢٢ = ١٩٨٠٠');
+ok(!('price' in plan), 'مع القياس: الخطة لسه فيها سعر');
 ok(plan.core && plan.core.reliability && plan.core.reliability.threshold === 30, 'مع القياس: حد التغيّر لازم ٣٠');
 ok(plan.totalMinutes === 22 * plan.split.minutes, 'مع القياس: الدقايق لازم عدد الجلسات × مدة الجلسة');
 
@@ -56,7 +56,7 @@ ctx = fresh();
 plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, {});
 ok(plan.totalSessions === null, 'من غير قياس: المفروض مفيش عدد، وطلع ' + plan.totalSessions);
 ok(plan.sessions.length === 0, 'من غير قياس: المفروض مفيش جلسات، وطلع ' + plan.sessions.length);
-ok(plan.price === null, 'من غير قياس: المفروض مفيش سعر');
+ok(!('price' in plan) && !('priceReason' in plan), 'من غير قياس: الخطة لسه فيها حقول سعر');
 ok((plan.notes || []).join(' ').indexOf('مش محسوبة') >= 0, 'من غير قياس: الخطة لازم تقول إنها مش محسوبة');
 
 /* ---------- ٣) النواة مش محمّلة: مفيش حساب أصلًا ---------- */
@@ -78,22 +78,17 @@ ctx.RakzaCore.computePlan = function (o) {
 };
 plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: auditedRecord() });
 ok(plan.totalSessions === 7, 'لما النواة قالت ٧، التطبيق لازم يقول ٧ — طلع ' + plan.totalSessions);
-ok(plan.price && plan.price.total === 7 * 900, 'السعر لازم يتبع عدد النواة (٧ × ٩٠٠) — طلع ' + (plan.price && plan.price.total));
 ctx.RakzaCore.computePlan = realPlan;
 
-/* ---------- ٥) السعر من النواة: سعر الساعة بيدخلها، والسعر بيطلع منها ---------- */
+/* ---------- ٥) السعر خارج الأداة (قرار ٢٤ ديسمبر): مفيش سعر في الخطة أصلًا ---------- */
 ctx = fresh();
 const dear = auditedRecord();
 dear.price = { hourly: 800 };
 plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: dear });
-ok(plan.price && plan.price.unit === 1800, 'سعر ساعة ٨٠٠ لازم يطلع ١٨٠٠ للجلسة (٨٠٠ × ١٫٥ × ١٫٢ × ١٫٢٥) — طلع ' + (plan.price && plan.price.unit));
-ok(plan.price && plan.price.total === 22 * 1800, 'الإجمالي لازم يتبع سعر الساعة — طلع ' + (plan.price && plan.price.total));
-
-/* التطبيق بيسأل النواة عن السعر، مش بيحسبه: نغيّر planPrice في النواة، يتغيّر الناتج */
-ctx = fresh();
-ctx.RakzaCore.planPrice = function () { return { unit: 111, sessions: 22, total: 2442 }; };
-plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: auditedRecord() });
-ok(plan.price && plan.price.unit === 111, 'لما النواة قالت ١١١ للجلسة، التطبيق لازم يقول ١١١ — طلع ' + (plan.price && plan.price.unit));
+ok(plan.totalSessions === 22, 'السعر اللي في السجل أثّر على العدد: ' + plan.totalSessions);
+ok(!('price' in plan) && !('unitPrice' in plan) && !('priceReason' in plan), 'الخطة لسه بتطلّع سعر');
+/* النواة نفسها لسه فيها دوال السعر: كود برّه بيستوردها، ومفيش حاجة في مسار الحساب بتنادي عليها */
+ok(typeof ctx.RakzaCore.sessionPrice === 'function' && typeof ctx.RakzaCore.planPrice === 'function', 'دوال السعر اتشالت من النواة');
 
 /* ---------- ٦) من غير سعر ساعة: مفيش سعر، والعدد بيفضل ---------- */
 ctx = fresh();
@@ -101,8 +96,7 @@ const noPrice = auditedRecord();
 noPrice.price = { hourly: null };
 plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: noPrice });
 ok(plan.totalSessions === 22, 'من غير سعر ساعة: العدد بيفضل ٢٢');
-ok(plan.price === null, 'من غير سعر ساعة: مفيش سعر');
-ok(plan.priceReason === 'no_hourly', 'من غير سعر ساعة: السبب لازم no_hourly، وطلع ' + plan.priceReason);
+ok(!('price' in plan) && !('priceReason' in plan), 'من غير سعر ساعة: الخطة لسه فيها حقول سعر');
 
 /* ---------- ٧) قدرة مش متقاسة: null مش صفر ---------- */
 ctx = fresh();
@@ -134,7 +128,7 @@ plan = ctx.RakzaTraining.buildPlan(ANALYSIS, {}, { capability: auditedRecord() }
 const internal = ctx.RakzaReports.internalText(ctx.RakzaReports.buildInternal(rec, ANALYSIS, plan, {}));
 const clientRep = ctx.RakzaReports.buildClient(rec, ANALYSIS, plan, {});
 const clientText = ctx.RakzaReports.clientText(clientRep);
-ok(internal.indexOf('١٩٨٠٠') >= 0, 'التقرير الداخلي لازم يبان فيه إجمالي السعر ١٩٨٠٠');
+ok(internal.indexOf('١٩٨٠٠') < 0 && internal.indexOf('جنيه') < 0, 'التقرير الداخلي لسه فيه سعر');
 ok(clientText.indexOf('جنيه') < 0, 'تقرير العميل مابيعرضش سعر');
 ok(clientRep.plan && clientRep.plan.sessions === 22, 'تقرير العميل لازم يقول ٢٢ جلسة، طلع ' + (clientRep.plan && clientRep.plan.sessions));
 ok(clientRep.plan.covers.length === clientRep.plan.sessions, 'كل جلسة مربوطة بمحور: ' + clientRep.plan.covers.length + ' ≠ ' + clientRep.plan.sessions);

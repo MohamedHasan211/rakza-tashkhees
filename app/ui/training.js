@@ -407,9 +407,7 @@ window.RakzaTraining = (function () {
       sessions: sessions,
       totalSessions: totalSessions,
       units: (cap && cap.ok) ? cap.units : [],
-      price: (cap && cap.ok) ? cap.price : null,
-      unitPrice: (cap && cap.ok) ? cap.unitPrice : null,
-      priceReason: (cap && cap.ok) ? cap.priceReason : 'no_measurement',
+      /* مفيش سعر في الخطة: السعر خارج الأداة بقرار ٢٤ ديسمبر */
       core: (cap && cap.ok) ? {
         cycleHours: cap.cycleHours, settings: cap.settings, tau: cap.settings.tau, ceiling: cap.settings.ceiling,
         reliability: cap.reliability, sdiff: cap.sdiff, threshold: cap.threshold, rows: cap.rows, reason: cap.reason
@@ -457,11 +455,6 @@ window.RakzaTraining = (function () {
     } else {
       out.push('الخطة: ' + sessTxt(plan.totalSessions) + ' × ' + arN(plan.split.minutes) + ' دقيقة = ' + arN(plan.totalMinutes) + ' دقيقة' +
         (plan.weeksNeeded ? ' ≈ ' + weeksTxt(plan.weeksNeeded) : ''));
-      if (plan.price) {
-        out.push('السعر: ' + sessTxt(plan.price.sessions) + ' × ' + arN(plan.price.unit) + ' جنيه للجلسة = ' + arN(plan.price.total) + ' جنيه.');
-      } else {
-        out.push('السعر مش محسوب: ' + (window.RakzaCapability ? window.RakzaCapability.why(plan.priceReason) : 'النواة الحسابية مش محمّلة.'));
-      }
     }
     (plan.tradeoffs || []).forEach(function (t) {
       out.push('');

@@ -234,7 +234,7 @@ window.RakzaCapability = (function () {
     var r = normalise(record);
     if (!C) {
       return { ok: false, reason: 'no_core', rows: [], units: [], plan: null, totalSessions: null,
-        price: null, priceReason: 'no_core', reliability: { ok: false, reason: 'no_core' }, missing: { core: true } };
+        reliability: { ok: false, reason: 'no_core' }, missing: { core: true } };
     }
     var s = settingsOf(r, ctx);
     var rows = rowsOf(r, s);
@@ -242,7 +242,9 @@ window.RakzaCapability = (function () {
     var plan = C.computePlan({ rows: rows, ceiling: s.ceiling, tau: s.tau, cycleHours: E, transferSessions: s.transferSessions });
     var measured = plan.rows.filter(function (x) { return x.score !== null; });
     var noAngoff = plan.rows.filter(function (x) { return x.noAngoff; }).map(function (x) { return x.id; });
-    var unitPrice = C.sessionPrice(priceParams(r.price));
+    /* السعر خارج الأداة بقرار ٢٤ ديسمبر: مفيش سعر جلسة ولا سعر ساعة في ناتج الحساب.
+       دوال حساب السعر القديمة سايبة مكانها
+       لأن كود برّه بيستوردهم — بس مفيش حاجة في مسار الحساب بتنادي عليهم. */
     var reliability = reliabilityOf(r, plan.rows, s);
     /* البوابة: قدرة متقاسة من غير هدف أنجوف = حساب مالوش مدخل، مش صفر جلسة.
        بنوقف قبل أي عدد وقبل أي سعر، والسبب هو الهدف الناقص نفسه. */
@@ -256,15 +258,12 @@ window.RakzaCapability = (function () {
         unmeasured: plan.rows.filter(function (x) { return x.score === null; }).map(function (x) { return x.id; }),
         noAngoff: noAngoff,
         totalSessions: null,
-        price: null, priceReason: null,
-        unitPrice: unitPrice,
         reliability: reliability,
         sdiff: reliability.ok ? reliability.sdiff : null,
         threshold: reliability.ok ? reliability.threshold : null
       };
     }
     var totalSessions = measured.length ? plan.total : null;
-    var priceOut = priceOf(r, totalSessions);
     return {
       ok: true,
       reason: measured.length ? null : 'no_measurement',
@@ -273,10 +272,6 @@ window.RakzaCapability = (function () {
       measuredCount: measured.length, unmeasured: plan.rows.filter(function (x) { return x.score === null; }).map(function (x) { return x.id; }),
       noAngoff: noAngoff,
       totalSessions: totalSessions,
-      price: priceOut,
-      /* السبب الأهم الأول: مفيش قياس = مفيش تقدير، حتى لو سعر الساعة كمان مش متحدد */
-      priceReason: priceOut ? null : (!measured.length ? 'no_measurement' : (unitPrice === null ? 'no_hourly' : 'no_measurement')),
-      unitPrice: unitPrice,
       reliability: reliability,
       sdiff: reliability.ok ? reliability.sdiff : null,
       threshold: reliability.ok ? reliability.threshold : null

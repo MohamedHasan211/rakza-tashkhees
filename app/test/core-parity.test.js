@@ -65,8 +65,9 @@ ok(res.ok, 'النواة رجّعت خطأ على الحالة المرجعية'
 ok(res.reason === null, 'الحالة المرجعية المفروض تتحسب، والسبب اللي رجع: ' + res.reason);
 ok(res.cycleHours === 2.2, 'الساعات الفعّالة في الدورة لازم ٢٫٢، طلعت ' + res.cycleHours);
 ok(res.totalSessions === 22, 'عدد الجلسات لازم ٢٢، طلع ' + res.totalSessions);
-ok(res.unitPrice === 900, 'سعر الجلسة لازم ٩٠٠، طلع ' + res.unitPrice);
-ok(res.price && res.price.total === 19800, 'إجمالي السعر لازم ١٩٨٠٠، طلع ' + (res.price && res.price.total));
+/* قرار ٢٤ ديسمبر: الحساب مابيرجّعش سعر. النواة نفسها لسه فيها دوال السعر (كود برّه بيستوردها) */
+ok(!('unitPrice' in res) && !('price' in res) && !('priceReason' in res), 'ناتج الحساب لسه فيه سعر: ' + Object.keys(res).filter(function (k) { return /price/i.test(k); }).join('، '));
+ok(typeof ctx.RakzaCore.sessionPrice === 'function', 'دالة سعر الجلسة اتشالت من النواة');
 
 /* الجلسات لكل قدرة: ٦/٥/٦/مش متقاس/٠/٤ */
 const WANT_SESSIONS = [6, 5, 6, null, 0, 4];
