@@ -139,7 +139,7 @@ jobs:
 
           # ---- ffmpeg + ffprobe: نسخة static (مفيش DLLs تضيع) ----
           $ffZip = Join-Path $env:RUNNER_TEMP 'ffmpeg-static.zip'
-          Get-Pinned 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-11-12-45/ffmpeg-N-129876-gaf226e2171-win64-gpl.zip' $ffZip 'a8c0ed09ca66c3c68203e548974f7d4b2a12f8ffdebf8439487d397dc6aa64f7' 'ffmpeg static zip'
+          Get-Pinned 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-24-14-01/ffmpeg-N-130659-g2e805fa820-win64-gpl.zip' $ffZip '8ce29810a646883ab2be9e8d13a920159f1164bb5a613307720eb238297362b6' 'ffmpeg static zip'
           $ffDir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
           Expand-Archive -Path $ffZip -DestinationPath $ffDir -Force
           New-Item -ItemType Directory -Force vendor/ffmpeg | Out-Null
