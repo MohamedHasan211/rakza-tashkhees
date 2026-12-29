@@ -16,6 +16,12 @@ const { Store } = require('./store');
    ٢٠ حرف (worker.js:686) — فالنص لازم يعدّي الحدين. */
 const PAGE_TEXT_MIN = 120;
 
+/* أقل نص يخلي الصفحة «سكربت» مش «فاضية»: ٢٠ حرف. نفس حد البوابة اللي بتتخطى أي
+   مقطع أقصر من ٢٠ حرف (worker.js:686): أقل من كده مفيش كلام أصلاً، يعني شِل
+   بيدوّر على جافاسكربت. قبل كده كان الحد ١٢٠ — نفس حد القراية — فأي صفحة فيها
+   سطرين كانت بتتسمّى «كلها سكربت» وهي مش كده. */
+const SCRIPT_ONLY_MAX = 20;
+
 function nowIso() { return new Date().toISOString(); }
 function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
 
@@ -163,11 +169,16 @@ function createSources(opts) {
     return '';
   }
 
-  function looksScriptOnly(res) {
+  /* الكلام الظاهر على الصفحة بعد شيل الوسوم والسكربتات — الرقم اللي بيتقاس
+     عليه «فيها كلام ولا لأ». */
+  function visibleText(res) {
     const txt = res.body.toString('utf8');
     const noScript = txt.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
-    const visible = noScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    return visible.length < 120;
+    return noScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /* «كلها سكربت» = مفيش كلام ظاهر خالص، مش «نصها قليل». */
+  function looksScriptOnly(res) {
+    return visibleText(res).length < SCRIPT_ONLY_MAX;
   }
 
   /* الفيدات اللي الصفحة بتعلن عنها: <link rel="alternate" type="application/rss+xml" href="...">.
@@ -342,11 +353,12 @@ function createSources(opts) {
         skips.push({ url: src.url, why: skipWhy });
         continue;
       }
-      const parked = src.state === 'refused' && src.park === true && (src.tries || 0) > 3;
+      const parked = (src.state === 'refused' || src.state === 'empty') && src.park === true && (src.tries || 0) > 3;
       const retryAt = src.nextTryAt ? new Date(src.nextTryAt).getTime() : 0;
       if (parked || (retryAt && retryAt > Date.now())) {
         let skipWhy;
-        if (parked) skipWhy = 'مرفوض ' + (src.tries || 0) + ' مرة — مش بيتحاول تاني لحد ما يترجّع بإيدك';
+        if (parked && src.state === 'empty') skipWhy = 'اتقرت ' + (src.tries || 0) + ' مرة ومفيش فيها حاجة تتقرا — مش بيتحاول تاني لحد ما يترجّع بإيدك';
+        else if (parked) skipWhy = 'مرفوض ' + (src.tries || 0) + ' مرة — مش بيتحاول تاني لحد ما يترجّع بإيدك';
         else skipWhy = 'مؤجل بعد فشل متكرر — المحاولة الجاية بعد ' + Math.max(1, Math.round((retryAt - Date.now()) / 60000)) + ' دقيقة';
         updates[src.url] = Object.assign({}, updates[src.url], { lastSkip: { at: seenAt, why: skipWhy, kind: parked ? 'refused' : 'backoff' } });
         summary.skipped.push({ url: src.url, why: skipWhy });
@@ -463,13 +475,27 @@ function createSources(opts) {
       const media = extractMediaUrl(body, res.finalUrl);
       const pageFeeds = extractFeedUrls(body, res.finalUrl);
       const text = extractPageText(body);
+      const visibleLen = visibleText(res).length;
       /* صفحة بتعلن عن فيد بتاعها مش «صفحة سكربت» — ليها حاجة نستعملها */
-      if (!media && !pageFeeds.length && looksScriptOnly(res)) {
+      if (!media && !pageFeeds.length && visibleLen < SCRIPT_ONLY_MAX) {
         const why = 'الصفحة كلها سكربت — مفيش نص ولا رابط ميديا يتقرا بدون متصفح';
         const attempt = { at: now(), ok: false, why: why, code: 'SCRIPTONLY', op: 'parse', status: res.status };
         attempts.push({ url: src.url, ok: false, why: why, code: 'SCRIPTONLY', status: res.status });
         updates[src.url] = Object.assign({}, updates[src.url], { state: 'refused', reason: why, lastAttempt: attempt, fails: (src.fails || 0) + 1, park: true, nextTryAt: null });
         summary.refused.push({ url: src.url, why: why });
+        refusals.push({ url: src.url, why: why, kind: src.kind });
+        continue;
+      }
+      /* اتقرت، بس مفيهاش حاجة تتقرا: ٢٠٠ وكلمتين ومالهاش ميديا ولا فيد.
+         مش نجاح — العلامة الخضرا على لا شيء هي اللي خلّت محمد يقول «تمبلت».
+         ومش فشل — الموقع رد ومفيش خطأ. ليها حالتها وجملتها، وسطر المحاولة في
+         السجل بيقول نفس الجملة عشان اللي يقرا اللوج يشوف اللي الشاشة بتقوله. */
+      if (!media && !pageFeeds.length && visibleLen < PAGE_TEXT_MIN) {
+        const why = 'اتقرت ومفيش فيها حاجة تتقرا';
+        const attempt = { at: now(), ok: true, empty: true, why: why, code: 'EMPTY', op: 'parse', status: res.status };
+        attempts.push({ url: src.url, ok: true, empty: true, why: why, code: 'EMPTY', status: res.status });
+        updates[src.url] = Object.assign({}, updates[src.url], { state: 'empty', reason: why, lastError: '', fails: (src.fails || 0) + 1, park: true, nextTryAt: null, lastAttempt: attempt, text: text.slice(0, 500) });
+        summary.empty = (summary.empty || 0) + 1;
         refusals.push({ url: src.url, why: why, kind: src.kind });
         continue;
       }
@@ -500,7 +526,7 @@ function createSources(opts) {
       else fresh.requests.push({ url: r.url, why: r.why, kind: r.kind, at: now(), tries: 1 });
     });
     writeAll(fresh);
-    attempts.forEach(function (a) { log({ event: 'fetch-attempt', url: a.url, ok: a.ok, why: a.why || '' }); });
+    attempts.forEach(function (a) { log({ event: 'fetch-attempt', url: a.url, ok: a.ok, why: a.why || '', code: a.code || '', empty: a.empty === true }); });
     skips.forEach(function (s2) { log({ event: 'source-skipped', url: s2.url, why: s2.why }); });
     /* ---------- تجميع أسباب الفشل ----------
        المحاولات هي المصدر: كل محاولة فاشلة معاها كودها وحالتها، فالتجميع بيتحسب
@@ -512,11 +538,11 @@ function createSources(opts) {
     summary.fails = failedList;
     summary.groupWhy = groupWhy(failedList);
     summary.whyText = whyLine(summary.groupWhy);
-    log({ event: 'collect-cycle', sources: summary.sources, looked: summary.looked || 0, skipped: (summary.skipped || []).length, items: summary.items, collected: summary.collected.length, refused: summary.refused.length, failed: summary.failed, why: summary.groupWhy, whyText: summary.whyText });
+    log({ event: 'collect-cycle', sources: summary.sources, looked: summary.looked || 0, skipped: (summary.skipped || []).length, items: summary.items, collected: summary.collected.length, refused: summary.refused.length, empty: summary.empty || 0, failed: summary.failed, why: summary.groupWhy, whyText: summary.whyText });
     return summary;
   }
 
-  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, prioritize: prioritize, drop: drop, _internals: { extractFeedItems: extractFeedItems, extractFeedUrls: extractFeedUrls, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
+  return { list: list, add: add, cycle: cycle, classify: classify, noteRequest: noteRequest, seedIfEmpty: seedIfEmpty, prioritize: prioritize, drop: drop, _internals: { extractFeedItems: extractFeedItems, extractFeedUrls: extractFeedUrls, extractMediaUrl: extractMediaUrl, extractPageText: extractPageText, visibleText: visibleText, loginWall: loginWall, looksScriptOnly: looksScriptOnly } };
 }
 
 module.exports = { createSources: createSources, MEDIA_EXT: MEDIA_EXT };

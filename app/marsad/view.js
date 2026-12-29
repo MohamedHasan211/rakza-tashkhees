@@ -204,6 +204,20 @@ function sourceReport(root, rec, nowMs) {
     return out;
   }
   out.at = att.at || r.lastFetchAt || null;
+  /* «اتقرت ومفيش فيها حاجة تتقرا»: الصفحة رجعت ٢٠٠ والقراية نجحت، بس مفيش مادة.
+     مش نجاح (علامة خضرا على لا شيء) ومش فشل (الموقع شغال) — حالة تالتة بجملتها،
+     ونفس الجملة بتتكتب في سطر المحاولة في السجل. */
+  if (att.empty === true) {
+    out.state = 'empty';
+    out.tone = 'neutral';
+    out.word = 'اتقرت ومفيش فيها حاجة تتقرا';
+    out.why = String(att.why || r.reason || '');
+    out.whyFrom = out.why ? 'record' : '';
+    out.op = String(att.op || '');
+    out.code = String(att.code || '');
+    out.status = (att.status === undefined ? null : att.status);
+    return out;
+  }
   if (att.ok === true) { out.state = 'ok'; out.tone = 'ok'; out.word = 'آخر محاولة نجحت'; return out; }
   if (att.ok === false) { out.state = 'fail'; out.tone = 'bad'; out.word = 'آخر محاولة فشلت'; }
   else { out.state = 'unknown'; out.tone = 'bad'; out.word = 'آخر محاولة: مش معروفة'; }
@@ -239,6 +253,7 @@ function sourcesHeader(opts) {
   bits.push(arNum(total) + ' مصدر في القايمة');
   bits.push('آخر محاولة نجحت: ' + arNum(s.ok || 0));
   bits.push('فشلت: ' + arNum(s.fail || 0));
+  if (s.empty) bits.push('اتقرت ومفيش فيها حاجة: ' + arNum(s.empty));
   if (s.skipped) bits.push('اتخطّت: ' + arNum(s.skipped));
   if (s.unknown) bits.push('مش معروفة: ' + arNum(s.unknown));
   if (s.never) bits.push('لسه ما اتحاولتش: ' + arNum(s.never));
@@ -307,18 +322,19 @@ function sourcesView(opts) {
       landed: jobs.filter(function (j) { return j && j.collectedFrom === rec.url; }).length
     });
   });
-  const summary = { total: sources.length, ok: 0, fail: 0, unknown: 0, skipped: 0, never: 0 };
+  const summary = { total: sources.length, ok: 0, fail: 0, unknown: 0, skipped: 0, empty: 0, never: 0 };
   sources.forEach(function (s) {
     const k = s.report.state;
     if (k === 'ok') summary.ok++;
     else if (k === 'fail') summary.fail++;
     else if (k === 'unknown') summary.unknown++;
     else if (k === 'skipped') summary.skipped++;
+    else if (k === 'empty') summary.empty++;
     else summary.never++;
   });
   summary.cursor = Number(d.cursor) || 0;
   /* التقسيم لازم يطلع مساوي للعدد — ده اللي بيمنع عدّاد مستحيل على الشاشة */
-  summary.partitioned = (summary.ok + summary.fail + summary.unknown + summary.skipped + summary.never) === summary.total;
+  summary.partitioned = (summary.ok + summary.fail + summary.unknown + summary.skipped + summary.empty + summary.never) === summary.total;
   const header = sourcesHeader({ summary: summary, fetchOn: o.fetchOn });
   return { ok: true, worker: worker, sources: sources, requests: d.requests || [], summary: summary, header: header,
     progress: progressLine(root, worker, nowMs),
