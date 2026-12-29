@@ -9,6 +9,12 @@ const httpMod = require('./http');
 const { arabicWhy } = require('./why');
 const { groupWhy, whyLine } = require('./whygroup');
 const atomic = require('./atomic');
+const { Store } = require('./store');
+
+/* أقل نص يستاهل يبقى مادة: ١٢٠ حرف. الرقم مش مستدير من عندي: discover.js:149
+   بيقيس بيه «الصفحة فيها نص يتقرا ولا لأ»، والبوابة بتتخطى أي مقطع أقصر من
+   ٢٠ حرف (worker.js:686) — فالنص لازم يعدّي الحدين. */
+const PAGE_TEXT_MIN = 120;
 
 function nowIso() { return new Date().toISOString(); }
 function sha8(buf) { return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12); }
@@ -219,6 +225,37 @@ function createSources(opts) {
   function extractPageText(html) {
     const noScript = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
     return noScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 4000);
+  }
+
+  /* صفحة اتقرا نصها = مادة. بتتكتب ملف نصي في مجلد كتب مرصد، وبتدخل الطابور
+     ككتاب نص — نفس المسار اللي بيعمل بنود المراجعة. قبل كده كان بيتحفظ ٥٠٠ حرف
+     للمعاينة بس، فالصفحة تتقرا وتضيع من غير أي أثر. */
+  function storePageText(src, text) {
+    const clean = String(text || '').trim();
+    if (clean.length < PAGE_TEXT_MIN) return null;
+    const dir = path.join(root, 'media', 'books', 'local');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return null; }
+    const name = crypto.createHash('sha256').update(String(src.url)).digest('hex').slice(0, 12) + '.txt';
+    const file = path.join(dir, name);
+    try {
+      if (!fs.existsSync(file)) fs.writeFileSync(file, clean + '\n', 'utf8');
+      const store = new Store(root);
+      const dup = (store.queue().jobs || []).filter(function (j) { return j.sourceUrl === src.url; })[0];
+      if (dup) return { job: dup, file: file, dup: true };
+      /* collected.file معناه «الملف موجود على القرص» — worker بيقراه من غير
+         ما يحاول ينزّله تاني (processBook بيسأل عليه الأول). sourceUrl بيفضل
+         على الشغلانة عشان تعرف الصفحة اللي جابت النص. */
+      const bytes = (function () { try { return fs.statSync(file).size; } catch (e) { return clean.length; } })();
+      const job = store.addJob({
+        kind: 'book', source: file, format: 'txt', sourceUrl: src.url, title: src.title || '',
+        collected: { file: file, format: 'txt', bytes: bytes, url: src.url }
+      });
+      log({ event: 'page-stored', url: src.url, job: job.id, chars: clean.length, file: name });
+      return { job: job, file: file };
+    } catch (e) {
+      log({ event: 'page-store-failed', url: src.url, error: String((e && e.message) || e).slice(0, 160) });
+      return null;
+    }
   }
 
   async function robotsFor(url) {
@@ -438,6 +475,8 @@ function createSources(opts) {
       }
       attempts.push({ url: src.url, ok: true, why: '' });
       updates[src.url] = Object.assign({}, updates[src.url], { state: 'ok', reason: '', lastError: '', fails: 0, park: false, nextTryAt: null, lastAttempt: { at: now(), ok: true, why: '' }, text: text.slice(0, 500) });
+      /* النص نفسه بقى مادة في الطابور، مش معاينة بس */
+      storePageText(src, text);
       if (media && !ASSET_EXT.test(media) && addedThisCycle < maxAdds) {
         add({ url: media, kind: 'media', addedBy: 'مرصد (من صفحة)', title: src.title || '' });
         summary.items++; addedThisCycle++;
